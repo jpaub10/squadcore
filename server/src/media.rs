@@ -62,7 +62,13 @@ pub async fn upload(state: &AppState, bytes: Vec<u8>, purpose: &str) -> AppResul
         let status = res.status();
         let v: Value = res.json().await.map_err(|e| anyhow::anyhow!(e))?;
         if !status.is_success() {
-            return Err(AppError::Internal(anyhow::anyhow!("Cloudinary {status}: {v}")));
+            let why = v["error"]["message"].as_str().unwrap_or("error desconocido").to_string();
+            tracing::error!("Cloudinary {status}: {why}");
+            return Err(AppError::BadRequest(if status.as_u16() == 401 {
+                format!("Cloudinary rechazó las credenciales (revisa CLOUDINARY_API_KEY / CLOUDINARY_API_SECRET): {why}")
+            } else {
+                format!("Cloudinary rechazó la subida ({status}): {why}")
+            }));
         }
         return Ok(Attachment {
             url: v["secure_url"].as_str().unwrap_or_default().to_string(),

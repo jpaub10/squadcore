@@ -137,7 +137,7 @@ async fn run(socket: WebSocket, state: AppState, user: User, session: Session) {
         state.hub.broadcast(&json!({ "type": "presence", "user_id": uid, "online": true }));
     }
 
-    let writer = tokio::spawn(async move {
+    let mut writer = tokio::spawn(async move {
         let mut ping = tokio::time::interval(Duration::from_secs(25));
         loop {
             tokio::select! {
@@ -150,7 +150,13 @@ async fn run(socket: WebSocket, state: AppState, user: User, session: Session) {
         }
     });
 
-    while let Some(Ok(msg)) = stream.next().await {
+    loop {
+        // si el escritor termina (Close por revocación/kick), cerramos también la lectura
+        // para soltar el socket sin esperar a que el cliente responda (proxies como Render).
+        let msg = tokio::select! {
+            m = stream.next() => match m { Some(Ok(m)) => m, _ => break },
+            _ = &mut writer => break,
+        };
         let text = match msg {
             WsMsg::Text(t) => t.to_string(),
             WsMsg::Close(_) => break,
