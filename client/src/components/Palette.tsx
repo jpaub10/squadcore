@@ -44,6 +44,7 @@ export default function Palette() {
       { id: "v-friends", label: "Amigos y solicitudes", hint: "Ir", run: () => setView("friends") },
       { id: "v-cal", label: "Calendario y recordatorios", hint: "Ir", run: () => setView("calendar") },
       { id: "v-dl", label: "Descargar apps (PC & móvil)", hint: "Ir", run: () => setView("downloads") },
+      { id: "v-studio", label: "⚡ Código Libre (CSS & JSON)", hint: "Ir", run: () => setView("studio") },
       { id: "v-settings", label: "Ajustes y personalización", hint: "Ir", run: () => setView("settings") },
       ...(role === "admin" ? [{ id: "v-admin", label: "Panel Admin", hint: "Ir", run: () => setView("admin") }] : []),
       ...THEMES.map(([id, name]) => ({ id: "t" + id, label: `Tema: ${name}`, hint: "Atmósfera", run: () => updatePrefs({ theme: id }) })),

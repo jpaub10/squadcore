@@ -101,6 +101,8 @@ pub async fn create_user(State(state): State<AppState>, _a: AdminUser, Json(req)
         admin_note: sanitize::plain(&req.note, 200),
         created_at: util::now_ms(),
         last_seen: 0,
+        auth_v: 1,
+        keys: None,
     };
     state.store.save_user(user.clone()).await?;
     let inv = new_invite(&state, &id).await?;
@@ -137,6 +139,7 @@ pub async fn reset_access(State(state): State<AppState>, _a: AdminUser, Path(id)
     state.store.save_user(u.clone()).await?;
     let n = auth::revoke_user_sessions(&state, &u.id, None).await?;
     state.hub.kick_user(&u.id);
+    crate::routes::keys::rekey_groups(&state);
     let inv = new_invite(&state, &u.id).await?;
     Ok(Json(json!({ "revoked": n, "invite": inv })))
 }
@@ -178,6 +181,8 @@ pub async fn edit_user(
     if u.status == UserStatus::Suspended {
         auth::revoke_user_sessions(&state, &u.id, None).await?;
         state.hub.kick_user(&u.id);
+        // E2EE: el miembro suspendido no debe poder leer lo que se escriba a partir de ahora
+        crate::routes::keys::rekey_groups(&state);
     }
     state.hub.broadcast(&json!({ "type": "user.update", "user": state.public_user(&u) }));
     Ok(Json(json!(state.public_user(&u))))
@@ -246,6 +251,24 @@ pub async fn delete_user(State(state): State<AppState>, _a: AdminUser, Path(id):
     st.walls.remove(&id);
     st.remove(CLONES, &id).await?;
     st.clones.remove(&id);
+    st.remove(VAULTS, &id).await?;
+    st.vaults.remove(&id);
+    st.remove(THEMES, &id).await?;
+    st.themes.remove(&id);
+    // llaves de salas que ya no existen (DMs y Yo a Yo borrados) + quitar su llave envuelta del resto
+    let key_docs: Vec<RoomKeys> = st.room_keys.iter().map(|k| k.clone()).collect();
+    for mut k in key_docs {
+        if !st.rooms.contains_key(&k.room_id) {
+            st.remove(ROOMKEYS, &k.room_id).await?;
+            st.room_keys.remove(&k.room_id);
+        } else if k.epochs.values().any(|e| e.wrapped.contains_key(&id)) {
+            for e in k.epochs.values_mut() {
+                e.wrapped.remove(&id);
+            }
+            st.save_room_keys(k).await?;
+        }
+    }
+    crate::routes::keys::rekey_groups(&state);
     st.remove(USERS, &id).await?;
     st.users.remove(&id);
     state.hub.broadcast(&json!({ "type": "user.delete", "user_id": id }));
@@ -316,6 +339,10 @@ pub async fn create_group(State(state): State<AppState>, _a: AdminUser, Json(req
         seq: 0,
         reads: Default::default(),
         position: pos,
+        e2ee: false,
+        key_epoch: 0,
+        rekey: false,
+        last_msg: None,
     };
     state.store.save_room(room.clone()).await?;
     state.hub.broadcast(&json!({ "type": "room.update", "room_id": room.id }));

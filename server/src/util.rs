@@ -32,3 +32,15 @@ pub fn valid_handle(h: &str) -> bool {
 pub fn clamp_str(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
 }
+
+/// ¿Es `s` base64url (sin padding) que decodifica a una longitud en [min, max]?
+pub fn b64_len_ok(s: &str, min: usize, max: usize) -> bool {
+    use base64::Engine;
+    if s.len() > max * 4 / 3 + 4 {
+        return false;
+    }
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(s)
+        .map(|b| b.len() >= min && b.len() <= max)
+        .unwrap_or(false)
+}

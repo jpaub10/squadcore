@@ -14,6 +14,16 @@ export interface User {
   clone_enabled: boolean;
   online: boolean;
   last_seen: number;
+  /** llaves públicas E2EE (X25519 + Ed25519) */
+  keys?: { x: string; ed: string; at: number } | null;
+}
+
+export interface EncBlob {
+  v: 1;
+  e: number;
+  n: string;
+  c: string;
+  s: string;
 }
 
 export type RoomKind = "group" | "dm" | "self";
@@ -33,6 +43,10 @@ export interface Room {
   reads: Record<string, number>;
   position: number;
   unread: number;
+  e2ee?: boolean;
+  key_epoch?: number;
+  rekey?: boolean;
+  last_msg?: { id: string; author_id: string; enc: EncBlob; bot: boolean } | null;
 }
 
 export interface Attachment {
@@ -40,6 +54,8 @@ export interface Attachment {
   kind: "gif" | "image";
   width?: number | null;
   height?: number | null;
+  /** adjunto cifrado E2EE: llave/nonce/mime viajan dentro del mensaje cifrado */
+  enc?: { k: string; n: string; mime: string };
 }
 
 export interface ReminderCard {
@@ -50,6 +66,7 @@ export interface ReminderCard {
   due_at: number;
   alert: number;
   of: number;
+  enc?: EncBlob | null;
 }
 
 export interface Message {
@@ -66,6 +83,11 @@ export interface Message {
   deleted: boolean;
   bot: boolean;
   card: ReminderCard | null;
+  enc?: EncBlob | null;
+  /** texto original (markdown) tras descifrar */
+  raw?: string;
+  /** estado de seguridad: e2ee verificado, en claro (antiguo), sin llave o inválido */
+  sec?: "e2ee" | "plain" | "nokey" | "bad";
 }
 
 export interface Reminder {
@@ -85,6 +107,8 @@ export interface Reminder {
   next_fire_at: number;
   done: boolean;
   created_at: number;
+  enc?: EncBlob | null;
+  sec?: "e2ee" | "plain" | "nokey" | "bad";
 }
 
 export interface WallItem {
@@ -112,6 +136,7 @@ export interface Wall {
   song: string;
   top_friends: string[];
   updated_at: number;
+  css?: string;
 }
 
 export interface GuestbookEntry {

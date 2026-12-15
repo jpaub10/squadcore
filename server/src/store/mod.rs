@@ -22,7 +22,12 @@ pub const WALLS: &str = "walls";
 pub const GUESTBOOK: &str = "guestbook";
 pub const FRIEND_REQS: &str = "friend_requests";
 pub const PUSH_SUBS: &str = "push_subs";
-pub const CLONES: &str = "clone_profiles";
+/// perfiles del clon cifrados en el cliente (la colección antigua en claro se purga al arrancar)
+pub const CLONES: &str = "clone_vaults";
+pub const LEGACY_CLONES: &str = "clone_profiles";
+pub const ROOMKEYS: &str = "room_keys";
+pub const VAULTS: &str = "key_vaults";
+pub const THEMES: &str = "themes";
 pub const SYSTEM: &str = "system";
 
 const MSG_CACHE_PER_ROOM: usize = 400;
@@ -84,7 +89,10 @@ pub struct Store {
     pub guestbook: DashMap<String, GuestbookEntry>,
     pub friend_reqs: DashMap<String, FriendRequest>,
     pub push_subs: DashMap<String, PushSub>,
-    pub clones: DashMap<String, CloneProfile>,
+    pub clones: DashMap<String, CloneBlob>,
+    pub room_keys: DashMap<String, RoomKeys>,
+    pub vaults: DashMap<String, Vault>,
+    pub themes: DashMap<String, Theme>,
     pub system: RwLock<SystemConfig>,
     messages: moka::sync::Cache<String, MsgBuf>,
     dirty: DashSet<(&'static str, String)>,
@@ -126,6 +134,9 @@ impl Store {
             friend_reqs: load(b, FRIEND_REQS).await?,
             push_subs: load(b, PUSH_SUBS).await?,
             clones: load(b, CLONES).await?,
+            room_keys: load(b, ROOMKEYS).await?,
+            vaults: load(b, VAULTS).await?,
+            themes: load(b, THEMES).await?,
             system: RwLock::new(system),
             messages: moka::sync::Cache::builder()
                 .max_capacity(300)
@@ -184,6 +195,35 @@ impl Store {
         self.walls.insert(w.user_id.clone(), w);
         Ok(())
     }
+    pub async fn save_room_keys(&self, k: RoomKeys) -> anyhow::Result<()> {
+        self.persist(ROOMKEYS, &k.room_id, &k).await?;
+        self.room_keys.insert(k.room_id.clone(), k);
+        Ok(())
+    }
+    pub async fn save_vault(&self, v: Vault) -> anyhow::Result<()> {
+        self.persist(VAULTS, &v.user_id, &v).await?;
+        self.vaults.insert(v.user_id.clone(), v);
+        Ok(())
+    }
+    pub async fn save_theme(&self, t: Theme) -> anyhow::Result<()> {
+        self.persist(THEMES, &t.user_id, &t).await?;
+        self.themes.insert(t.user_id.clone(), t);
+        Ok(())
+    }
+    pub async fn save_clone(&self, c: CloneBlob) -> anyhow::Result<()> {
+        self.persist(CLONES, &c.user_id, &c).await?;
+        self.clones.insert(c.user_id.clone(), c);
+        Ok(())
+    }
+    /// Borra todos los documentos de una colección (migraciones).
+    pub async fn purge_collection(&self, col: &str) -> anyhow::Result<usize> {
+        let docs = self.backend.list(col).await?;
+        for (id, _) in &docs {
+            self.backend.delete(col, id).await?;
+        }
+        Ok(docs.len())
+    }
+
     pub async fn save_system(&self) -> anyhow::Result<()> {
         let s = self.system.read().clone();
         self.persist(SYSTEM, "config", &s).await

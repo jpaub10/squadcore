@@ -18,15 +18,23 @@ use serde_json::json;
 #[derive(Deserialize)]
 pub struct LoginReq {
     pub username: String,
+    /// PBKDF2(contraseña) calculado en el cliente
+    #[serde(default)]
+    pub auth: String,
+    /// solo para migrar cuentas antiguas (auth_v = 0) una única vez
+    #[serde(default)]
     pub password: String,
 }
+
+/// Mensaje que el cliente reconoce para reenviar la contraseña una sola vez (migración).
+pub const LEGACY: &str = "__legacy_account__";
 
 fn ua(h: &HeaderMap) -> String {
     h.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("").to_string()
 }
 
 fn login_response(state: &AppState, token: String, user: &User) -> Response {
-    let mut res = Json(json!({ "token": token, "user": state.public_user(user), "role": user.role })).into_response();
+    let mut res = Json(json!({ "token": token, "user": state.public_user(user), "role": user.role, "has_keys": user.keys.is_some() })).into_response();
     res.headers_mut()
         .insert(header::SET_COOKIE, auth::session_cookie(state, &token, state.cfg.session_days * 86_400));
     res
@@ -34,12 +42,27 @@ fn login_response(state: &AppState, token: String, user: &User) -> Response {
 
 pub async fn login(State(state): State<AppState>, headers: HeaderMap, Json(req): Json<LoginReq>) -> AppResult<Response> {
     let handle = req.username.trim().to_lowercase();
+    auth::validate_auth_key(&req.auth)?;
     let user = state.store.users.iter().find(|u| u.handle == handle).map(|u| u.clone());
-    let Some(user) = user else {
-        auth::dummy_verify(&req.password);
+    let Some(mut user) = user else {
+        auth::dummy_verify(&req.auth);
         return Err(AppError::Forbidden("usuario o contraseña incorrectos".into()));
     };
-    let ok = user.password_hash.as_deref().map(|h| auth::verify_password(&req.password, h)).unwrap_or(false);
+    let hash = user.password_hash.clone().unwrap_or_default();
+    let ok = if user.auth_v >= 1 {
+        auth::verify_password(&req.auth, &hash)
+    } else if req.password.is_empty() {
+        // cuenta anterior al cifrado E2EE: el cliente debe reenviar la contraseña UNA vez
+        return Err(AppError::Conflict(LEGACY.into()));
+    } else if auth::verify_password(&req.password, &hash) {
+        user.password_hash = Some(auth::hash_password(&req.auth)?);
+        user.auth_v = 1;
+        state.store.save_user(user.clone()).await?;
+        tracing::info!("cuenta '{}' migrada a pre-hash de cliente", user.handle);
+        true
+    } else {
+        false
+    };
     if !ok {
         return Err(AppError::Forbidden("usuario o contraseña incorrectos".into()));
     }
@@ -115,7 +138,9 @@ pub async fn invite_info(State(state): State<AppState>, Path(token): Path<String
 #[derive(Deserialize)]
 pub struct AcceptReq {
     pub handle: String,
-    pub password: String,
+    /// PBKDF2(contraseña) del cliente (la longitud mínima se valida en el cliente)
+    #[serde(default)]
+    pub auth: String,
     #[serde(default)]
     pub display_name: String,
     #[serde(default)]
@@ -136,13 +161,14 @@ pub async fn invite_accept(
     if state.store.users.iter().any(|u| u.handle == handle && u.id != user.id) {
         return Err(AppError::Conflict("ese handle ya está en uso".into()));
     }
-    auth::validate_password(&req.password)?;
+    auth::validate_auth_key(&req.auth)?;
     // invalidar el token ANTES de cualquier otra cosa (un solo uso)
     inv.used_at = Some(util::now_ms());
     state.store.save_invite(inv).await?;
 
     user.handle = handle;
-    user.password_hash = Some(auth::hash_password(&req.password)?);
+    user.password_hash = Some(auth::hash_password(&req.auth)?);
+    user.auth_v = 1;
     if !req.display_name.trim().is_empty() {
         user.display_name = sanitize::plain(req.display_name.trim(), 40);
     }
@@ -159,19 +185,52 @@ pub async fn invite_accept(
 
 #[derive(Deserialize)]
 pub struct ChangePw {
-    pub current: String,
-    pub new_password: String,
+    pub current_auth: String,
+    pub new_auth: String,
+    /// bóveda E2EE re-cifrada con la nueva contraseña
+    pub vault: Option<crate::routes::keys::VaultReq>,
 }
 
 pub async fn change_password(State(state): State<AppState>, a: AuthUser, Json(req): Json<ChangePw>) -> AppResult<Json<serde_json::Value>> {
-    let ok = a.user.password_hash.as_deref().map(|h| auth::verify_password(&req.current, h)).unwrap_or(false);
+    auth::validate_auth_key(&req.current_auth)?;
+    auth::validate_auth_key(&req.new_auth)?;
+    let ok = a.user.password_hash.as_deref().map(|h| auth::verify_password(&req.current_auth, h)).unwrap_or(false);
     if !ok {
         return Err(AppError::Forbidden("contraseña actual incorrecta".into()));
     }
-    auth::validate_password(&req.new_password)?;
+    if let Some(v) = req.vault {
+        crate::routes::keys::store_vault(&state, &a.user.id, v).await?;
+    }
     let mut u = a.user.clone();
-    u.password_hash = Some(auth::hash_password(&req.new_password)?);
+    u.password_hash = Some(auth::hash_password(&req.new_auth)?);
+    u.auth_v = 1;
     state.store.save_user(u).await?;
     let n = auth::revoke_user_sessions(&state, &a.user.id, Some(&a.session.id)).await?;
     Ok(Json(json!({ "ok": true, "revoked_other_sessions": n })))
+}
+
+/// Rota el token de la sesión (refresh token rotation). Reusar el anterior fuera de la
+/// ventana de gracia revoca la sesión entera (detección de robo).
+pub async fn refresh(State(state): State<AppState>, headers: HeaderMap, a: AuthUser) -> AppResult<Response> {
+    let token = auth::token_from_headers(&headers).ok_or(AppError::Unauthorized)?;
+    let claims = auth::decode_claims(&state, &token)?;
+    let mut s = a.session.clone();
+    if claims.gen == s.gen {
+        s.gen += 1;
+        s.gen_at = util::now_ms();
+        state.store.save_session(s.clone()).await?;
+    }
+    let token = auth::token_for(&state, &s)?;
+    let max_age = ((s.expires_at - util::now_ms()) / 1000).max(0);
+    let mut res = Json(json!({ "token": token })).into_response();
+    res.headers_mut().insert(header::SET_COOKIE, auth::session_cookie(&state, &token, max_age));
+    Ok(res)
+}
+
+/// "Cerrar sesión en todos los dispositivos" (incluido este).
+pub async fn logout_all(State(state): State<AppState>, a: AuthUser) -> AppResult<Response> {
+    let n = auth::revoke_user_sessions(&state, &a.user.id, None).await?;
+    let mut res = Json(json!({ "revoked": n })).into_response();
+    res.headers_mut().insert(header::SET_COOKIE, auth::session_cookie(&state, "", 0));
+    Ok(res)
 }

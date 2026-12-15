@@ -1,9 +1,14 @@
 import { useEffect, useState } from "react";
 import { api, upload } from "../lib/api";
 import { disablePush, enablePush, pushStatus } from "../lib/push";
-import { errMsg, logout, setState, toast, updatePrefs, useApp } from "../lib/store";
+import { errMsg, logout, setState, setView, toast, updatePrefs, useApp } from "../lib/store";
 import type { BubbleStyle, ThemeId } from "../lib/types";
 import { fmtRelative } from "../lib/util";
+import { generate, resetClone, stats } from "../lib/clone";
+import { authKey } from "../crypto/identity";
+import { b64, fingerprint } from "../crypto/core";
+import { identity } from "../crypto/keyring";
+import { regenerateKeys, vaultFor } from "../crypto/session";
 import { Avatar } from "./Avatar";
 import { Panel, Section } from "./Panel";
 
@@ -28,14 +33,13 @@ export default function Settings() {
   const vapid = useApp((s) => s.vapid);
   const [profile, setProfile] = useState({ display_name: me.display_name, bio: me.bio, mood: me.mood });
   const [push, setPush] = useState<string>("…");
-  const [clone, setClone] = useState<any>(null);
+  const [clone, setClone] = useState(stats());
   const [preview, setPreview] = useState({ q: "oye, ¿jugamos hoy?", a: "" });
   const [sessions, setSessions] = useState<any[]>([]);
   const [pw, setPw] = useState({ current: "", next: "" });
 
   useEffect(() => {
     pushStatus().then(setPush);
-    api("/api/me/clone").then(setClone).catch(() => {});
     api<any[]>("/api/auth/sessions").then(setSessions).catch(() => {});
   }, []);
 
@@ -60,7 +64,6 @@ export default function Settings() {
 
   async function toggleClone(v: boolean) {
     await saveProfile({ clone_enabled: v });
-    setClone({ ...clone, enabled: v });
   }
 
   async function togglePush() {
@@ -161,6 +164,16 @@ export default function Settings() {
         </div>
       </Section>
 
+      <Section title="⚡ Código Libre (CSS & JSON)">
+        <p className="text-sm text-mute">
+          Personalización extrema: CSS sin límites (animaciones, blur, clip-path, fuentes, cursores…), layout por JSON (barra arriba/flotante, densidad IRC,
+          avatares hexagonales…) y temas distintos por chat o por amigo. Exporta e importa temas del squad.
+        </p>
+        <button className="btn btn-accent mt-2" onClick={() => setView("studio")}>
+          Abrir el estudio ⚡
+        </button>
+      </Section>
+
       <Section title="Distribución">
         <div className="flex flex-wrap gap-2">
           <button className={`btn ${prefs.sidebar === "left" ? "btn-accent" : "btn-ghost"}`} onClick={() => updatePrefs({ sidebar: "left" })}>
@@ -187,7 +200,9 @@ export default function Settings() {
       >
         <p className="text-sm text-mute">
           Cuando estás desconectado, tu clon responde DMs y menciones @{me.handle} imitando tu estilo (vocabulario, muletillas, emojis y largo de frase). Sus mensajes
-          siempre llevan la etiqueta <b>🤖 Auto-Clon</b>. Aprende solo de tus mensajes reales en salas y DMs (no de tus chats Yo a Yo). Todo se procesa en tu servidor, sin servicios externos.
+          siempre llevan la etiqueta <b>🤖 Auto-Clon</b>. Con E2EE el servidor ya no puede leer tus mensajes, así que el clon vive <b>en tus dispositivos</b>:
+          aprende de lo que escribes, guarda su perfil cifrado con tu llave personal y responde mientras SquadCore siga abierto en alguno de tus equipos
+          (pestaña en segundo plano o 3 min sin actividad).
         </p>
         {clone && (
           <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
@@ -195,19 +210,19 @@ export default function Settings() {
               Mensajes aprendidos: <b>{clone.messages_learned}</b> {clone.ready ? "✅" : "(mín. 8 para imitarte)"}
             </div>
             <div>
-              Palabras por mensaje: <b>{clone.avg_words?.toFixed(1)}</b>
+              Palabras por mensaje: <b>{clone.avg_words.toFixed(1)}</b>
             </div>
             <div>
-              Muletillas: <b>{clone.fillers?.join(", ") || "—"}</b>
+              Muletillas: <b>{clone.fillers.join(", ") || "—"}</b>
             </div>
             <div>
-              Emojis: <b>{clone.emojis?.join(" ") || "—"}</b>
+              Emojis: <b>{clone.emojis.join(" ") || "—"}</b>
             </div>
           </div>
         )}
         <div className="mt-3 flex gap-2">
           <input className="input" value={preview.q} onChange={(e) => setPreview({ ...preview, q: e.target.value })} />
-          <button className="btn btn-ghost shrink-0" onClick={async () => setPreview({ ...preview, a: (await api("/api/me/clone/preview", { body: { text: preview.q } })).reply })}>
+          <button className="btn btn-ghost shrink-0" onClick={() => setPreview({ ...preview, a: generate(preview.q) })}>
             Probar
           </button>
         </div>
@@ -216,8 +231,8 @@ export default function Settings() {
           className="btn btn-ghost mt-2 text-xs"
           onClick={async () => {
             if (confirm("¿Borrar todo lo que el clon aprendió?")) {
-              await api("/api/me/clone", { method: "DELETE" });
-              setClone({ ...clone, messages_learned: 0, fillers: [], emojis: [], ready: false });
+              await resetClone();
+              setClone(stats());
             }
           }}
         >
@@ -237,13 +252,27 @@ export default function Settings() {
         )}
       </Section>
 
+      <Section title="🔒 Cifrado de extremo a extremo">
+        <E2EEPanel handle={me.handle} uid={me.id} />
+      </Section>
+
       <Section title="Seguridad">
         <form
           className="grid gap-2 sm:grid-cols-3"
           onSubmit={async (e) => {
             e.preventDefault();
+            const id = identity();
+            if (!id) return toast("Desbloquea primero tus llaves");
+            if ([...pw.next].length < 8) return toast("La nueva contraseña necesita 8+ caracteres");
             try {
-              await api("/api/auth/password", { body: { current: pw.current, new_password: pw.next } });
+              // la bóveda E2EE se re-cifra con la nueva contraseña en este dispositivo
+              await api("/api/auth/password", {
+                body: {
+                  current_auth: await authKey(pw.current, me.handle),
+                  new_auth: await authKey(pw.next, me.handle),
+                  vault: await vaultFor(id, pw.next),
+                },
+              });
               setPw({ current: "", next: "" });
               toast("Contraseña cambiada; otras sesiones cerradas");
             } catch (er) {
@@ -278,11 +307,86 @@ export default function Settings() {
           >
             Cerrar las demás sesiones
           </button>
+          <button
+            className="btn btn-ghost"
+            onClick={async () => {
+              if (!confirm("¿Cerrar sesión en TODOS tus dispositivos (incluido este)?")) return;
+              try {
+                const r = await api("/api/auth/sessions/revoke-all", { method: "POST" });
+                toast(`${r.revoked} sesiones cerradas`);
+              } catch (er) {
+                toast(errMsg(er));
+              }
+              await logout();
+            }}
+          >
+            🚪 Cerrar sesión en todos los dispositivos
+          </button>
           <button className="btn btn-danger" onClick={logout}>
             Cerrar sesión
           </button>
         </div>
       </Section>
     </Panel>
+  );
+}
+
+function E2EEPanel({ uid, handle }: { uid: string; handle: string }) {
+  const id = identity();
+  const [pw, setPw] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false);
+  return (
+    <div className="space-y-3 text-sm">
+      <p className="text-mute">
+        Tus mensajes, adjuntos, recordatorios y notas Yo a Yo se cifran en tu dispositivo (X25519 + AES-256-GCM, firmados con Ed25519). El servidor solo guarda
+        texto cifrado; tu llave privada viaja únicamente dentro de tu bóveda cifrada con tu contraseña (PBKDF2 600 000 iteraciones).
+      </p>
+      {id ? (
+        <div>
+          <div className="text-xs text-mute">Tu huella de seguridad (compárala en persona con tus amigos):</div>
+          <code className="mt-1 block rounded bg-panel2 p-2 font-mono text-xs break-all">{fingerprint(b64(id.xPk), b64(id.edPk))}</code>
+        </div>
+      ) : (
+        <p className="text-yellow-400">⚠️ Este dispositivo no tiene tus llaves desbloqueadas.</p>
+      )}
+      {!show ? (
+        <button className="btn btn-ghost" onClick={() => setShow(true)}>
+          🔑 Regenerar llaves E2EE
+        </button>
+      ) : (
+        <form
+          className="space-y-2 rounded-lg border border-line p-3"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setBusy(true);
+            try {
+              await regenerateKeys(uid, handle, pw);
+              toast("🔑 Llaves regeneradas: tus chats se re-cifraron con llaves nuevas");
+              setShow(false);
+              setPw("");
+            } catch (er) {
+              toast(errMsg(er));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <p className="text-xs text-mute">
+            Úsalo si crees que un dispositivo tuyo fue comprometido: se crea una identidad nueva, todos tus chats rotan a una llave nueva y tus amigos verán un
+            aviso para verificar tu nueva huella. El historial que ya tienes se conserva.
+          </p>
+          <input className="input" type="password" placeholder="Confirma tu contraseña" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} required />
+          <div className="flex gap-2">
+            <button className="btn btn-danger" disabled={busy}>
+              {busy ? "Regenerando…" : "Regenerar ahora"}
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => setShow(false)}>
+              Cancelar
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
   );
 }

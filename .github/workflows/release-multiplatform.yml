@@ -126,6 +126,9 @@ jobs:
           java-version: 17
 
       - uses: android-actions/setup-android@v3
+        with:
+          # el paquete por defecto 'tools' ya no existe en el SDK actual
+          packages: platform-tools
 
       - name: SDK, build-tools y NDK
         run: |

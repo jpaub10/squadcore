@@ -56,6 +56,7 @@ pub fn default_wall(uid: &str) -> Wall {
         song: String::new(),
         top_friends: vec![],
         updated_at: util::now_ms(),
+        css: String::new(),
     }
 }
 
@@ -104,6 +105,9 @@ pub struct SaveWall {
     pub song: String,
     #[serde(default)]
     pub top_friends: Vec<String>,
+    /// CSS propio del muro (estilo MySpace/Neocities real)
+    #[serde(default)]
+    pub css: String,
 }
 
 fn clean_item(mut it: WallItem) -> Option<WallItem> {
@@ -157,8 +161,10 @@ pub async fn save_wall(State(state): State<AppState>, a: AuthUser, Json(req): Js
             sanitize::safe_css(&req.background.value)
         },
     };
+    let css = crate::css::sanitize(&req.css).map_err(|e| bad(format!("CSS del muro: {e}")))?;
     let prev = state.store.walls.get(&a.user.id).map(|w| w.clone()).unwrap_or_else(|| default_wall(&a.user.id));
     let wall = Wall {
+        css,
         user_id: a.user.id.clone(),
         background: bg,
         items: req.items.into_iter().filter_map(clean_item).collect(),

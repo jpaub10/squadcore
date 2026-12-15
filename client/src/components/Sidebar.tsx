@@ -12,7 +12,7 @@ const SECTION_LABEL: Record<SectionId, string> = {
   archived: "📦 Archivados",
 };
 
-const NAV: { view: View; icon: string; label: string; admin?: boolean }[] = [
+export const NAV: { view: View; icon: string; label: string; admin?: boolean }[] = [
   { view: "chat", icon: "💬", label: "Chats" },
   { view: "friends", icon: "👥", label: "Amigos" },
   { view: "wall", icon: "🖼️", label: "Mi muro" },

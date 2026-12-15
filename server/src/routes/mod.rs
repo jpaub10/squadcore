@@ -1,5 +1,6 @@
 pub mod admin;
 pub mod auth;
+pub mod keys;
 pub mod misc;
 pub mod reminders;
 pub mod rooms;
@@ -45,6 +46,7 @@ pub fn api(state: AppState) -> Router {
     // Subidas: ráfaga de 10, 1 cada 3 s
     let uploads = Router::new()
         .route("/api/upload", post(misc::upload))
+        .route("/api/upload/encrypted", post(misc::upload_encrypted))
         .layer(DefaultBodyLimit::max(state.cfg.max_upload_mb * 1024 * 1024 + 64 * 1024))
         .layer(limiter!(3000, 10));
 
@@ -64,6 +66,8 @@ pub fn api(state: AppState) -> Router {
         .route("/api/auth/password", post(auth::change_password))
         .route("/api/auth/sessions", get(auth::my_sessions))
         .route("/api/auth/sessions/revoke-others", post(auth::logout_others))
+        .route("/api/auth/sessions/revoke-all", post(auth::logout_all))
+        .route("/api/auth/refresh", post(auth::refresh))
         // admin
         .route("/api/admin/users", get(admin::list_users))
         .route("/api/admin/users/{id}", patch(admin::edit_user).delete(admin::delete_user))
@@ -77,8 +81,16 @@ pub fn api(state: AppState) -> Router {
         .route("/api/users", get(users::list))
         .route("/api/me", patch(users::update_me))
         .route("/api/me/prefs", put(users::save_prefs))
-        .route("/api/me/clone", get(users::clone_stats).delete(users::clone_reset))
-        .route("/api/me/clone/preview", post(users::clone_preview))
+        .route("/api/me/clone", get(users::clone_get).put(users::clone_put).delete(users::clone_reset))
+        .route("/api/me/theme", get(users::theme_get).put(users::theme_put))
+        .route("/api/me/theme/restore", post(users::theme_restore))
+        .route("/api/theme/validate", post(users::theme_validate))
+        .route("/api/users/{id}/theme", get(users::theme_of))
+        // E2EE
+        .route("/api/keys/identity", put(keys::put_identity))
+        .route("/api/keys/vault", get(keys::get_vault).put(keys::put_vault))
+        .route("/api/keys/rooms", get(keys::room_keys))
+        .route("/api/keys/rooms/{id}", post(keys::put_room_keys))
         .route("/api/friends", get(users::friends))
         .route("/api/friends/request", post(users::request_friend))
         .route("/api/friends/requests/{id}", post(users::respond_friend))

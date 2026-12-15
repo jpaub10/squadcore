@@ -1,6 +1,5 @@
 use crate::{
     auth::AuthUser,
-    clone_ai,
     error::{bad, AppError, AppResult},
     models::*,
     sanitize,
@@ -8,6 +7,7 @@ use crate::{
     store::ROOMS,
     util,
 };
+use super::keys;
 use axum::{
     extract::{Path, Query, State},
     Json,
@@ -80,6 +80,10 @@ pub async fn open_dm(State(state): State<AppState>, a: AuthUser, Json(req): Json
         seq: 0,
         reads: Default::default(),
         position: 100,
+        e2ee: false,
+        key_epoch: 0,
+        rekey: false,
+        last_msg: None,
     };
     state.store.save_room(room.clone()).await?;
     state.hub.send_to_users(&room.members, &json!({ "type": "room.update", "room_id": room.id }));
@@ -119,6 +123,10 @@ pub async fn create_self(State(state): State<AppState>, a: AuthUser, Json(req): 
         seq: 0,
         reads: Default::default(),
         position: 200,
+        e2ee: false,
+        key_epoch: 0,
+        rekey: false,
+        last_msg: None,
     };
     state.store.save_room(room.clone()).await?;
     state.hub.send_to_user(&a.user.id, &json!({ "type": "room.update", "room_id": room.id }));
@@ -208,11 +216,25 @@ pub async fn search(State(state): State<AppState>, a: AuthUser, Path(id): Path<S
 
 #[derive(Deserialize)]
 pub struct SendReq {
+    /// id elegido por el cliente (va firmado dentro del mensaje cifrado → anti-replay)
+    pub id: Option<String>,
     #[serde(default)]
     pub text: String,
     pub reply_to: Option<String>,
     #[serde(default)]
     pub attachments: Vec<Attachment>,
+    /// mensaje cifrado E2EE (texto, adjuntos y cita van dentro)
+    pub enc: Option<Enc>,
+    /// respuesta del Auto-Clon (generada y cifrada en el cliente del dueño)
+    #[serde(default)]
+    pub bot: bool,
+}
+
+/// Máximo de ciphertext por mensaje (texto + metadatos de adjuntos).
+const MAX_MSG_CT: usize = 48 * 1024;
+
+fn valid_msg_id(id: &str) -> bool {
+    id.len() == 32 && id.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
 }
 
 /// Publica un mensaje (usado por usuarios, el clon y los recordatorios).
@@ -226,19 +248,27 @@ pub async fn post_message(
     attachments: Vec<Attachment>,
     bot: bool,
     card: Option<Value>,
+    enc: Option<Enc>,
+    id: Option<String>,
 ) -> AppResult<Message> {
+    let msg_id = id.unwrap_or_else(util::new_id);
     let now = util::now_ms();
     // seq atómico sobre la entrada del DashMap
     let (seq, room_snapshot) = {
         let mut r = state.store.rooms.get_mut(&room.id).ok_or(AppError::NotFound)?;
         r.seq += 1;
         r.last_msg_at = now;
-        let preview = if html.is_empty() && !attachments.is_empty() {
+        let preview = if enc.is_some() {
+            "🔒 Mensaje cifrado".to_string()
+        } else if card.as_ref().map(|c| c.get("enc").is_some()).unwrap_or(false) {
+            "⏰ Recordatorio".to_string()
+        } else if html.is_empty() && !attachments.is_empty() {
             "📎 imagen".to_string()
         } else {
             util::clamp_str(&sanitize::strip_tags(&html), 80)
         };
         r.last_preview = if bot { format!("🤖 {preview}") } else { preview };
+        r.last_msg = enc.as_ref().map(|e| LastMsg { id: msg_id.clone(), author_id: author_id.to_string(), enc: e.clone(), bot });
         if !bot {
             let s = r.seq;
             r.reads.insert(author_id.to_string(), s);
@@ -246,7 +276,7 @@ pub async fn post_message(
         (r.seq, r.clone())
     };
     let msg = Message {
-        id: util::new_id(),
+        id: msg_id,
         room_id: room.id.clone(),
         author_id: author_id.to_string(),
         text: html,
@@ -259,6 +289,7 @@ pub async fn post_message(
         deleted: false,
         bot,
         card,
+        enc,
     };
     state.store.add_message(msg.clone()).await?;
     state.store.mark_dirty(ROOMS, &room.id);
@@ -272,6 +303,7 @@ pub async fn post_message(
         RoomKind::Group => format!("#{} · {}", room_snapshot.name, author_name),
         _ => author_name,
     };
+    // con E2EE el servidor no conoce el texto: la notificación no lleva contenido
     let body = room_snapshot.last_preview.clone();
     for uid in audience.into_iter().filter(|u| u != author_id && !state.hub.is_online(u)) {
         let state = state.clone();
@@ -282,11 +314,55 @@ pub async fn post_message(
 }
 
 fn room_view_light(r: &Room) -> Value {
-    json!({ "id": r.id, "seq": r.seq, "last_msg_at": r.last_msg_at, "last_preview": r.last_preview })
+    json!({ "id": r.id, "seq": r.seq, "last_msg_at": r.last_msg_at, "last_preview": r.last_preview, "last_msg": r.last_msg })
 }
 
 pub async fn send(State(state): State<AppState>, a: AuthUser, Path(id): Path<String>, Json(req): Json<SendReq>) -> AppResult<Json<Value>> {
     let room = room_for(&state, &id, &a.user.id)?;
+    if req.bot && !a.user.clone_enabled {
+        return Err(AppError::Forbidden("activa tu Auto-Clon primero".into()));
+    }
+    let msg_id = match req.id {
+        Some(i) if valid_msg_id(&i) => {
+            if state.store.find_message(&room.id, &i).await?.is_some() {
+                return Err(AppError::Conflict("id de mensaje repetido".into()));
+            }
+            Some(i)
+        }
+        Some(_) => return Err(bad("id de mensaje inválido")),
+        None => None,
+    };
+    let reply_src = match &req.reply_to {
+        Some(rid) => state.store.find_message(&room.id, rid).await?,
+        None => None,
+    };
+    // E2EE: texto, adjuntos y extracto de la cita van dentro del ciphertext
+    if let Some(enc) = req.enc {
+        keys::valid_enc(&enc, MAX_MSG_CT)?;
+        if !room.e2ee || enc.e > room.key_epoch {
+            return Err(bad("época de llave desconocida: recarga las llaves"));
+        }
+        if msg_id.is_none() {
+            return Err(bad("los mensajes cifrados necesitan id"));
+        }
+        if req.bot {
+            // varios dispositivos del mismo dueño pueden intentar responder: solo vale la primera
+            let target = req.reply_to.clone().unwrap_or_default();
+            let dup = state.store.cached_messages(&room.id).await?.iter().any(|m| m.bot && m.author_id == a.user.id && m.reply_to.as_ref().map(|r| r.id == target).unwrap_or(false));
+            if dup {
+                return Err(AppError::Conflict("el clon ya respondió".into()));
+            }
+        }
+        let reply = reply_src.map(|m| ReplyRef { id: m.id, author_id: m.author_id, excerpt: String::new() });
+        let msg = post_message(&state, &room, &a.user.id, String::new(), reply, vec![], req.bot, None, Some(enc), msg_id).await?;
+        return Ok(Json(json!(msg)));
+    }
+    if room.e2ee {
+        return Err(bad("este chat está cifrado de extremo a extremo: actualiza SquadCore para escribir"));
+    }
+    if req.bot {
+        return Err(bad("las respuestas del clon deben ir cifradas"));
+    }
     let html = sanitize::rich(&req.text, 4000);
     let attachments: Vec<Attachment> = req
         .attachments
@@ -301,25 +377,20 @@ pub async fn send(State(state): State<AppState>, a: AuthUser, Path(id): Path<Str
     if html.trim().is_empty() && attachments.is_empty() {
         return Err(bad("mensaje vacío"));
     }
-    let reply = match req.reply_to {
-        Some(rid) => state.store.find_message(&room.id, &rid).await?.map(|m| ReplyRef {
-            id: m.id,
-            author_id: m.author_id,
-            excerpt: util::clamp_str(&sanitize::strip_tags(&m.text), 100),
-        }),
-        None => None,
-    };
-    let msg = post_message(&state, &room, &a.user.id, html, reply, attachments, false, None).await?;
-    if room.kind != RoomKind::SelfChat {
-        clone_ai::observe(&state, &room, &a.user.id, &msg.text);
-        clone_ai::maybe_reply(state.clone(), room, msg.clone());
-    }
+    let reply = reply_src.map(|m| ReplyRef {
+        id: m.id,
+        author_id: m.author_id,
+        excerpt: util::clamp_str(&sanitize::strip_tags(&m.text), 100),
+    });
+    let msg = post_message(&state, &room, &a.user.id, html, reply, attachments, false, None, None, msg_id).await?;
     Ok(Json(json!(msg)))
 }
 
 #[derive(Deserialize)]
 pub struct EditReq {
+    #[serde(default)]
     pub text: String,
+    pub enc: Option<Enc>,
 }
 
 pub async fn edit_message(
@@ -333,11 +404,23 @@ pub async fn edit_message(
     if m.author_id != a.user.id || m.bot || m.deleted {
         return Err(AppError::Forbidden("solo puedes editar tus mensajes".into()));
     }
-    let html = sanitize::rich(&req.text, 4000);
-    if html.is_empty() {
-        return Err(bad("mensaje vacío"));
+    if let Some(enc) = req.enc {
+        keys::valid_enc(&enc, MAX_MSG_CT)?;
+        if enc.e > room.key_epoch {
+            return Err(bad("época de llave desconocida"));
+        }
+        m.enc = Some(enc);
+        m.text = String::new();
+    } else {
+        if room.e2ee || m.enc.is_some() {
+            return Err(bad("este chat está cifrado: actualiza SquadCore"));
+        }
+        let html = sanitize::rich(&req.text, 4000);
+        if html.is_empty() {
+            return Err(bad("mensaje vacío"));
+        }
+        m.text = html;
     }
-    m.text = html;
     m.edited_at = Some(util::now_ms());
     state.store.update_message(&m).await?;
     state.hub.send_to_users(&state.room_audience(&room), &json!({ "type": "message.update", "message": m }));
@@ -357,6 +440,7 @@ pub async fn delete_message(
     }
     m.deleted = true;
     m.text = String::new();
+    m.enc = None;
     m.attachments.clear();
     m.card = None;
     state.store.update_message(&m).await?;

@@ -41,6 +41,18 @@ pub async fn upload(State(state): State<AppState>, _a: AuthUser, Query(q): Query
     Err(bad("falta el campo 'file'"))
 }
 
+/// Adjunto cifrado E2EE (multipart 'file' = "SCE1" + nonce + ciphertext).
+pub async fn upload_encrypted(State(state): State<AppState>, _a: AuthUser, mut mp: Multipart) -> AppResult<Json<Value>> {
+    while let Some(field) = mp.next_field().await.map_err(|e| bad(e.to_string()))? {
+        if field.name() == Some("file") {
+            let bytes = field.bytes().await.map_err(|e| bad(e.to_string()))?;
+            let url = media::upload_encrypted(&state, bytes.to_vec()).await?;
+            return Ok(Json(json!({ "url": url })));
+        }
+    }
+    Err(bad("falta el campo 'file'"))
+}
+
 pub async fn vapid(State(state): State<AppState>) -> Json<Value> {
     Json(json!({ "public_key": state.push.public_b64 }))
 }

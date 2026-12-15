@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, setBearer } from "../lib/api";
-import { afterLogin, errMsg } from "../lib/store";
+import { afterLogin, errMsg, toast } from "../lib/store";
+import { authKey } from "../crypto/identity";
+import { VaultMismatch, regenerateKeys, unlockWithPassword } from "../crypto/session";
 import type { Role, User } from "../lib/types";
 import { Logo } from "./Login";
 
@@ -28,12 +30,24 @@ export default function Invite({ token }: { token: string }) {
     e.preventDefault();
     setErr("");
     if (pw !== pw2) return setErr("Las contraseñas no coinciden");
+    if ([...pw].length < 8) return setErr("La contraseña debe tener al menos 8 caracteres");
     setBusy(true);
     try {
+      // el servidor nunca recibe la contraseña: solo PBKDF2(contraseña); la contraseña protege tu bóveda E2EE
+      const auth = await authKey(pw, handle);
       const r = await api<{ token: string; user: User; role: Role }>(`/api/invites/${encodeURIComponent(token)}/accept`, {
-        body: { handle, password: pw, display_name: name, bio },
+        body: { handle, auth, display_name: name, bio },
       });
       setBearer(r.token);
+      try {
+        // genera tus llaves X25519/Ed25519 en este dispositivo y sube la bóveda cifrada
+        await unlockWithPassword(r.user.id, r.user.handle, pw);
+      } catch (e) {
+        if (!(e instanceof VaultMismatch)) throw e;
+        // acceso restablecido sin la contraseña anterior: identidad nueva (tus amigos te re-comparten el historial)
+        await regenerateKeys(r.user.id, r.user.handle, pw);
+        toast("🔑 Llaves nuevas generadas: tus amigos te compartirán el historial al conectarse");
+      }
       history.replaceState(null, "", "/");
       await afterLogin(r.user, r.role, null);
     } catch (e) {

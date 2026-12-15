@@ -1,9 +1,15 @@
 import { useSyncExternalStore } from "react";
-import { api, setBearer, setUnauthorizedHandler } from "./api";
+import { api, isTauri, setBearer, setUnauthorizedHandler } from "./api";
 import { socket } from "./ws";
+import { onKeysChanged, setUserLookup, sync as syncKeys } from "../crypto/keyring";
+import { forgetDevice, resumeFromDevice } from "../crypto/session";
+import { editMessage, openMessage, openMessages, openPreview, openReminders, sendMessage } from "./e2ee";
+import { generate as cloneGenerate, isAway, learn as cloneLearn, loadClone } from "./clone";
+import { plainText } from "./markdown";
+import { loadTheme, type UiState } from "./theme-engine";
 import { DEFAULT_PREFS, type Message, type Prefs, type Reminder, type Role, type Room, type User } from "./types";
 
-export type View = "chat" | "wall" | "calendar" | "admin" | "settings" | "friends" | "downloads";
+export type View = "chat" | "wall" | "calendar" | "admin" | "settings" | "friends" | "downloads" | "studio";
 
 export interface FriendsState {
   friends: string[];
@@ -32,6 +38,13 @@ export interface AppState {
   paletteOpen: boolean;
   mobileMain: boolean;
   replyTo: Message | null;
+  /** sesión iniciada pero la identidad E2EE no está en este dispositivo: pedir contraseña */
+  locked: boolean;
+  /** tema efectivo (presets + JSON + overrides) calculado por el Theme Engine */
+  ui: UiState;
+  themeErrors: string[];
+  /** cambia cuando se sincronizan llaves (re-render de avisos de seguridad) */
+  keysRev: number;
 }
 
 const initial: AppState = {
@@ -55,6 +68,10 @@ const initial: AppState = {
   paletteOpen: false,
   mobileMain: false,
   replyTo: null,
+  locked: false,
+  keysRev: 0,
+  ui: { preset: "wa-night", bubble: "whatsapp", sidebar: "left", density: "cozy", avatar: "circle", times: true, align: "split" },
+  themeErrors: [],
 };
 
 function loadLocalPrefs(): Prefs {
@@ -105,24 +122,61 @@ setUnauthorizedHandler(() => {
 function resetSession() {
   socket.close();
   setBearer(null);
+  forgetDevice();
+  window.clearInterval(refreshTimer);
+  localStorage.removeItem("sc_theme_cache");
   setState({ ...initial, booting: false, prefs: getState().prefs });
 }
 
+// el llavero consulta las llaves públicas del estado global
+setUserLookup((uid) => getState().users[uid]);
+onKeysChanged(() => setState((s) => ({ keysRev: s.keysRev + 1 })));
+
+let pendingLogin: { user: User; role: Role; prefs: Prefs | null; vapid: string } | null = null;
+
 export async function bootstrap() {
+  let me: { user: User; role: Role; prefs: Prefs | null; vapid_public: string };
   try {
-    const me = await api<{ user: User; role: Role; prefs: Prefs | null; vapid_public: string }>("/api/auth/me");
-    await afterLogin(me.user, me.role, me.prefs, me.vapid_public);
+    me = await api("/api/auth/me");
   } catch {
-    setState({ booting: false });
+    return setState({ booting: false });
+  }
+  await refreshToken();
+  if (await resumeFromDevice(me.user.id)) return afterLogin(me.user, me.role, me.prefs, me.vapid_public);
+  // sesión válida pero este dispositivo no tiene las llaves: pedir la contraseña para abrir la bóveda
+  pendingLogin = { user: me.user, role: me.role, prefs: me.prefs, vapid: me.vapid_public };
+  setState({ me: me.user, role: me.role, booting: false, locked: true });
+}
+
+/** Tras desbloquear la bóveda en la pantalla de candado. */
+export async function finishUnlock() {
+  const p = pendingLogin;
+  pendingLogin = null;
+  setState({ locked: false });
+  if (p) await afterLogin(p.user, p.role, p.prefs, p.vapid);
+}
+
+// ---- rotación del token de sesión (detección de robo por reutilización) ----
+let refreshTimer: number | undefined;
+export async function refreshToken() {
+  try {
+    const r = await api<{ token: string }>("/api/auth/refresh", { method: "POST" });
+    if (isTauri) setBearer(r.token);
+  } catch {
+    /* la siguiente petición decidirá */
   }
 }
 
 export async function afterLogin(user: User, role: Role, prefs: Prefs | null, vapid = "") {
   const merged = prefs && typeof prefs === "object" && Object.keys(prefs).length ? { ...DEFAULT_PREFS, ...prefs } : getState().prefs;
-  setState({ me: user, role, prefs: merged, vapid, booting: false });
+  setState({ me: user, role, prefs: merged, vapid, booting: false, locked: false });
   localStorage.setItem("sc_prefs", JSON.stringify(merged));
+  window.clearInterval(refreshTimer);
+  refreshTimer = window.setInterval(refreshToken, 6 * 3_600_000);
   if (!vapid) api<{ public_key: string }>("/api/push/vapid").then((v) => setState({ vapid: v.public_key })).catch(() => {});
-  await Promise.all([loadUsers(), loadRooms(), loadFriends(), loadReminders()]);
+  await loadUsers();
+  await syncKeys().catch(() => {});
+  await Promise.all([loadRooms(), loadFriends(), loadReminders(), loadClone(), loadTheme()]);
   socket.onStatus = (c) => {
     setState({ connected: c });
     if (c) {
@@ -162,7 +216,9 @@ export async function loadUsers() {
 
 export async function loadRooms() {
   const list = await api<Room[]>("/api/rooms");
-  setState({ rooms: Object.fromEntries(list.map((r) => [r.id, r])) });
+  const users = getState().users;
+  const withPreviews = await Promise.all(list.map(async (r) => ({ ...r, last_preview: await openPreview(r, users).catch(() => r.last_preview) })));
+  setState({ rooms: Object.fromEntries(withPreviews.map((r) => [r.id, r])) });
 }
 
 export async function loadFriends() {
@@ -170,7 +226,8 @@ export async function loadFriends() {
 }
 
 export async function loadReminders() {
-  setState({ reminders: await api<Reminder[]>("/api/reminders") });
+  const list = await api<Reminder[]>("/api/reminders");
+  setState({ reminders: await openReminders(list, getState().users) });
 }
 
 export async function loadMessages(roomId: string, before?: number) {
@@ -178,6 +235,7 @@ export async function loadMessages(roomId: string, before?: number) {
   const res = await api<{ messages: Message[]; reads: Record<string, number>; has_more: boolean }>(
     `/api/rooms/${roomId}/messages${q}`,
   );
+  res.messages = await openMessages(res.messages, getState().users);
   setState((s) => {
     const prev = before ? s.messages[roomId] || [] : [];
     const seen = new Set(prev.map((m) => m.id));
@@ -242,6 +300,53 @@ export function updatePrefs(patch: Partial<Prefs>) {
   }, 800);
 }
 
+// ---------------- mensajes cifrados ----------------
+
+/** Envía (cifrado E2EE) un mensaje desde este dispositivo. */
+export async function sendChat(roomId: string, text: string, replyTo: Message | null, files: File[] = []) {
+  const m = await sendMessage(roomId, { text, replyTo, files }, getState().users);
+  upsertMessage(m);
+  const room = getState().rooms[roomId];
+  const me = getState().me;
+  if (room && me && room.kind !== "self" && text) cloneLearn(plainText(text), room.kind === "dm" ? room.members.find((u) => u !== me.id) : undefined);
+  return m;
+}
+
+export async function editChat(m: Message, text: string) {
+  upsertMessage(await editMessage(m, text, getState().users));
+}
+
+/** Vuelve a intentar descifrar lo que llegó sin llave (tras recibir/rotar llaves). */
+async function retryPending() {
+  const s = getState();
+  for (const [roomId, list] of Object.entries(s.messages)) {
+    if (!list.some((m) => m.sec === "nokey" || (m.card?.enc && m.sec !== "e2ee"))) continue;
+    const fixed = await openMessages(list, getState().users);
+    setState((st) => ({ messages: { ...st.messages, [roomId]: fixed } }));
+  }
+  loadRooms().catch(() => {});
+  loadReminders().catch(() => {});
+}
+
+// 🤖 respuestas del Auto-Clon local (solo si estás ausente y lo activaste)
+const cloneCooldown = new Map<string, number>();
+function maybeCloneReply(m: Message) {
+  const s = getState();
+  const me = s.me;
+  const room = s.rooms[m.room_id];
+  if (!me?.clone_enabled || !room || m.author_id === me.id || m.bot || m.sec !== "e2ee" || !m.raw) return;
+  const mentioned = room.kind === "group" && m.raw.toLowerCase().includes(`@${me.handle.toLowerCase()}`);
+  if (!(room.kind === "dm" || mentioned) || !isAway()) return;
+  const last = cloneCooldown.get(room.id) || 0;
+  if (Date.now() - last < 90_000) return;
+  cloneCooldown.set(room.id, Date.now());
+  window.setTimeout(() => {
+    sendMessage(room.id, { text: cloneGenerate(plainText(m.raw || ""), m.author_id), replyTo: m, bot: true }, getState().users)
+      .then(upsertMessage)
+      .catch(() => {}); // otro dispositivo tuyo ya respondió (409) o la sala rotó
+  }, 3000 + Math.random() * 5000);
+}
+
 export function upsertMessage(m: Message) {
   setState((s) => {
     const list = s.messages[m.room_id];
@@ -250,6 +355,36 @@ export function upsertMessage(m: Message) {
     const next = i >= 0 ? list.map((x) => (x.id === m.id ? m : x)) : [...list, m];
     return { messages: { ...s.messages, [m.room_id]: next } };
   });
+}
+
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function onNewMessage(ev: any) {
+  const s = getState();
+  const m: Message = await openMessage(ev.message, s.users);
+  upsertMessage(m);
+  if (ev.room?.last_msg) ev.room.last_preview = await openPreview({ ...s.rooms[m.room_id], ...ev.room }, s.users).catch(() => ev.room.last_preview);
+      const room = getState().rooms[m.room_id];
+      if (!room) {
+        loadRooms();
+        return;
+      }
+      const mine = m.author_id === s.me?.id && !m.bot;
+      const active = getState().activeRoom === m.room_id && document.visibilityState === "visible" && getState().view === "chat";
+      setState((st) => ({
+        rooms: {
+          ...st.rooms,
+          [m.room_id]: {
+            ...room,
+            ...ev.room,
+            unread: mine || active ? 0 : (room.unread || 0) + 1,
+            reads: mine ? { ...room.reads, [s.me!.id]: m.seq } : room.reads,
+          },
+        },
+        typing: { ...st.typing, [m.room_id]: Object.fromEntries(Object.entries(st.typing[m.room_id] || {}).filter(([u]) => u !== m.author_id)) },
+      }));
+      if (active && !mine) markRead(m.room_id);
+  maybeCloneReply(m);
 }
 
 // ---------------- eventos en tiempo real ----------------
@@ -270,7 +405,9 @@ socket.on((ev) => {
       break;
     }
     case "user.update": {
+      const keysChanged = JSON.stringify(s.users[ev.user.id]?.keys ?? null) !== JSON.stringify(ev.user.keys ?? null);
       setState({ users: { ...s.users, [ev.user.id]: ev.user } });
+      if (keysChanged) syncKeys().then(retryPending).catch(() => {});
       if (s.me?.id === ev.user.id) setState({ me: ev.user });
       break;
     }
@@ -281,33 +418,16 @@ socket.on((ev) => {
       break;
     }
     case "message.new": {
-      const m: Message = ev.message;
-      upsertMessage(m);
-      const room = getState().rooms[m.room_id];
-      if (!room) {
-        loadRooms();
-        break;
-      }
-      const mine = m.author_id === s.me?.id && !m.bot;
-      const active = getState().activeRoom === m.room_id && document.visibilityState === "visible" && getState().view === "chat";
-      setState((st) => ({
-        rooms: {
-          ...st.rooms,
-          [m.room_id]: {
-            ...room,
-            ...ev.room,
-            unread: mine || active ? 0 : (room.unread || 0) + 1,
-            reads: mine ? { ...room.reads, [s.me!.id]: m.seq } : room.reads,
-          },
-        },
-        typing: { ...st.typing, [m.room_id]: Object.fromEntries(Object.entries(st.typing[m.room_id] || {}).filter(([u]) => u !== m.author_id)) },
-      }));
-      if (active && !mine) markRead(m.room_id);
+      void onNewMessage(ev);
       break;
     }
     case "message.update":
-      upsertMessage(ev.message);
+      openMessage(ev.message, s.users).then(upsertMessage);
       break;
+    case "keys.update":
+      syncKeys().then(retryPending).catch(() => {});
+      break;
+
     case "read": {
       const room = s.rooms[ev.room];
       if (room) setState({ rooms: { ...s.rooms, [room.id]: { ...room, reads: { ...room.reads, [ev.user_id]: ev.seq } } } });

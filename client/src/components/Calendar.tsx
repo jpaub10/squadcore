@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import { errMsg, loadReminders, openRoom, toast, useApp } from "../lib/store";
 import type { Reminder } from "../lib/types";
 import { roomTitle } from "../lib/util";
+import { sealReminder } from "../lib/e2ee";
 import { Panel, Section } from "./Panel";
 
 const LEADS = [
@@ -122,8 +123,10 @@ export default function Calendar() {
     e.preventDefault();
     if (!form) return;
     const body = {
-      title: form.title,
-      notes: form.notes,
+      // título y notas se cifran con la llave E2EE de la sala destino: el servidor solo ve la hora
+      title: "",
+      notes: "",
+      enc: undefined as unknown,
       room_id: form.room_id,
       due_at: new Date(form.when).getTime(),
       lead_minutes: form.lead_minutes,
@@ -134,6 +137,7 @@ export default function Calendar() {
       tz_offset_min: -new Date().getTimezoneOffset(),
     };
     try {
+      body.enc = await sealReminder(form.room_id, form.title.trim(), form.notes.trim());
       if (form.id) await api(`/api/reminders/${form.id}`, { method: "PUT", body });
       else await api("/api/reminders", { body });
       setForm(null);
@@ -312,7 +316,10 @@ function ReminderRow({ r, roomName, onAct, onEdit }: { r: Reminder; roomName: st
     <li className="rounded-md border border-line p-2 text-sm">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <div className={`font-medium ${r.done ? "line-through" : ""}`}>{r.title}</div>
+          <div className={`font-medium ${r.done ? "line-through" : ""}`}>
+            {r.sec === "e2ee" && <span title="🔒 E2EE Verificado">🔒 </span>}
+            {r.title}
+          </div>
           <div className="text-xs text-mute">
             {new Date(r.due_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} ·{" "}
             <button className="underline" onClick={() => openRoom(r.room_id)}>

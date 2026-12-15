@@ -45,6 +45,8 @@ pub struct UpsertReq {
     pub dnd_end: Option<i64>,
     #[serde(default)]
     pub tz_offset_min: i64,
+    /// título + notas cifrados con la llave de la sala destino (el servidor solo ve la programación)
+    pub enc: Option<Enc>,
 }
 
 fn validate(state: &AppState, uid: &str, req: &UpsertReq) -> AppResult<()> {
@@ -52,7 +54,14 @@ fn validate(state: &AppState, uid: &str, req: &UpsertReq) -> AppResult<()> {
     if !state.can_access(&room, uid) {
         return Err(bad("chat destino no existe"));
     }
-    if req.title.trim().is_empty() {
+    if let Some(e) = &req.enc {
+        super::keys::valid_enc(e, 8 * 1024)?;
+        if !room.e2ee || e.e > room.key_epoch {
+            return Err(bad("época de llave desconocida"));
+        }
+    } else if room.e2ee {
+        return Err(bad("este chat está cifrado: actualiza SquadCore"));
+    } else if req.title.trim().is_empty() {
         return Err(bad("título requerido"));
     }
     if !(0..=60 * 24 * 30).contains(&req.lead_minutes) || !(0..=60 * 24 * 365).contains(&req.repeat_minutes) {
@@ -70,8 +79,14 @@ fn validate(state: &AppState, uid: &str, req: &UpsertReq) -> AppResult<()> {
 }
 
 fn apply(r: &mut Reminder, req: UpsertReq) {
-    r.title = sanitize::plain(req.title.trim(), 120);
-    r.notes = sanitize::plain(&req.notes, 1000);
+    if req.enc.is_some() {
+        r.title = String::new();
+        r.notes = String::new();
+    } else {
+        r.title = sanitize::plain(req.title.trim(), 120);
+        r.notes = sanitize::plain(&req.notes, 1000);
+    }
+    r.enc = req.enc;
     r.room_id = req.room_id;
     r.due_at = req.due_at;
     r.lead_minutes = req.lead_minutes;
@@ -108,6 +123,7 @@ pub async fn create(State(state): State<AppState>, a: AuthUser, Json(req): Json<
         next_fire_at: 0,
         done: false,
         created_at: now,
+        enc: None,
     };
     apply(&mut r, req);
     state.store.save_reminder(r.clone()).await?;

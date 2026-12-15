@@ -5,6 +5,8 @@ import { errMsg, openDm, openWall, toast, useApp } from "../lib/store";
 import type { GuestbookEntry, User, Wall, WallItem } from "../lib/types";
 import { fmtRelative } from "../lib/util";
 import { Avatar } from "./Avatar";
+import CodeEditor from "./CodeEditor";
+import { scopeWallCss } from "../lib/css-sanitize";
 
 const W = 1000;
 const FRAMES = ["none", "polaroid", "pixel", "neon", "tape", "glitter", "window95"];
@@ -159,7 +161,7 @@ function WallPage({ uid, editable }: { uid: string; editable: boolean }) {
     try {
       const saved = await api<Wall>("/api/walls/me", {
         method: "PUT",
-        body: { background: wall!.background, items: wall!.items, song: wall!.song, top_friends: wall!.top_friends },
+        body: { background: wall!.background, items: wall!.items, song: wall!.song, top_friends: wall!.top_friends, css: wall!.css || "" },
       });
       setWall(saved);
       setDirty(false);
@@ -173,6 +175,7 @@ function WallPage({ uid, editable }: { uid: string; editable: boolean }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      <WallStyle css={wall.css || ""} ownerId={owner.id} />
       <header className="flex flex-wrap items-center gap-2 border-b border-line bg-panel px-3 py-2">
         <button className="text-xl md:hidden" onClick={() => history.back()} aria-label="Volver">
           ←
@@ -229,10 +232,16 @@ function WallPage({ uid, editable }: { uid: string; editable: boolean }) {
         />
       )}
 
-      <div className="scroll-thin min-h-0 flex-1 overflow-auto" onPointerDown={(e) => e.target === e.currentTarget && setSel(null)}>
+      <div
+        id={`profile-wall-${owner.id.replace(/[^A-Za-z0-9_-]/g, "")}`}
+        className="sc-wall scroll-thin min-h-0 flex-1 overflow-auto"
+        // contain + isolation: el CSS del muro (incluso position:fixed) no puede salir de este recuadro
+        style={{ contain: "paint", isolation: "isolate", transform: "translateZ(0)" }}
+        onPointerDown={(e) => e.target === e.currentTarget && setSel(null)}
+      >
         <div ref={outer} className="relative w-full" style={{ height: height * scale }}>
           <div
-            className="absolute top-0 left-0 overflow-hidden"
+            className="sc-wall-canvas absolute top-0 left-0 overflow-hidden"
             style={{ width: W, height, transform: `scale(${scale})`, transformOrigin: "0 0", ...bgStyle(wall) }}
             onPointerDown={(e) => e.target === e.currentTarget && setSel(null)}
           >
@@ -393,7 +402,8 @@ function Item(props: {
   return (
     <div
       data-item
-      className={`absolute ${edit ? "cursor-move touch-none" : ""}`}
+      data-kind={it.kind}
+      className={`sc-wall-item absolute ${edit ? "cursor-move touch-none" : ""}`}
       style={{ left: it.x, top: it.y, width: it.w, height: it.h, transform: `rotate(${it.rot}deg)`, zIndex: it.z, outline: selected ? "2px dashed #0ff" : undefined }}
       onPointerDown={(e) => start("move", e)}
       onPointerMove={move}
@@ -437,7 +447,7 @@ function Toolbar(props: {
   users: Record<string, User>;
 }) {
   const { wall, setWall, selected: s, patch } = props;
-  const [tab, setTab] = useState<"add" | "bg" | "friends">("add");
+  const [tab, setTab] = useState<"add" | "bg" | "friends" | "css">("add");
   const maxZ = Math.max(0, ...wall.items.map((i) => i.z));
   const minZ = Math.min(0, ...wall.items.map((i) => i.z));
 
@@ -525,9 +535,9 @@ function Toolbar(props: {
       ) : (
         <>
           <div className="flex gap-1">
-            {(["add", "bg", "friends"] as const).map((t) => (
+            {(["add", "bg", "friends", "css"] as const).map((t) => (
               <button key={t} className={`btn px-2 py-1 text-xs ${tab === t ? "btn-accent" : "btn-ghost"}`} onClick={() => setTab(t)}>
-                {{ add: "➕ Añadir", bg: "🎨 Fondo", friends: "⭐ Top Amigos" }[t]}
+                {{ add: "➕ Añadir", bg: "🎨 Fondo", friends: "⭐ Top Amigos", css: "⚡ CSS del muro" }[t]}
               </button>
             ))}
             <span className="ml-auto self-center text-xs text-mute">Toca un elemento para moverlo, rotarlo o cambiar su capa</span>
@@ -580,6 +590,7 @@ function Toolbar(props: {
               </button>
             </div>
           )}
+          {tab === "css" && <WallCssEditor wall={wall} setWall={setWall} />}
           {tab === "friends" && (
             <div className="flex flex-wrap gap-2">
               {props.friends.length === 0 && <span className="text-xs text-mute">Agrega amigos primero (👥).</span>}
@@ -655,6 +666,52 @@ function Guestbook({ data, refresh, compact }: { data: WallData; refresh: () => 
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/** Inyecta el CSS del muro ENCAPSULADO en #profile-wall-<id> (saneado + selectores con prefijo). */
+function WallStyle({ css, ownerId }: { css: string; ownerId: string }) {
+  const scoped = useMemo(() => {
+    try {
+      return scopeWallCss(css, ownerId);
+    } catch {
+      return "";
+    }
+  }, [css, ownerId]);
+  if (!scoped) return null;
+  return <style>{scoped}</style>;
+}
+
+function WallCssEditor({ wall, setWall }: { wall: Wall; setWall: (w: Wall) => void }) {
+  const [draft, setDraft] = useState(wall.css || "");
+  const err = useMemo(() => {
+    try {
+      scopeWallCss(draft, "x");
+      return "";
+    } catch (e) {
+      return (e as Error).message;
+    }
+  }, [draft]);
+  useEffect(() => {
+    if (err) return;
+    const t = window.setTimeout(() => draft !== (wall.css || "") && setWall({ ...wall, css: draft }), 300);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, err]);
+  return (
+    <div className="space-y-1.5">
+      <CodeEditor
+        lang="css"
+        value={draft}
+        onChange={setDraft}
+        height={180}
+        placeholder={`/* Solo afecta a TU muro (quien lo visite lo verá así) */
+@keyframes flota { 50% { transform: translateY(-8px) rotate(2deg) } }
+[data-kind="sticker"] { animation: flota 3s ease-in-out infinite; }
+.sc-wall-canvas { filter: saturate(1.4); cursor: url("https://res.cloudinary.com/…/cursor.png"), auto; }`}
+      />
+      {err ? <p className="text-xs text-red-400">⚠️ {err}</p> : <p className="text-xs text-mute">✓ Encapsulado en tu muro · vista previa en vivo · se guarda con 💾</p>}
     </div>
   );
 }

@@ -1,8 +1,11 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api, mediaUrl, upload } from "../lib/api";
+import { api } from "../lib/api";
 import { clean, stripTags } from "../lib/sanitize";
-import { errMsg, getState, loadMessages, loadReminders, openWall, setState, toast, upsertMessage, useApp } from "../lib/store";
-import type { BubbleStyle, Message, Room, User } from "../lib/types";
+import { editChat, errMsg, getState, loadMessages, loadReminders, openWall, sendChat, setState, toast, upsertMessage, useApp } from "../lib/store";
+import { attachmentSrc } from "../lib/e2ee";
+import { changedKeys, roomInfo, trustNewKey } from "../crypto/keyring";
+import { fingerprint } from "../crypto/core";
+import type { Attachment, BubbleStyle, Message, Room, User } from "../lib/types";
 import { fmtDay, fmtRelative, fmtTime, hashColor, QUICK_EMOJIS, roomIcon, roomTitle } from "../lib/util";
 import { socket } from "../lib/ws";
 import { Avatar } from "./Avatar";
@@ -27,12 +30,13 @@ export default function ChatView() {
 function Chat({ room }: { room: Room }) {
   const me = useApp((s) => s.me)!;
   const users = useApp((s) => s.users);
-  const bubble = useApp((s) => s.prefs.bubble);
+  const bubble = useApp((s) => s.ui.bubble);
+  useApp((s) => s.keysRev);
   const messages = useApp((s) => s.messages[room.id]);
   const hasMore = useApp((s) => s.hasMore[room.id]);
   const typing = useApp((s) => s.typing[room.id]);
   const [search, setSearch] = useState<string | null>(null);
-  const [serverHits, setServerHits] = useState<Message[] | null>(null);
+  const [deep, setDeep] = useState<"idle" | "loading" | "done">("idle");
   const [editing, setEditing] = useState<Message | null>(null);
   const [sheet, setSheet] = useState<Message | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -49,23 +53,31 @@ function Chat({ room }: { room: Room }) {
     [room.kind, room.members, users, me.id],
   );
 
-  // búsqueda en vivo: filtra lo cargado y consulta al servidor
-  useEffect(() => {
-    if (!search || search.trim().length < 2) return setServerHits(null);
-    const t = window.setTimeout(() => {
-      api<Message[]>(`/api/rooms/${room.id}/search?q=${encodeURIComponent(search.trim())}`).then(setServerHits).catch(() => {});
-    }, 250);
-    return () => window.clearTimeout(t);
-  }, [search, room.id]);
-
+  // búsqueda en vivo LOCAL: con E2EE el servidor no puede buscar en el contenido
   const shown = useMemo(() => {
     const list = messages || [];
     if (!search || search.trim().length < 2) return list;
     const n = search.trim().toLowerCase();
-    const local = list.filter((m) => !m.deleted && stripTags(m.text).toLowerCase().includes(n));
-    const ids = new Set(local.map((m) => m.id));
-    return [...(serverHits || []).filter((m) => !ids.has(m.id)), ...local].sort((a, b) => a.ts - b.ts);
-  }, [messages, search, serverHits]);
+    return list.filter((m) => !m.deleted && (m.raw ?? stripTags(m.text)).toLowerCase().includes(n));
+  }, [messages, search]);
+
+  /** Descarga y descifra todo el historial (en páginas) para buscar en él. */
+  async function searchAll() {
+    setDeep("loading");
+    try {
+      for (let i = 0; i < 60 && getState().hasMore[room.id]; i++) {
+        const first = getState().messages[room.id]?.[0];
+        if (!first) break;
+        await loadMessages(room.id, first.ts);
+      }
+    } finally {
+      setDeep("done");
+    }
+  }
+
+  const keyAlerts = changedKeys(room.kind === "group" ? audience : room.members.filter((u) => u !== me.id));
+  const info = roomInfo(room.id);
+  const encrypted = !!(room.e2ee || info?.e2ee);
 
   // autoscroll al fondo si el usuario ya estaba abajo
   useLayoutEffect(() => {
@@ -97,6 +109,7 @@ function Chat({ room }: { room: Room }) {
       : room.kind === "self"
         ? "Chat privado Yo a Yo · solo tú lo ves"
         : room.topic;
+  const secLabel = encrypted ? "🔒 Cifrado de extremo a extremo" : "🔓 Se cifrará al enviar el primer mensaje";
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -112,16 +125,44 @@ function Chat({ room }: { room: Room }) {
               {other?.clone_enabled && !other.online && <span className="rounded bg-accent2/20 px-1.5 text-[10px] text-accent2">🤖 Auto-Clon activo</span>}
             </div>
             <div className={`truncate text-xs ${typers.length ? "text-accent" : "text-mute"}`}>{subtitle}</div>
+            <div className="truncate text-[10px] text-mute" title="Llave de sala AES-256-GCM distribuida con X25519 y firmas Ed25519">
+              {secLabel}
+              {info?.epoch ? ` · época ${info.epoch}` : ""}
+            </div>
           </div>
         </button>
         <button className="btn btn-ghost px-2" onClick={() => setSearch(search === null ? "" : null)} title="Buscar en el chat">
           🔎
         </button>
       </header>
+      {keyAlerts.length > 0 && (
+        <div className="space-y-1 border-b border-line bg-yellow-500/10 px-3 py-2 text-xs">
+          {keyAlerts.map((uid) => {
+            const u = users[uid];
+            return (
+              <div key={uid} className="flex flex-wrap items-center gap-2">
+                <span>
+                  ⚠️ <b>{u?.display_name}</b> tiene llaves de cifrado nuevas (¿reinstaló o le restablecieron el acceso?). Compara la huella con él/ella antes
+                  de confiar:
+                </span>
+                {u?.keys && <code className="rounded bg-black/20 px-1">{fingerprint(u.keys.x, u.keys.ed)}</code>}
+                <button className="btn btn-ghost px-2 py-0.5 text-xs" onClick={() => trustNewKey(uid).then(() => toast("🔑 Huella confirmada"))}>
+                  ✓ Verifiqué la huella
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
       {search !== null && (
         <div className="flex items-center gap-2 border-b border-line bg-panel px-3 py-2">
-          <input autoFocus className="input" placeholder="Buscar mensajes…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input autoFocus className="input" placeholder="Buscar mensajes (se busca en tu dispositivo)…" value={search} onChange={(e) => setSearch(e.target.value)} />
           <span className="shrink-0 text-xs text-mute">{search.trim().length >= 2 ? `${shown.length} resultados` : ""}</span>
+          {hasMore && deep !== "done" && (
+            <button className="btn btn-ghost shrink-0 px-2 text-xs" onClick={searchAll} disabled={deep === "loading"} title="Descarga y descifra el historial completo">
+              {deep === "loading" ? "Descifrando…" : "Todo el historial"}
+            </button>
+          )}
           <button className="btn btn-ghost px-2" onClick={() => setSearch(null)}>
             ✕
           </button>
@@ -252,6 +293,14 @@ function MessageRow(props: {
   );
 
   const html = m.deleted ? "<i>🚫 mensaje eliminado</i>" : highlightHtml(m.text, props.highlight);
+  const lock =
+    m.sec === "e2ee" ? (
+      <span className="sc-lock text-accent" title="🔒 E2EE Verificado: AES-256-GCM + firma Ed25519 del autor comprobada">
+        🔒
+      </span>
+    ) : m.sec === "plain" ? (
+      <span title="Mensaje anterior al cifrado E2EE (en claro)">🔓</span>
+    ) : null;
 
   const body = (
     <>
@@ -264,10 +313,10 @@ function MessageRow(props: {
         </div>
       )}
       {m.attachments.map((a, i) => (
-        <a key={i} href={mediaUrl(a.url)} target="_blank" rel="noreferrer" className="mb-1 block">
-          <img src={mediaUrl(a.url)} alt="" loading="lazy" className="max-h-72 max-w-full rounded-md object-contain" />
-        </a>
+        <AttImg key={i} a={a} />
       ))}
+      {m.sec === "nokey" && <i className="text-sm opacity-70">🔒 Esperando la llave de este chat… (se comparte automáticamente cuando un miembro se conecte)</i>}
+      {m.sec === "bad" && <i className="text-sm text-red-400">⚠️ Firma o cifrado inválidos: el mensaje fue descartado</i>}
       {m.card?.type === "reminder" && <ReminderCardView m={m} mine={m.author_id === me.id} />}
       {m.text && <span className="msg-html break-words whitespace-pre-wrap" dangerouslySetInnerHTML={clean(html)} />}
     </>
@@ -277,7 +326,8 @@ function MessageRow(props: {
     <span className="ml-2 inline-flex translate-y-0.5 items-center gap-1 float-right text-[10px] whitespace-nowrap opacity-60">
       {m.bot && <span className="rounded bg-accent2/25 px-1 text-accent2 opacity-100">🤖 Auto-Clon</span>}
       {m.edited_at && !m.deleted && "editado"}
-      {fmtTime(m.ts)}
+      {lock}
+      <span className="sc-time">{fmtTime(m.ts)}</span>
       {ticks}
     </span>
   );
@@ -333,15 +383,16 @@ function MessageRow(props: {
 
   if (style === "terminal") {
     return (
-      <div className="group relative px-1 py-0.5 font-mono text-[13px]" {...gestureProps}>
+      <div className="sc-msg group relative px-1 py-0.5 font-mono text-[13px]" data-mine={mine} data-author={author?.handle} data-bot={m.bot} {...gestureProps}>
         {actions}
-        <span className="opacity-50">[{fmtTime(m.ts)}]</span>{" "}
+        <span className="sc-time opacity-50">[{fmtTime(m.ts)}]</span>{" "}
         <span style={{ color: hashColor(m.author_id) }}>
           &lt;{m.bot ? "🤖" : ""}
           {author?.handle || "user"}&gt;
         </span>{" "}
         <span className="bubble-terminal">{body}</span>
         {m.edited_at && !m.deleted && <span className="opacity-50"> (editado)</span>}
+        {lock}
         {ticks}
         {reactions}
       </div>
@@ -350,7 +401,7 @@ function MessageRow(props: {
 
   if (style === "discord") {
     return (
-      <div className={`group relative flex gap-3 rounded px-2 hover:bg-black/10 ${grouped ? "py-0.5" : "mt-3 py-1"}`} {...gestureProps}>
+      <div className={`sc-msg group relative flex gap-3 rounded px-2 hover:bg-black/10 ${grouped ? "py-0.5" : "mt-3 py-1"}`} data-mine={mine} data-author={author?.handle} data-bot={m.bot} {...gestureProps}>
         {actions}
         <div className="w-10 shrink-0">
           {!grouped && (
@@ -366,9 +417,10 @@ function MessageRow(props: {
                 {name}
               </span>
               {m.bot && <span className="rounded bg-accent px-1 text-[10px] font-bold text-onaccent">🤖 AUTO-CLON</span>}
-              <span className="text-[11px] text-mute">
+              <span className="sc-time text-[11px] text-mute">
                 {fmtDay(m.ts)} {fmtTime(m.ts)}
               </span>
+              {lock}
             </div>
           )}
           <div className="bubble-discord">{body}</div>
@@ -383,7 +435,7 @@ function MessageRow(props: {
   // whatsapp / cápsula
   const showName = !mine && room.kind === "group" && !grouped;
   return (
-    <div className={`group flex ${right ? "justify-end" : "justify-start"} ${grouped ? "mt-0.5" : "mt-2"}`}>
+    <div className={`sc-msg sc-row group flex ${right ? "justify-end" : "justify-start"} ${grouped ? "mt-0.5" : "mt-2"}`} data-mine={mine} data-author={author?.handle} data-bot={m.bot}>
       <div className={`relative max-w-[85%] md:max-w-[65%]`} {...gestureProps}>
         {actions}
         <div
@@ -468,7 +520,7 @@ function ActionSheet({ m, me, onClose, onEdit }: { m: Message; me: User; room: R
           <button className="btn btn-ghost justify-start" onClick={() => (setState({ replyTo: m }), onClose())}>
             ↩ Responder
           </button>
-          <button className="btn btn-ghost justify-start" onClick={() => (navigator.clipboard?.writeText(stripTags(m.text)), toast("Copiado"), onClose())}>
+          <button className="btn btn-ghost justify-start" onClick={() => (navigator.clipboard?.writeText(m.raw ?? stripTags(m.text)), toast("Copiado"), onClose())}>
             ⧉ Copiar texto
           </button>
           {m.author_id === me.id && !m.bot && (
@@ -503,7 +555,7 @@ function Composer({ room, editing, onDoneEdit, onStartEdit }: { room: Room; edit
   }, [draftKey]);
   useEffect(() => {
     if (editing) {
-      setText(stripTags(editing.text));
+      setText(editing.raw ?? stripTags(editing.text));
       ta.current?.focus();
     }
   }, [editing]);
@@ -527,19 +579,17 @@ function Composer({ room, editing, onDoneEdit, onStartEdit }: { room: Room; edit
     }
   }
 
-  async function send(attachments: { url: string; kind: string }[] = []) {
+  async function send(files: File[] = []) {
     const t = text.trim();
-    if (!t && attachments.length === 0) return;
+    if (!t && files.length === 0) return;
     setBusy(true);
     try {
       if (editing) {
-        upsertMessage(await api<Message>(`/api/rooms/${room.id}/messages/${editing.id}`, { method: "PATCH", body: { text: t } }));
+        await editChat(editing, t);
         onDoneEdit();
       } else {
-        const m = await api<Message>(`/api/rooms/${room.id}/messages`, {
-          body: { text: t, reply_to: getState().replyTo?.id, attachments },
-        });
-        upsertMessage(m);
+        // se cifra en este dispositivo (texto, adjuntos y cita) antes de salir
+        await sendChat(room.id, t, getState().replyTo, files);
         setState({ replyTo: null });
         socket.send({ type: "typing", room: room.id, active: false });
       }
@@ -557,11 +607,8 @@ function Composer({ room, editing, onDoneEdit, onStartEdit }: { room: Room; edit
   async function sendFiles(files: FileList | File[]) {
     const list = Array.from(files).slice(0, 6);
     if (!list.length) return;
-    setBusy(true);
     try {
-      const atts = [];
-      for (const f of list) atts.push(await upload(f, "chat"));
-      await send(atts);
+      await send(list);
     } catch (e) {
       toast(errMsg(e));
       setBusy(false);
@@ -585,9 +632,9 @@ function Composer({ room, editing, onDoneEdit, onStartEdit }: { room: Room; edit
   }
 
   const banner = editing ? (
-    <Banner label="✏️ Editando mensaje" text={stripTags(editing.text)} onClose={() => (onDoneEdit(), setText(""))} />
+    <Banner label="✏️ Editando mensaje" text={editing.raw ?? stripTags(editing.text)} onClose={() => (onDoneEdit(), setText(""))} />
   ) : replyTo ? (
-    <Banner label={`↩ Respondiendo a ${users[replyTo.author_id]?.display_name || ""}`} text={stripTags(replyTo.text) || "📎 adjunto"} onClose={() => setState({ replyTo: null })} />
+    <Banner label={`↩ Respondiendo a ${users[replyTo.author_id]?.display_name || ""}`} text={(replyTo.raw ?? stripTags(replyTo.text)) || "📎 adjunto"} onClose={() => setState({ replyTo: null })} />
   ) : null;
 
   return (
@@ -655,5 +702,27 @@ function Banner({ label, text, onClose }: { label: string; text: string; onClose
         ✕
       </button>
     </div>
+  );
+}
+
+/** Imagen adjunta: las E2EE se descargan cifradas, se descifran aquí y se validan sus magic bytes. */
+function AttImg({ a }: { a: Attachment }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [err, setErr] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    attachmentSrc(a)
+      .then((u) => alive && setSrc(u))
+      .catch(() => alive && setErr(true));
+    return () => {
+      alive = false;
+    };
+  }, [a]);
+  if (err) return <div className="mb-1 text-xs text-red-400">⚠️ No se pudo descifrar la imagen</div>;
+  if (!src) return <div className="mb-1 h-24 w-40 animate-pulse rounded-md bg-black/20" style={a.width && a.height ? { aspectRatio: `${a.width}/${a.height}`, height: "auto", maxHeight: 288 } : undefined} />;
+  return (
+    <a href={src} target="_blank" rel="noreferrer" className="mb-1 block">
+      <img src={src} alt="" loading="lazy" className="max-h-72 max-w-full rounded-md object-contain" />
+    </a>
   );
 }

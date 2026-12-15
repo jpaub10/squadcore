@@ -1,6 +1,6 @@
 mod auth;
-mod clone_ai;
 mod config;
+mod css;
 mod error;
 mod media;
 mod models;
@@ -9,6 +9,7 @@ mod routes;
 mod sanitize;
 mod state;
 mod store;
+mod theme;
 mod util;
 mod worker;
 mod ws;
@@ -67,7 +68,8 @@ async fn seed(state: &AppState) -> anyhow::Result<()> {
                 id: id.clone(),
                 handle: handle.clone(),
                 display_name: user.trim().to_string(),
-                password_hash: Some(auth::hash_password(pw)?),
+                // el cliente envía PBKDF2(contraseña); el servidor guarda Argon2id de eso
+                password_hash: Some(auth::hash_password(&auth::client_auth_key(pw, &handle))?),
                 role: Role::Admin,
                 status: UserStatus::Active,
                 friend_code: routes::admin::unique_code(state),
@@ -80,19 +82,35 @@ async fn seed(state: &AppState) -> anyhow::Result<()> {
                 admin_note: String::new(),
                 created_at: util::now_ms(),
                 last_seen: 0,
+                auth_v: 1,
+                keys: None,
             };
             st.save_user(u).await?;
             routes::walls::ensure_wall(state, &id).await?;
             tracing::info!("cuenta ADMIN '{handle}' creada");
         }
         (Some(mut a), _, Some(pw)) if cfg.admin_reset => {
-            a.password_hash = Some(auth::hash_password(pw)?);
+            a.password_hash = Some(auth::hash_password(&auth::client_auth_key(pw, &a.handle))?);
+            a.auth_v = 1;
             a.status = UserStatus::Active;
             st.save_user(a.clone()).await?;
             auth::revoke_user_sessions(state, &a.id, None).await?;
             tracing::warn!("contraseña ADMIN restablecida desde .env (quita ADMIN_RESET_PASSWORD)");
         }
+        // migración: admin anterior al pre-hash de cliente (el servidor conoce su contraseña por .env)
+        (Some(mut a), _, Some(pw)) if a.auth_v == 0 && a.password_hash.as_deref().map(|h| auth::verify_password(pw, h)).unwrap_or(false) => {
+            a.password_hash = Some(auth::hash_password(&auth::client_auth_key(pw, &a.handle))?);
+            a.auth_v = 1;
+            st.save_user(a).await?;
+            tracing::info!("admin migrado a pre-hash de cliente (E2EE)");
+        }
         (None, _, _) => tracing::warn!("no hay ADMIN: define ADMIN_USERNAME y ADMIN_PASSWORD en .env"),
+        _ => {}
+    }
+    // migración E2EE: el perfil del clon antiguo guardaba texto en claro en el servidor → se borra
+    match st.purge_collection(store::LEGACY_CLONES).await {
+        Ok(n) if n > 0 => tracing::info!("migración: {n} perfiles de clon en claro eliminados"),
+        Err(e) => tracing::warn!("no se pudo purgar {}: {e:#}", store::LEGACY_CLONES),
         _ => {}
     }
     if !st.system.read().seeded {
@@ -114,6 +132,10 @@ async fn seed(state: &AppState) -> anyhow::Result<()> {
                 seq: 0,
                 reads: Default::default(),
                 position: i as i32,
+                e2ee: false,
+                key_epoch: 0,
+                rekey: false,
+                last_msg: None,
             })
             .await?;
         }
@@ -124,26 +146,51 @@ async fn seed(state: &AppState) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn security_headers(app: axum::Router) -> axum::Router {
-    let csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; \
-               font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https: http:; media-src 'self' https: blob:; \
-               connect-src 'self' ws: wss: https:; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
-    app.layer(SetResponseHeaderLayer::overriding(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(csp)))
+fn security_headers(app: axum::Router, cfg: &Config) -> axum::Router {
+    // en producción (https) no se permiten conexiones ni imágenes sin cifrar
+    let insecure = if cfg.public_url.starts_with("https://") { "" } else { " ws: http:" };
+    let csp = format!(
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; \
+         font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:{insecure}; media-src 'self' https: blob:; \
+         connect-src 'self' wss: https:{insecure}; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; \
+         form-action 'self'; object-src 'none'"
+    );
+    let force_https = cfg.public_url.starts_with("https://");
+    app.layer(SetResponseHeaderLayer::overriding(header::CONTENT_SECURITY_POLICY, HeaderValue::from_str(&csp).unwrap()))
         .layer(SetResponseHeaderLayer::overriding(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")))
         .layer(SetResponseHeaderLayer::overriding(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY")))
-        .layer(SetResponseHeaderLayer::overriding(header::REFERRER_POLICY, HeaderValue::from_static("strict-origin-when-cross-origin")))
+        .layer(SetResponseHeaderLayer::overriding(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer")))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::HeaderName::from_static("cross-origin-opener-policy"),
+            HeaderValue::from_static("same-origin"),
+        ))
         .layer(SetResponseHeaderLayer::overriding(
             header::HeaderName::from_static("x-robots-tag"),
             HeaderValue::from_static("noindex, nofollow, noarchive"),
         ))
         .layer(SetResponseHeaderLayer::if_not_present(
             header::STRICT_TRANSPORT_SECURITY,
-            HeaderValue::from_static("max-age=31536000"),
+            HeaderValue::from_static("max-age=63072000; includeSubDomains"),
         ))
         .layer(SetResponseHeaderLayer::overriding(
             header::HeaderName::from_static("permissions-policy"),
             HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
         ))
+        .layer(axum::middleware::from_fn(move |req: axum::extract::Request, next: axum::middleware::Next| async move {
+            // Forzar HTTPS detrás del proxy de Render (X-Forwarded-Proto)
+            let plain_http = req.headers().get("x-forwarded-proto").and_then(|v| v.to_str().ok()) == Some("http");
+            if force_https && plain_http {
+                let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+                let pq = req.uri().path_and_query().map(|p| p.as_str()).unwrap_or("/").to_string();
+                if let Ok(loc) = HeaderValue::from_str(&format!("https://{host}{pq}")) {
+                    let mut res = axum::response::Response::new(axum::body::Body::empty());
+                    *res.status_mut() = axum::http::StatusCode::PERMANENT_REDIRECT;
+                    res.headers_mut().insert(header::LOCATION, loc);
+                    return res;
+                }
+            }
+            next.run(req).await
+        }))
 }
 
 #[tokio::main]
@@ -206,7 +253,7 @@ async fn main() -> anyhow::Result<()> {
     } else {
         tracing::warn!("frontend no compilado ({}): solo API", cfg.static_dir.display());
     }
-    let app = security_headers(app)
+    let app = security_headers(app, &cfg)
         .layer(cors)
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http());

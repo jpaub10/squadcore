@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { api, defaultServer, isTauri, serverUrl, setBearer, setServerUrl } from "../lib/api";
 import { afterLogin, errMsg } from "../lib/store";
+import { authKey } from "../crypto/identity";
+import { VaultMismatch, unlockWithPassword } from "../crypto/session";
+import { RegenerateKeys } from "./Unlock";
 import type { Role, User } from "../lib/types";
 
 export function Logo({ size = 56 }: { size?: number }) {
@@ -14,6 +17,8 @@ export default function Login() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [editServer, setEditServer] = useState(isTauri && !serverUrl());
+  const [status, setStatus] = useState("");
+  const [mismatch, setMismatch] = useState<{ user: User; role: Role } | null>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -24,16 +29,51 @@ export default function Login() {
         if (!/^https?:\/\//.test(server)) throw new Error("Indica la URL del servidor (https://…)");
         setServerUrl(server);
       }
-      const r = await api<{ token: string; user: User; role: Role }>("/api/auth/login", { body: { username, password } });
+      setStatus("🔐 Derivando tu clave…");
+      // la contraseña nunca sale del dispositivo: se envía PBKDF2(contraseña)
+      const auth = await authKey(password, username);
+      type LoginRes = { token: string; user: User; role: Role };
+      let r: LoginRes;
+      try {
+        r = await api<LoginRes>("/api/auth/login", { body: { username, auth } });
+      } catch (e) {
+        if (errMsg(e) !== "__legacy_account__") throw e;
+        // cuenta anterior al cifrado: se envía la contraseña una única vez para migrarla
+        r = await api<LoginRes>("/api/auth/login", { body: { username, auth, password } });
+      }
       setBearer(r.token);
+      setStatus("🔑 Abriendo tu bóveda de llaves E2EE…");
+      try {
+        await unlockWithPassword(r.user.id, r.user.handle, password);
+      } catch (e) {
+        if (e instanceof VaultMismatch) return setMismatch({ user: r.user, role: r.role });
+        throw e;
+      }
       const me = await api<{ prefs: any; vapid_public: string }>("/api/auth/me");
       await afterLogin(r.user, r.role, me.prefs, me.vapid_public);
     } catch (e) {
       setErr(errMsg(e));
     } finally {
       setBusy(false);
+      setStatus("");
     }
   }
+
+  if (mismatch)
+    return (
+      <div className="app-h flex items-center justify-center bg-bg p-4">
+        <div className="card pop w-full max-w-sm space-y-4 p-6">
+          <RegenerateKeys
+            user={mismatch.user}
+            password={password}
+            onDone={async () => {
+              const me = await api<{ prefs: any; vapid_public: string }>("/api/auth/me");
+              await afterLogin(mismatch.user, mismatch.role, me.prefs, me.vapid_public);
+            }}
+          />
+        </div>
+      </div>
+    );
 
   return (
     <div className="app-h flex items-center justify-center bg-bg p-4">
@@ -72,8 +112,9 @@ export default function Login() {
         </label>
         {err && <p className="rounded bg-red-500/15 p-2 text-sm text-red-400">{err}</p>}
         <button className="btn btn-accent w-full py-2.5" disabled={busy}>
-          {busy ? "Entrando…" : "Entrar"}
+          {busy ? status || "Entrando…" : "Entrar"}
         </button>
+        <p className="text-center text-[11px] text-mute">🔒 Mensajes cifrados de extremo a extremo (X25519 · Ed25519 · AES-256-GCM)</p>
         <p className="text-center text-xs text-mute">¿No tienes cuenta? Pide un link de invitación al admin.</p>
       </form>
     </div>

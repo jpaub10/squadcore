@@ -253,3 +253,44 @@ body {
 
 @keyframes pop { from { transform: scale(.96); opacity: 0; } to { transform: none; opacity: 1; } }
 .pop { animation: pop .14s ease-out; }
+
+/* ───────────── ⚡ Theme & Layout Engine (data-* en <html>) ───────────── */
+[data-density="compact"] .sc-msg { margin-top: 1px !important; }
+[data-density="compact"] .bubble-whatsapp,
+[data-density="compact"] .bubble-capsule { padding-top: 2px; padding-bottom: 2px; }
+[data-density="cozy"] .sc-msg { line-height: 1.45; }
+[data-times="off"] .sc-time { display: none !important; }
+[data-align="left-all"] .sc-row { justify-content: flex-start !important; }
+[data-align="right-all"] .sc-row { justify-content: flex-end !important; }
+
+[data-avatar="square"] .sc-avatar > img,
+[data-avatar="square"] .sc-avatar > div:first-child { border-radius: 4px !important; }
+[data-avatar="squircle"] .sc-avatar > img,
+[data-avatar="squircle"] .sc-avatar > div:first-child { border-radius: 32% !important; }
+[data-avatar="hex"] .sc-avatar > img,
+[data-avatar="hex"] .sc-avatar > div:first-child {
+  border-radius: 0 !important;
+  clip-path: polygon(25% 4%, 75% 4%, 100% 50%, 75% 96%, 25% 96%, 0 50%);
+}
+
+.sc-lock { font-size: 0.75em; margin: 0 2px; }
+
+/* editor de código con resaltado (textarea transparente sobre <pre>) */
+.code-ed { position: relative; border: 1px solid var(--sc-line); border-radius: 10px; background: #0d1117; overflow: hidden; }
+.code-ed pre,
+.code-ed textarea {
+  position: absolute; inset: 0; margin: 0; padding: 12px;
+  font: 13px/1.5 ui-monospace, "Cascadia Code", Consolas, monospace;
+  white-space: pre; overflow: auto; tab-size: 2; letter-spacing: 0;
+}
+.code-ed pre { color: #c9d1d9; pointer-events: none; }
+.code-ed textarea { color: transparent; caret-color: #fff; background: transparent; resize: none; outline: none; border: 0; }
+.code-ed textarea::placeholder { color: #6e7681; }
+.code-ed textarea::selection { background: #388bfd55; color: transparent; }
+.hl-cm { color: #8b949e; font-style: italic; }
+.hl-str { color: #a5d6ff; }
+.hl-at { color: #ff7b72; }
+.hl-num { color: #79c0ff; }
+.hl-prop { color: #d2a8ff; }
+.hl-kw { color: #ffa657; }
+.hl-pun { color: #8b949e; }

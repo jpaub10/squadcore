@@ -26,6 +26,7 @@ impl Inner {
             clone_enabled: u.clone_enabled,
             online: self.hub.is_online(&u.id),
             last_seen: u.last_seen,
+            keys: u.keys.clone(),
         }
     }
 

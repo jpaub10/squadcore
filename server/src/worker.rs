@@ -66,10 +66,12 @@ pub async fn run_reminders(state: &AppState) {
             "due_at": r.due_at,
             "alert": r.sent_count,
             "of": r.max_alerts,
+            "enc": r.enc,
         });
         if let Some(room) = room.filter(|room| state.can_access(room, &r.owner_id)) {
-            let html = crate::sanitize::rich(&format!("⏰ **Recordatorio:** {}", r.title), 500);
-            if let Err(e) = post_message(state, &room, &r.owner_id, html, None, vec![], true, Some(card.clone())).await {
+            // cifrado: la tarjeta lleva el payload E2EE y el cliente la descifra
+            let html = if r.enc.is_some() { String::new() } else { crate::sanitize::rich(&format!("⏰ **Recordatorio:** {}", r.title), 500) };
+            if let Err(e) = post_message(state, &room, &r.owner_id, html, None, vec![], true, Some(card.clone()), None, None).await {
                 tracing::warn!("recordatorio {} no publicado: {e}", r.id);
             }
         }
@@ -79,7 +81,7 @@ pub async fn run_reminders(state: &AppState) {
             .notify(
                 &state.store,
                 &r.owner_id,
-                &json!({ "title": "⏰ SquadCore", "body": r.title, "tag": format!("rem-{}", r.id), "url": format!("/?room={}", r.room_id) }),
+                &json!({ "title": "⏰ SquadCore", "body": if r.enc.is_some() { "🔒 Tienes un recordatorio".to_string() } else { r.title.clone() }, "tag": format!("rem-{}", r.id), "url": format!("/?room={}", r.room_id) }),
             )
             .await;
         r.next_fire_at = if r.repeat_minutes > 0 && r.sent_count < r.max_alerts {
@@ -112,6 +114,7 @@ mod tests {
             next_fire_at: 0,
             done: false,
             created_at: 0,
+            enc: None,
         }
     }
     #[test]

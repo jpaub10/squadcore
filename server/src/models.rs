@@ -45,6 +45,103 @@ pub struct User {
     pub created_at: i64,
     #[serde(default)]
     pub last_seen: i64,
+    /// 0 = contraseña en claro (cuentas antiguas), 1 = el cliente envía PBKDF2(contraseña)
+    #[serde(default)]
+    pub auth_v: u8,
+    /// Llaves públicas E2EE (X25519 + Ed25519). La privada nunca llega al servidor en claro.
+    #[serde(default)]
+    pub keys: Option<PubKeys>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct PubKeys {
+    /// X25519 (intercambio de llaves), base64url 32 bytes
+    pub x: String,
+    /// Ed25519 (firma), base64url 32 bytes
+    pub ed: String,
+    pub at: i64,
+}
+
+/// Bóveda de llaves privadas cifrada en el cliente con PBKDF2-SHA256(contraseña) + AES-256-GCM.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Vault {
+    pub user_id: String,
+    pub v: u8,
+    pub kdf: String,
+    pub iter: u32,
+    pub salt: String,
+    pub n: String,
+    pub c: String,
+    pub updated_at: i64,
+}
+
+/// Payload cifrado de extremo a extremo (AES-256-GCM + firma Ed25519).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Enc {
+    pub v: u8,
+    /// época de la llave de sala
+    pub e: i64,
+    /// nonce de 12 bytes (base64url)
+    pub n: String,
+    /// ciphertext + tag (base64url)
+    pub c: String,
+    /// firma Ed25519 del autor (base64url)
+    pub s: String,
+}
+
+/// Llave de sala envuelta para un miembro (ECIES: X25519 efímero + HKDF + AES-GCM, firmada).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Wrapped {
+    pub by: String,
+    pub epk: String,
+    pub n: String,
+    pub c: String,
+    pub s: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct KeyEpoch {
+    pub created_by: String,
+    pub created_at: i64,
+    #[serde(default)]
+    pub wrapped: HashMap<String, Wrapped>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct RoomKeys {
+    pub room_id: String,
+    #[serde(default)]
+    pub epochs: BTreeMap<i64, KeyEpoch>,
+}
+
+/// Tema personal: Custom CSS + squadcore-theme.json (con respaldo de la versión anterior).
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct Theme {
+    pub user_id: String,
+    #[serde(default)]
+    pub css: String,
+    #[serde(default)]
+    pub json: String,
+    #[serde(default)]
+    pub backup_css: String,
+    #[serde(default)]
+    pub backup_json: String,
+    #[serde(default)]
+    pub shared: bool,
+    #[serde(default)]
+    pub updated_at: i64,
+}
+
+/// Perfil del Auto-Clon, cifrado en el cliente con la llave personal del usuario.
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct CloneBlob {
+    pub user_id: String,
+    #[serde(default)]
+    pub n: String,
+    #[serde(default)]
+    pub c: String,
+    #[serde(default)]
+    pub updated_at: i64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -61,6 +158,7 @@ pub struct UserPublic {
     pub clone_enabled: bool,
     pub online: bool,
     pub last_seen: i64,
+    pub keys: Option<PubKeys>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -75,6 +173,11 @@ pub struct Session {
     pub user_agent: String,
     #[serde(default)]
     pub last_used: i64,
+    /// generación del token (rotación con detección de reutilización)
+    #[serde(default)]
+    pub gen: i64,
+    #[serde(default)]
+    pub gen_at: i64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -126,6 +229,26 @@ pub struct Room {
     pub reads: HashMap<String, i64>,
     #[serde(default)]
     pub position: i32,
+    /// la sala tiene llave E2EE (desde entonces solo se aceptan mensajes cifrados)
+    #[serde(default)]
+    pub e2ee: bool,
+    #[serde(default)]
+    pub key_epoch: i64,
+    /// cambió la membresía: el próximo cliente conectado debe rotar la llave
+    #[serde(default)]
+    pub rekey: bool,
+    /// último mensaje cifrado (el cliente descifra el preview)
+    #[serde(default)]
+    pub last_msg: Option<LastMsg>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LastMsg {
+    pub id: String,
+    pub author_id: String,
+    pub enc: Enc,
+    #[serde(default)]
+    pub bot: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -169,6 +292,8 @@ pub struct Message {
     pub bot: bool,
     #[serde(default)]
     pub card: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enc: Option<Enc>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -200,6 +325,9 @@ pub struct Reminder {
     #[serde(default)]
     pub done: bool,
     pub created_at: i64,
+    /// título y notas cifrados con la llave de la sala destino
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enc: Option<Enc>,
 }
 
 fn one() -> i64 {
@@ -255,6 +383,9 @@ pub struct Wall {
     pub top_friends: Vec<String>,
     #[serde(default)]
     pub updated_at: i64,
+    /// CSS propio del muro (saneado; el cliente lo encapsula en #profile-wall-<id>)
+    #[serde(default)]
+    pub css: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -282,32 +413,6 @@ pub struct PushSub {
     pub p256dh: String,
     pub auth: String,
     pub created_at: i64,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, Default)]
-pub struct CloneProfile {
-    pub user_id: String,
-    #[serde(default)]
-    pub msg_count: i64,
-    #[serde(default)]
-    pub total_words: i64,
-    #[serde(default)]
-    pub words: HashMap<String, u32>,
-    #[serde(default)]
-    pub emojis: HashMap<String, u32>,
-    #[serde(default)]
-    pub openers: HashMap<String, u32>,
-    #[serde(default)]
-    pub closers: HashMap<String, u32>,
-    /// palabra -> siguientes palabras con frecuencia (cadena de Markov de orden 1)
-    #[serde(default)]
-    pub chain: HashMap<String, HashMap<String, u32>>,
-    #[serde(default)]
-    pub samples: Vec<String>,
-    #[serde(default)]
-    pub lowercase_ratio: f64,
-    #[serde(default)]
-    pub per_partner: HashMap<String, i64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]

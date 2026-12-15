@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import Login from "./components/Login";
 import Invite from "./components/Invite";
 import Sidebar from "./components/Sidebar";
@@ -10,30 +10,31 @@ import WallView from "./components/Wall";
 import Calendar from "./components/Calendar";
 import Admin from "./components/Admin";
 import Downloads from "./components/Downloads";
-import { bootstrap, getState, setState, useApp } from "./lib/store";
-import { safeCss } from "./lib/sanitize";
+import { bootstrap, getState, setState, toast, useApp } from "./lib/store";
+import { applyToDom, computeEffective, onThemeChange, toggleSafeMode, isSafeMode } from "./lib/theme-engine";
+import Unlock from "./components/Unlock";
+import ThemeStudio from "./components/ThemeStudio";
+import TopNav from "./components/TopNav";
 import { Logo } from "./components/Login";
 
-function useTheme() {
+function useThemeEngine() {
   const prefs = useApp((s) => s.prefs);
+  const view = useApp((s) => s.view);
+  const room = useApp((s) => (s.activeRoom ? s.rooms[s.activeRoom] : null));
+  const users = useApp((s) => s.users);
+  const meId = useApp((s) => s.me?.id);
+  const [rev, setRev] = useState(0);
+  useEffect(() => onThemeChange(() => setRev((r) => r + 1)), []);
+  const ctxRoom = view === "chat" ? room : null;
+  const peerId = ctxRoom?.kind === "dm" ? ctxRoom.members.find((u) => u !== meId) : undefined;
+  const peer = peerId ? users[peerId] : null;
   useEffect(() => {
-    const root = document.documentElement;
-    root.dataset.theme = prefs.theme;
-    const map: Record<string, string | undefined> = {
-      "--sc-accent": prefs.custom.accent,
-      "--sc-bg": prefs.custom.bg,
-      "--sc-panel": prefs.custom.panel,
-      "--sc-fg": prefs.custom.text,
-      "--sc-mine": prefs.custom.mine,
-    };
-    for (const [k, v] of Object.entries(map)) {
-      const c = safeCss(v);
-      if (c) root.style.setProperty(k, c);
-      else root.style.removeProperty(k);
-    }
-    const bg = getComputedStyle(root).getPropertyValue("--sc-bg").trim();
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", bg || "#0b141a");
-  }, [prefs.theme, prefs.custom]);
+    const ctx = { room: ctxRoom, peer };
+    const eff = computeEffective(prefs, ctx);
+    applyToDom(eff, ctx);
+    setState({ ui: eff.ui, themeErrors: eff.errors });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefs, ctxRoom?.id, peer?.id, rev]);
 }
 
 function useShortcuts() {
@@ -42,6 +43,11 @@ function useShortcuts() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setState((s) => ({ paletteOpen: !s.paletteOpen }));
+      } else if (e.ctrlKey && e.shiftKey && e.key === "Backspace") {
+        // modo seguro: desactiva tu CSS/JSON personalizado si un tema rompe la interfaz
+        e.preventDefault();
+        toggleSafeMode();
+        toast(isSafeMode() ? "🛟 Modo seguro: CSS/JSON personalizado desactivado" : "🎨 Tema personalizado reactivado");
       } else if (e.key === "Escape") {
         const s = getState();
         if (s.paletteOpen) setState({ paletteOpen: false });
@@ -69,6 +75,8 @@ function Main() {
       return <Admin />;
     case "downloads":
       return <Downloads />;
+    case "studio":
+      return <ThemeStudio />;
     default:
       return <ChatView />;
   }
@@ -87,10 +95,12 @@ function Toast() {
 export default function App() {
   const booting = useApp((s) => s.booting);
   const me = useApp((s) => s.me);
-  const side = useApp((s) => s.prefs.sidebar);
+  const side = useApp((s) => s.ui.sidebar);
+  const locked = useApp((s) => s.locked);
+  const [drawer, setDrawer] = useState(false);
   const mobileMain = useApp((s) => s.mobileMain);
   const palette = useApp((s) => s.paletteOpen);
-  useTheme();
+  useThemeEngine();
   useShortcuts();
 
   const invite = location.pathname.match(/^\/invite\/([A-Za-z0-9_-]{20,})$/);
@@ -120,17 +130,42 @@ export default function App() {
       </div>
     );
   if (!me) return <Login />;
+  if (locked) return <Unlock />;
 
+  // Layout configurable desde el JSON: left | right | top | floating (en móvil siempre una columna)
+  const top = side === "top";
+  const floating = side === "floating";
   return (
-    <div className={`app-h flex overflow-hidden bg-bg ${side === "right" ? "flex-row-reverse" : ""}`}>
+    <div className={`sc-layout app-h flex overflow-hidden bg-bg ${top ? "md:flex-col" : side === "right" ? "flex-row-reverse" : ""}`}>
+      {top && (
+        <div className="hidden md:block">
+          <TopNav />
+        </div>
+      )}
       <aside
-        className={`${mobileMain ? "hidden" : "flex"} w-full flex-col border-line bg-panel md:flex md:w-80 lg:w-96 ${
-          side === "right" ? "md:border-l" : "md:border-r"
-        }`}
+        className={`sc-sidebar ${mobileMain ? "hidden" : "flex"} w-full flex-col border-line bg-panel md:w-80 lg:w-96 ${
+          top || floating ? "md:hidden" : "md:flex"
+        } ${side === "right" ? "md:border-l" : "md:border-r"}`}
       >
         <Sidebar />
       </aside>
-      <main className={`${mobileMain ? "flex" : "hidden"} min-w-0 flex-1 flex-col md:flex`}>
+      {floating && drawer && (
+        <div className="fixed inset-0 z-30 hidden bg-black/40 md:block" onClick={() => setDrawer(false)}>
+          <aside className="pop absolute top-3 bottom-3 left-3 flex w-80 flex-col overflow-hidden rounded-2xl border border-line bg-panel shadow-2xl lg:w-96" onClick={(e) => e.stopPropagation()}>
+            <Sidebar />
+          </aside>
+        </div>
+      )}
+      {floating && (
+        <button
+          className="sc-fab fixed bottom-24 left-4 z-30 hidden h-12 w-12 items-center justify-center rounded-full bg-accent text-xl text-onaccent shadow-xl md:flex"
+          onClick={() => setDrawer(!drawer)}
+          title="Chats"
+        >
+          💬
+        </button>
+      )}
+      <main className={`sc-main ${mobileMain ? "flex" : "hidden"} min-h-0 min-w-0 flex-1 flex-col md:flex`}>
         <Main />
       </main>
       {palette && <Palette />}

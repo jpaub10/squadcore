@@ -1,6 +1,5 @@
 use crate::{
     auth::AuthUser,
-    clone_ai,
     error::{bad, AppError, AppResult},
     models::*,
     sanitize,
@@ -74,37 +73,91 @@ pub async fn save_prefs(State(state): State<AppState>, a: AuthUser, Json(prefs):
     Ok(Json(json!({ "ok": true })))
 }
 
-pub async fn clone_stats(State(state): State<AppState>, a: AuthUser) -> Json<Value> {
-    let p = state.store.clones.get(&a.user.id).map(|p| p.clone()).unwrap_or_default();
-    let mut top: Vec<(&String, &u32)> = p.words.iter().filter(|(w, _)| w.chars().count() > 3).collect();
-    top.sort_by(|x, y| y.1.cmp(x.1));
-    Json(json!({
-        "enabled": a.user.clone_enabled,
-        "messages_learned": p.msg_count,
-        "avg_words": if p.msg_count > 0 { p.total_words as f64 / p.msg_count as f64 } else { 0.0 },
-        "fillers": clone_ai::fillers(&p),
-        "emojis": clone_ai::top_emojis(&p, 8),
-        "top_words": top.into_iter().take(12).map(|(w, _)| w.clone()).collect::<Vec<_>>(),
-        "lowercase_ratio": p.lowercase_ratio,
-        "ready": p.msg_count >= 8,
-    }))
+/// Perfil del Auto-Clon cifrado con la llave personal del usuario (el servidor no puede leerlo).
+pub async fn clone_get(State(state): State<AppState>, a: AuthUser) -> Json<Value> {
+    Json(json!({ "enabled": a.user.clone_enabled, "blob": state.store.clones.get(&a.user.id).map(|c| c.clone()) }))
 }
 
 #[derive(Deserialize)]
-pub struct ClonePreview {
-    pub text: String,
+pub struct CloneBlobReq {
+    pub n: String,
+    pub c: String,
 }
 
-pub async fn clone_preview(State(state): State<AppState>, a: AuthUser, Json(req): Json<ClonePreview>) -> Json<Value> {
-    let p = state.store.clones.get(&a.user.id).map(|p| p.clone()).unwrap_or_default();
-    let ctx = sanitize::plain(&req.text, 300);
-    Json(json!({ "reply": clone_ai::generate(&p, &ctx, "") }))
+pub async fn clone_put(State(state): State<AppState>, a: AuthUser, Json(req): Json<CloneBlobReq>) -> AppResult<Json<Value>> {
+    if !util::b64_len_ok(&req.n, 12, 12) || !util::b64_len_ok(&req.c, 17, 300 * 1024) {
+        return Err(bad("perfil del clon inválido (máx. 300 KB)"));
+    }
+    state.store.save_clone(CloneBlob { user_id: a.user.id.clone(), n: req.n, c: req.c, updated_at: util::now_ms() }).await?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 pub async fn clone_reset(State(state): State<AppState>, a: AuthUser) -> AppResult<Json<Value>> {
     state.store.clones.remove(&a.user.id);
     state.store.remove(crate::store::CLONES, &a.user.id).await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+// ---------- tema personal (Custom CSS + JSON) ----------
+
+pub async fn theme_get(State(state): State<AppState>, a: AuthUser) -> Json<Value> {
+    let t = state.store.themes.get(&a.user.id).map(|t| t.clone()).unwrap_or_default();
+    Json(json!({ "css": t.css, "json": t.json, "shared": t.shared, "has_backup": !t.backup_css.is_empty() || !t.backup_json.is_empty(), "updated_at": t.updated_at }))
+}
+
+#[derive(Deserialize)]
+pub struct ThemeReq {
+    #[serde(default)]
+    pub css: String,
+    #[serde(default)]
+    pub json: String,
+    #[serde(default)]
+    pub shared: Option<bool>,
+}
+
+/// Valida CSS + JSON sin guardar (vista previa al importar el tema de un amigo).
+pub async fn theme_validate(_a: AuthUser, Json(req): Json<ThemeReq>) -> AppResult<Json<Value>> {
+    let css = crate::css::sanitize(&req.css).map_err(|e| bad(format!("CSS: {e}")))?;
+    let json = crate::theme::validate(&req.json).map_err(|e| bad(format!("JSON: {e}")))?;
+    Ok(Json(json!({ "css": css, "json": json })))
+}
+
+pub async fn theme_put(State(state): State<AppState>, a: AuthUser, Json(req): Json<ThemeReq>) -> AppResult<Json<Value>> {
+    let css = crate::css::sanitize(&req.css).map_err(|e| bad(format!("CSS: {e}")))?;
+    let json = crate::theme::validate(&req.json).map_err(|e| bad(format!("JSON: {e}")))?;
+    if css.len() + json.len() > crate::css::MAX_CSS * 2 {
+        return Err(bad("tema demasiado grande"));
+    }
+    let prev = state.store.themes.get(&a.user.id).map(|t| t.clone()).unwrap_or_default();
+    let changed = prev.css != css || prev.json != json;
+    let t = Theme {
+        user_id: a.user.id.clone(),
+        // la versión anterior queda como respaldo ("Restaurar respaldo")
+        backup_css: if changed { prev.css.clone() } else { prev.backup_css.clone() },
+        backup_json: if changed { prev.json.clone() } else { prev.backup_json.clone() },
+        css,
+        json,
+        shared: req.shared.unwrap_or(prev.shared),
+        updated_at: util::now_ms(),
+    };
+    state.store.save_theme(t.clone()).await?;
+    Ok(Json(json!({ "css": t.css, "json": t.json, "shared": t.shared, "has_backup": !t.backup_css.is_empty() || !t.backup_json.is_empty() })))
+}
+
+pub async fn theme_restore(State(state): State<AppState>, a: AuthUser) -> AppResult<Json<Value>> {
+    let mut t = state.store.themes.get(&a.user.id).map(|t| t.clone()).ok_or_else(|| bad("no hay respaldo"))?;
+    std::mem::swap(&mut t.css, &mut t.backup_css);
+    std::mem::swap(&mut t.json, &mut t.backup_json);
+    t.updated_at = util::now_ms();
+    state.store.save_theme(t.clone()).await?;
+    Ok(Json(json!({ "css": t.css, "json": t.json, "shared": t.shared, "has_backup": true })))
+}
+
+/// Tema publicado por un amigo (solo si lo marcó como compartible).
+pub async fn theme_of(State(state): State<AppState>, _a: AuthUser, Path(uid): Path<String>) -> AppResult<Json<Value>> {
+    let t = state.store.themes.get(&uid).map(|t| t.clone()).filter(|t| t.shared).ok_or(AppError::NotFound)?;
+    let name = state.store.users.get(&uid).map(|u| u.display_name.clone()).unwrap_or_default();
+    Ok(Json(json!({ "css": t.css, "json": t.json, "author": name })))
 }
 
 // ---------- amigos ----------

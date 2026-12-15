@@ -5,7 +5,7 @@ import { hashColor, initials } from "../lib/util";
 export function Avatar({ user, size = 36, dot = false }: { user?: User | null; size?: number; dot?: boolean }) {
   const name = user?.display_name || "?";
   return (
-    <div className="relative shrink-0" style={{ width: size, height: size }}>
+    <div className="sc-avatar relative shrink-0" style={{ width: size, height: size }}>
       {user?.avatar_url ? (
         <img src={mediaUrl(user.avatar_url)} alt="" className="h-full w-full rounded-full object-cover" draggable={false} />
       ) : (
