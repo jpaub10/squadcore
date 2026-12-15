@@ -35,9 +35,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            # Borrador: no es "Latest" (ni lo ve el auto-actualizador) hasta que el APK esté subido.
-            gh release create "$TAG" --draft --target "${{ github.sha }}" --title "SquadCore $TAG" --notes "$(cat <<'EOF'
+          NOTES="$(cat <<'EOF'
           ## 📲 Instalación
           | Plataforma | Archivo |
           |---|---|
@@ -50,9 +48,17 @@ jobs:
           El acceso sigue siendo solo por invitación del admin.
           EOF
           )"
+          # ¿ya existe (re-ejecución)? — la lista sí incluye borradores
+          id=$(gh api "repos/$GH_REPO/releases?per_page=50" -q ".[] | select(.tag_name == \"$TAG\") | .id" | head -1)
+          if [ -z "$id" ]; then
+            # Borrador: no es "Latest" (ni lo ve el auto-actualizador) hasta que el APK esté subido.
+            # El id sale directamente de la respuesta de creación (buscarlo justo después puede no encontrarlo).
+            id=$(gh api -X POST "repos/$GH_REPO/releases" -f tag_name="$TAG" -f target_commitish="${{ github.sha }}" \
+              -f name="SquadCore $TAG" -f body="$NOTES" -F draft=true -q .id)
           fi
-          # (releases/tags/<tag> no devuelve borradores: buscar por la lista)
-          echo "id=$(gh api "repos/$GH_REPO/releases?per_page=30" -q ".[] | select(.tag_name == \"$TAG\") | .id" | head -1)" >> "$GITHUB_OUTPUT"
+          if [ -z "$id" ]; then echo "::error::No se obtuvo el id del release"; exit 1; fi
+          echo "Release $TAG → id $id"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
 
   desktop:
     name: Desktop · ${{ matrix.name }}
@@ -268,5 +274,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release view "$TAG" --json assets -q '.assets[].name'
-          gh release view "$TAG" --json assets -q '.assets[].name' | grep -qx 'SquadCore-Android.apk'
+          names=$(gh release view "$TAG" --json assets -q '.assets[].name')
+          echo "$names" | grep -qx 'SquadCore-Android.apk' || { echo "::error::falta el APK"; exit 1; }
+          echo "$names" | grep -q '_x64-setup.exe$' || { echo "::error::faltan los instaladores de Windows"; exit 1; }
           gh release edit "$TAG" --draft=false --latest
