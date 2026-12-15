@@ -88,6 +88,7 @@ pub fn api(state: AppState) -> Router {
         .route("/api/users/{id}/theme", get(users::theme_of))
         // E2EE
         .route("/api/keys/identity", put(keys::put_identity))
+        .route("/api/keys/history", post(keys::add_history))
         .route("/api/keys/vault", get(keys::get_vault).put(keys::put_vault))
         .route("/api/keys/rooms", get(keys::room_keys))
         .route("/api/keys/rooms/{id}", post(keys::put_room_keys))

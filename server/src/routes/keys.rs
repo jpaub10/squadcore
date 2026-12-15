@@ -95,6 +95,17 @@ pub async fn put_identity(State(state): State<AppState>, a: AuthUser, Json(req):
         }
     }
     store_vault(&state, &user.id, req.vault).await?;
+    if replacing {
+        // se conserva la llave anterior para que los demás puedan seguir verificando tus mensajes viejos
+        if let Some(old) = user.keys.take() {
+            user.key_history.retain(|k| k.ed != old.ed);
+            user.key_history.push(old);
+            let n = user.key_history.len();
+            if n > 20 {
+                user.key_history.drain(..n - 20);
+            }
+        }
+    }
     user.keys = Some(PubKeys { x: req.x, ed: req.ed, at: util::now_ms() });
     state.store.save_user(user.clone()).await?;
 
@@ -122,6 +133,60 @@ pub async fn put_identity(State(state): State<AppState>, a: AuthUser, Json(req):
     Ok(Json(json!({ "ok": true, "replaced": replacing })))
 }
 
+/// Error que el cliente reconoce: este dispositivo usa una identidad que ya no es la publicada.
+pub fn stale_keys() -> AppError {
+    AppError::Conflict("__stale_keys__".into())
+}
+
+/// Ed25519 publicada actualmente por el usuario.
+pub fn current_ed(state: &AppState, uid: &str) -> Option<String> {
+    state.store.users.get(uid).and_then(|u| u.keys.as_ref().map(|k| k.ed.clone()))
+}
+
+/// ¿La llave envuelta está firmada por la identidad ACTUAL de quien la compartió? (para escribir)
+fn wrap_ok(state: &AppState, room: &str, epoch: i64, to: &str, w: &Wrapped) -> bool {
+    current_ed(state, &w.by).map(|ed| crate::sig::verify(&ed, &crate::sig::wrap_signed(room, epoch, to, w), &w.s)).unwrap_or(false)
+}
+
+/// ¿Firmada por la identidad actual O por una anterior del mismo usuario? (para leer: un sobre que
+/// era válido cuando se creó lo sigue siendo aunque quien lo compartió regenerara sus llaves)
+fn wrap_valid(state: &AppState, room: &str, epoch: i64, to: &str, w: &Wrapped) -> bool {
+    let Some(u) = state.store.users.get(&w.by) else { return false };
+    let msg = crate::sig::wrap_signed(room, epoch, to, w);
+    u.keys.iter().chain(u.key_history.iter()).any(|k| crate::sig::verify(&k.ed, &msg, &w.s))
+}
+
+#[derive(Deserialize)]
+pub struct HistoryReq {
+    pub x: String,
+    pub ed: String,
+    /// firma con la llave ANTIGUA de "sc-keyhist-v1|uid|x|ed" (prueba de posesión)
+    pub s: String,
+}
+
+/// Un dispositivo con la identidad anterior la publica como histórica (para verificar mensajes viejos).
+pub async fn add_history(State(state): State<AppState>, a: AuthUser, Json(req): Json<HistoryReq>) -> AppResult<Json<Value>> {
+    if !util::b64_len_ok(&req.x, 32, 32) || !util::b64_len_ok(&req.ed, 32, 32) {
+        return Err(bad("llaves públicas inválidas"));
+    }
+    if !crate::sig::verify(&req.ed, &format!("sc-keyhist-v1|{}|{}|{}", a.user.id, req.x, req.ed), &req.s) {
+        return Err(AppError::Forbidden("firma inválida".into()));
+    }
+    let _g = KEY_LOCK.lock().await;
+    let mut user = state.store.users.get(&a.user.id).map(|u| u.clone()).ok_or(AppError::Unauthorized)?;
+    let known = user.keys.as_ref().map(|k| k.ed == req.ed).unwrap_or(false) || user.key_history.iter().any(|k| k.ed == req.ed);
+    if !known {
+        user.key_history.push(PubKeys { x: req.x, ed: req.ed, at: util::now_ms() });
+        let n = user.key_history.len();
+        if n > 20 {
+            user.key_history.drain(..n - 20);
+        }
+        state.store.save_user(user.clone()).await?;
+        state.hub.broadcast(&json!({ "type": "user.update", "user": state.public_user(&user) }));
+    }
+    Ok(Json(json!({ "ok": true, "added": !known })))
+}
+
 /// Llaves de todas las salas accesibles: mis llaves envueltas + quién necesita que se las compartan.
 pub async fn room_keys(State(state): State<AppState>, a: AuthUser) -> Json<Value> {
     let me = &a.user.id;
@@ -137,14 +202,15 @@ pub async fn room_keys(State(state): State<AppState>, a: AuthUser) -> Json<Value
                 .into_iter()
                 .filter(|u| state.store.users.get(u).map(|x| x.keys.is_some()).unwrap_or(false))
                 .collect();
-            let mine: HashMap<i64, &Wrapped> = keys.epochs.iter().filter_map(|(e, ep)| ep.wrapped.get(me).map(|w| (*e, w))).collect();
+            let has = |ep: &KeyEpoch, e: i64, u: &str| ep.wrapped.get(u).map(|w| wrap_valid(&state, &r.id, e, u, w)).unwrap_or(false);
+            let mine: HashMap<i64, &Wrapped> = keys.epochs.iter().filter(|(e, ep)| has(ep, **e, me)).filter_map(|(e, ep)| ep.wrapped.get(me).map(|w| (*e, w))).collect();
             let mut missing: HashMap<&str, Vec<i64>> = HashMap::new();
             for (e, ep) in &keys.epochs {
-                if !ep.wrapped.contains_key(me) {
+                if !has(ep, *e, me) {
                     continue; // solo puedo compartir épocas que tengo
                 }
                 for u in &audience {
-                    if !ep.wrapped.contains_key(u) {
+                    if !has(ep, *e, u) {
                         missing.entry(u.as_str()).or_default().push(*e);
                     }
                 }
@@ -177,6 +243,10 @@ pub async fn put_room_keys(State(state): State<AppState>, a: AuthUser, Path(id):
     for (uid, w) in &req.wrapped {
         if !valid_wrapped(w) || w.by != a.user.id {
             return Err(bad("llave envuelta inválida"));
+        }
+        // firmada con mi identidad publicada: un dispositivo desactualizado no puede repartir llaves inútiles
+        if !wrap_ok(&state, &id, req.epoch, uid, w) {
+            return Err(stale_keys());
         }
         // anti-IDOR: solo miembros actuales con llaves pueden recibir la llave de sala
         let ok = audience.contains(uid) && state.store.users.get(uid).map(|u| u.keys.is_some()).unwrap_or(false);
@@ -212,14 +282,22 @@ pub async fn put_room_keys(State(state): State<AppState>, a: AuthUser, Path(id):
         // compartir con otros exige tener la época; re-envolverla solo para uno mismo (tras regenerar
         // la identidad) se permite: solo puede ocupar TU hueco vacío, nunca el de otro miembro
         let only_self = req.wrapped.len() == 1 && req.wrapped.contains_key(&a.user.id);
-        if !ep.wrapped.contains_key(&a.user.id) && !only_self {
+        let holds = ep.wrapped.get(&a.user.id).map(|w| wrap_valid(&state, &id, req.epoch, &a.user.id, w)).unwrap_or(false);
+        if !holds && !only_self {
             return Err(AppError::Forbidden("no tienes esa época".into()));
         }
-        // nunca se sobrescribe la llave que otro miembro ya tiene
+        // carrera de rotación: dos dispositivos crean "la época N" a la vez y el segundo cae aquí con
+        // SU propia llave. Si ya tengo un sobre válido, intentar poner otro mío es una rotación perdida.
+        if holds && req.wrapped.contains_key(&a.user.id) {
+            return Err(AppError::Conflict(format!("época desactualizada (actual: {current})")));
+        }
+        // nunca se sobrescribe una llave válida que otro miembro ya tiene; sí se reemplazan las
+        // "muertas" (firmadas por una identidad que ya no es la publicada: no se pueden verificar)
         let mut n = 0;
         for (uid, w) in req.wrapped {
-            if let std::collections::hash_map::Entry::Vacant(v) = ep.wrapped.entry(uid) {
-                v.insert(w);
+            let dead = ep.wrapped.get(&uid).map(|old| !wrap_valid(&state, &id, req.epoch, &uid, old)).unwrap_or(true);
+            if dead {
+                ep.wrapped.insert(uid, w);
                 n += 1;
             }
         }

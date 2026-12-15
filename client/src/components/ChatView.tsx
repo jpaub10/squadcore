@@ -1,9 +1,9 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { clean, stripTags } from "../lib/sanitize";
-import { editChat, errMsg, getState, loadMessages, loadReminders, openWall, sendChat, setState, toast, upsertMessage, useApp } from "../lib/store";
+import { editChat, errMsg, getState, loadMessages, loadUsers, loadReminders, openWall, sendChat, setState, toast, upsertMessage, useApp } from "../lib/store";
 import { attachmentSrc } from "../lib/e2ee";
-import { changedKeys, roomInfo, trustNewKey } from "../crypto/keyring";
+import { changedKeys, resyncRoom, roomInfo, trustNewKey } from "../crypto/keyring";
 import { fingerprint } from "../crypto/core";
 import type { Attachment, BubbleStyle, Message, Room, User } from "../lib/types";
 import { fmtDay, fmtRelative, fmtTime, hashColor, QUICK_EMOJIS, roomIcon, roomTitle } from "../lib/util";
@@ -75,6 +75,22 @@ function Chat({ room }: { room: Room }) {
     }
   }
 
+  const connected = useApp((s) => s.connected);
+  const [resyncing, setResyncing] = useState(false);
+  const keyTrouble = (messages || []).filter((m) => m.sec === "nokey" || m.sec === "bad").length;
+  async function resync() {
+    setResyncing(true);
+    try {
+      await loadUsers().catch(() => {});
+      const r = await resyncRoom(room.id);
+      await loadMessages(room.id);
+      toast(r.rotated ? "🔑 Llave nueva creada y compartida con los miembros" : r.shared ? `🔑 Llave re-compartida (${r.shared})` : "🔑 Llaves al día");
+    } catch (e) {
+      toast(errMsg(e));
+    } finally {
+      setResyncing(false);
+    }
+  }
   const keyAlerts = changedKeys(room.kind === "group" ? audience : room.members.filter((u) => u !== me.id));
   const info = roomInfo(room.id);
   const encrypted = !!(room.e2ee || info?.e2ee);
@@ -131,6 +147,11 @@ function Chat({ room }: { room: Room }) {
             </div>
           </div>
         </button>
+        {encrypted && (
+          <button className="btn btn-ghost px-2" onClick={resync} disabled={resyncing} title="🔄 Re-sincronizar llaves del chat">
+            <span className={resyncing ? "inline-block animate-spin" : ""}>🔄</span>
+          </button>
+        )}
         <button className="btn btn-ghost px-2" onClick={() => setSearch(search === null ? "" : null)} title="Buscar en el chat">
           🔎
         </button>
@@ -142,8 +163,8 @@ function Chat({ room }: { room: Room }) {
             return (
               <div key={uid} className="flex flex-wrap items-center gap-2">
                 <span>
-                  ⚠️ <b>{u?.display_name}</b> tiene llaves de cifrado nuevas (¿reinstaló o le restablecieron el acceso?). Compara la huella con él/ella antes
-                  de confiar:
+                  ⚠️ <b>{u?.display_name}</b> tiene llaves de cifrado nuevas (¿reinstaló o le restablecieron el acceso?). El chat sigue funcionando;
+                  compara la huella con él/ella cuando puedas:
                 </span>
                 {u?.keys && <code className="rounded bg-black/20 px-1">{fingerprint(u.keys.x, u.keys.ed)}</code>}
                 <button className="btn btn-ghost px-2 py-0.5 text-xs" onClick={() => trustNewKey(uid).then(() => toast("🔑 Huella confirmada"))}>
@@ -152,6 +173,25 @@ function Chat({ room }: { room: Room }) {
               </div>
             );
           })}
+        </div>
+      )}
+      {!connected && (
+        <div className="flex items-center gap-2 border-b border-line bg-red-500/10 px-3 py-1.5 text-xs">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
+          <span>🔴 Sin conexión en tiempo real — reconectando… (los mensajes nuevos aparecerán al reconectar)</span>
+          <button className="btn btn-ghost ml-auto px-2 py-0.5 text-xs" onClick={() => socket.reconnectNow()}>
+            Reconectar
+          </button>
+        </div>
+      )}
+      {encrypted && keyTrouble > 0 && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-line bg-accent/10 px-3 py-1.5 text-xs">
+          <span>
+            🔒 Cifrado de extremo a extremo · {keyTrouble} mensaje{keyTrouble === 1 ? "" : "s"} sin llave válida en este dispositivo
+          </span>
+          <button className="btn btn-ghost px-2 py-0.5 text-xs" onClick={resync} disabled={resyncing}>
+            {resyncing ? "Sincronizando…" : "🔄 Re-sincronizar llaves del chat"}
+          </button>
         </div>
       )}
       {search !== null && (

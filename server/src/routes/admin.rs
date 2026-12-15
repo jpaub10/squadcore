@@ -103,6 +103,7 @@ pub async fn create_user(State(state): State<AppState>, _a: AdminUser, Json(req)
         last_seen: 0,
         auth_v: 1,
         keys: None,
+        key_history: vec![],
     };
     state.store.save_user(user.clone()).await?;
     let inv = new_invite(&state, &id).await?;

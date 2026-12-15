@@ -36,7 +36,7 @@ export interface PeerKeys {
   ed: string;
 }
 
-type UserLookup = (uid: string) => { keys?: PeerKeys | null; display_name?: string } | undefined;
+type UserLookup = (uid: string) => { keys?: PeerKeys | null; key_history?: PeerKeys[]; display_name?: string } | undefined;
 
 let me: Identity | null = null;
 let lookup: UserLookup = () => undefined;
@@ -98,7 +98,10 @@ function ensureTrusted(uid: string): boolean {
     savePins({ ...pins(), [uid]: fingerprint(k.x, k.ed) });
     return true;
   }
-  return false;
+  // "changed": la persona regeneró sus llaves (otro dispositivo, reset del admin…). NO se bloquea
+  // el reparto —eso dejaba el chat en "Esperando la llave" para siempre—; el aviso con la huella
+  // nueva sigue visible en el chat hasta que se verifique.
+  return t === "changed";
 }
 
 /** El usuario verificó la nueva huella (en persona / por otro canal). */
@@ -131,9 +134,12 @@ async function wrapFor(room: string, epoch: number, to: string, toX: Uint8Array,
 
 async function unwrap(room: string, epoch: number, w: Wrapped): Promise<Bytes | null> {
   if (!me) return null;
-  const signer = w.by === me.uid ? { x: b64(me.xPk), ed: b64(me.edPk) } : lookup(w.by)?.keys;
-  if (!signer) return null;
-  if (!Ed.verify(unb64(w.s), wrapSigMsg(room, epoch, me.uid, w), unb64(signer.ed))) return null;
+  // la firma puede ser de la identidad actual de quien lo compartió o de una anterior (regeneró llaves)
+  const u = lookup(w.by);
+  const eds = [...(w.by === me.uid ? [b64(me.edPk)] : []), u?.keys?.ed, ...(u?.key_history || []).map((k) => k.ed)].filter((x): x is string => !!x);
+  const msg = wrapSigMsg(room, epoch, me.uid, w);
+  const sig = unb64(w.s);
+  if (!eds.some((ed) => { try { return Ed.verify(sig, msg, unb64(ed)); } catch { return false; } })) return null;
   try {
     const ePk = unb64(w.epk);
     const kek = hkdf32(X.shared(me.xSk, ePk), new Uint8Array([...ePk, ...me.xPk]), wrapInfo(room, epoch, me.uid));
@@ -161,9 +167,9 @@ export function currentKey(roomId: string): { epoch: number; key: Bytes } | null
 }
 
 /** Descarga las llaves, las desenvuelve, rota las salas marcadas y comparte con quien falte. */
-export function sync(): Promise<void> {
+export function sync(opts: { readOnly?: boolean } = {}): Promise<void> {
   if (!me) return Promise.resolve();
-  if (syncing) return syncing;
+  if (syncing) return opts.readOnly ? syncing : syncing.then(() => sync(opts));
   syncing = (async () => {
     try {
       const list = await api<RoomKeyInfo[]>("/api/keys/rooms");
@@ -178,6 +184,7 @@ export function sync(): Promise<void> {
         }
         keys.set(r.room_id, m);
       }
+      if (opts.readOnly) return; // solo leer (traspaso desde una identidad antigua)
       for (const r of list) {
         if (r.rekey || (r.e2ee && !currentKey(r.room_id))) await rotate(r.room_id).catch(() => {});
         else await heal(r).catch(() => {});
@@ -211,6 +218,27 @@ async function heal(r: RoomKeyInfo) {
   }
 }
 
+/**
+ * "🔄 Re-sincronizar llaves del chat": vuelve a pedir las llaves al servidor, re-envía mis sobres a
+ * los miembros que no los tengan (o que tengan uno inválido) y, si no tengo la llave vigente,
+ * crea una época nueva para todos los miembros actuales.
+ */
+export async function resyncRoom(roomId: string): Promise<{ shared: number; rotated: boolean }> {
+  if (!me) throw new Error("Desbloquea tu cifrado primero");
+  await refreshRoom(roomId, true);
+  const r = info.get(roomId);
+  if (!r) throw new Error("Este chat no tiene llaves todavía");
+  let rotated = false;
+  if (r.rekey || !currentKey(roomId)) {
+    await rotate(roomId);
+    rotated = true;
+  }
+  const before = Object.values(r.missing).reduce((n, eps) => n + eps.length, 0);
+  await heal(r);
+  emit();
+  return { shared: before, rotated };
+}
+
 /** Crea una época nueva para los miembros actuales (en quienes confío). */
 export async function rotate(roomId: string): Promise<void> {
   if (!me) throw new Error("Desbloquea tu cifrado primero");
@@ -226,7 +254,9 @@ export async function rotate(roomId: string): Promise<void> {
     if (pk) wrapped[uid] = await wrapFor(roomId, next, uid, unb64(pk.x), raw);
   }
   try {
-    await api(`/api/keys/rooms/${roomId}`, { body: { epoch: next, wrapped } });
+    const res = await api<{ added?: number }>(`/api/keys/rooms/${roomId}`, { body: { epoch: next, wrapped } });
+    // si el servidor no guardó TODOS mis sobres, otra rotación ganó: no usar mi llave local
+    if (res && typeof res.added === "number" && res.added < Object.keys(wrapped).length) throw new Error("rotación concurrente");
   } catch (e) {
     // otro miembro rotó a la vez: tomamos la suya
     await refreshRoom(roomId);
@@ -239,17 +269,25 @@ export async function rotate(roomId: string): Promise<void> {
   info.set(roomId, { room_id: roomId, epoch: next, e2ee: true, rekey: false, mine: {}, missing: {}, members });
 }
 
-async function refreshRoom(roomId: string) {
+/** `force`: los sobres del servidor (verificados) reemplazan la copia local de cada época. */
+async function refreshRoom(roomId: string, force = false) {
   const list = await api<RoomKeyInfo[]>("/api/keys/rooms");
   const r = list.find((x) => x.room_id === roomId);
   if (!r) return;
   info.set(roomId, r);
   const m = keys.get(roomId) || new Map<number, Bytes>();
   for (const [e, w] of Object.entries(r.mine)) {
-    const raw = m.has(Number(e)) ? null : await unwrap(roomId, Number(e), w);
+    const raw = m.has(Number(e)) && !force ? null : await unwrap(roomId, Number(e), w);
     if (raw) m.set(Number(e), raw);
   }
   keys.set(roomId, m);
+}
+
+/** Auto-reparación: re-descarga los sobres de la sala (fuente de verdad: el servidor). */
+export async function reloadRoomKeys(roomId: string) {
+  if (!me) return;
+  await refreshRoom(roomId, true);
+  emit();
 }
 
 /** Garantiza una llave vigente antes de escribir (crea la primera época si hace falta). */

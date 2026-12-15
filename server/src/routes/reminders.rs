@@ -59,6 +59,10 @@ fn validate(state: &AppState, uid: &str, req: &UpsertReq) -> AppResult<()> {
         if !room.e2ee || e.e > room.key_epoch {
             return Err(bad("época de llave desconocida"));
         }
+        let ed = super::keys::current_ed(state, uid).ok_or_else(super::keys::stale_keys)?;
+        if !crate::sig::verify(&ed, &crate::sig::reminder_signed(&room.id, uid, e), &e.s) {
+            return Err(super::keys::stale_keys());
+        }
     } else if room.e2ee {
         return Err(bad("este chat está cifrado: actualiza SquadCore"));
     } else if req.title.trim().is_empty() {

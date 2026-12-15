@@ -8,12 +8,15 @@ import { plainText, renderRich } from "./markdown";
 import { stripTags } from "./sanitize";
 import type { Attachment, Message, Reminder, Room } from "./types";
 
-type Users = Record<string, { keys?: { x: string; ed: string } | null }>;
+type Users = Record<string, { keys?: { x: string; ed: string } | null; key_history?: { x: string; ed: string }[] }>;
 
-function edOf(uid: string, users: Users): string | undefined {
+/** Llaves Ed25519 con las que pudo firmar el autor: la vigente y las anteriores (regeneraciones). */
+function edOf(uid: string, users: Users): string[] {
   const me = identity();
-  if (me && uid === me.uid) return b64(me.edPk);
-  return users[uid]?.keys?.ed || undefined;
+  const u = users[uid];
+  const list = [u?.keys?.ed, ...(u?.key_history || []).map((k) => k.ed).reverse()];
+  if (me && uid === me.uid) list.unshift(b64(me.edPk));
+  return [...new Set(list.filter((x): x is string => !!x))];
 }
 
 /** Descifra un mensaje del servidor (si viene cifrado) y lo deja listo para la UI. */

@@ -1,4 +1,4 @@
-import { pbkdf2Sync, randomBytes } from "node:crypto";
+import { generateKeyPairSync, pbkdf2Sync, randomBytes, sign as cSign } from "node:crypto";
 // Pruebas de humo end-to-end de SquadCore.
 // Uso: node scripts/smoke.mjs [baseUrl]    (lee ADMIN_USERNAME/ADMIN_PASSWORD de .env)
 // Crea un usuario temporal, prueba el flujo completo y lo elimina al final.
@@ -86,8 +86,29 @@ let cleanup = null; // borra el usuario temporal aunque una prueba falle a mitad
 // pre-hash de contraseña idéntico al del cliente (el servidor nunca ve la contraseña)
 const authOf = (pw, handle) => pbkdf2Sync(pw, "squadcore-auth-v1:" + handle.trim().toLowerCase(), 210000, 32, "sha256").toString("base64url");
 const rb = (n) => randomBytes(n).toString("base64url");
-const fakeEnc = (e = 1) => ({ v: 1, e, n: rb(12), c: rb(80), s: rb(64) });
-const fakeWrap = (by) => ({ by, epk: rb(32), n: rb(12), c: rb(48), s: rb(64) });
+// identidad Ed25519 real del usuario temporal: el servidor ahora verifica las firmas
+const edKeys = () => {
+  const k = generateKeyPairSync("ed25519");
+  return { priv: k.privateKey, pub: k.publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("base64url") };
+};
+const ID = edKeys();
+const ID2 = edKeys();
+const edSign = (msg, k = ID) => cSign(null, Buffer.from(msg), k.priv).toString("base64url");
+const fakeEnc = (e = 1, sig = null) => ({ v: 1, e, n: rb(12), c: rb(80), s: sig ?? rb(64) });
+const msgEnc = (room, author, id, e = 1, k = ID) => {
+  const x = fakeEnc(e);
+  x.s = edSign(`sc-msg-v1|${room}|${author}|${id}|${e}|${x.n}|${x.c}`, k);
+  return x;
+};
+const remEnc = (room, owner, e = 1) => {
+  const x = fakeEnc(e);
+  x.s = edSign(`sc-rem-v1|${room}|${owner}|${e}|${x.n}|${x.c}`);
+  return x;
+};
+const fakeWrap = (by, room = "", epoch = 0, to = by, k = ID) => {
+  const w = { by, epk: rb(32), n: rb(12), c: rb(48) };
+  return { ...w, s: room ? edSign(`sc-wrap-v1|${room}|${epoch}|${to}|${w.epk}|${w.n}|${w.c}`, k) : rb(64) };
+};
 const fakeVault = () => ({ v: 1, kdf: "pbkdf2-sha256", iter: 600000, salt: rb(16), n: rb(12), c: rb(120) });
 
 const GIF = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
@@ -213,20 +234,25 @@ async function main() {
   ok("guestbook firmado y saneado", sign.status === 200 && !evil.test(sign.data.text), sign.data?.text);
 
   // ---- E2EE (con el usuario temporal: nunca se tocan las llaves reales del admin) ----
-  const ident = await call("/api/keys/identity", { token: user, method: "PUT", body: { x: rb(32), ed: rb(32), vault: fakeVault() } });
+  const ident = await call("/api/keys/identity", { token: user, method: "PUT", body: { x: rb(32), ed: ID.pub, vault: fakeVault() } });
   ok("E2EE: llaves públicas + bóveda cifrada subidas", ident.status === 200);
   ok("E2EE: reemplazar llaves exige re-autenticación", (await call("/api/keys/identity", { token: user, method: "PUT", body: { x: rb(32), ed: rb(32), vault: fakeVault() } })).status >= 400);
   const vault = await call("/api/keys/vault", { token: user });
   ok("E2EE: bóveda recuperable (multi-dispositivo)", vault.status === 200 && !!vault.data?.vault?.c);
-  const ep = await call(`/api/keys/rooms/${self.data.id}`, { token: user, body: { epoch: 1, wrapped: { [userId]: fakeWrap(userId) } } });
+  const ep = await call(`/api/keys/rooms/${self.data.id}`, { token: user, body: { epoch: 1, wrapped: { [userId]: fakeWrap(userId, self.data.id, 1) } } });
+  ok("E2EE: sobre firmado con llave ajena rechazado", (await call(`/api/keys/rooms/${self.data.id}`, { token: user, body: { epoch: 2, wrapped: { [userId]: fakeWrap(userId, self.data.id, 2, userId, ID2) } } })).status === 409);
   ok("E2EE: llave de sala (época 1) envuelta y publicada", ep.status === 200);
-  ok("E2EE: no se puede saltar épocas", (await call(`/api/keys/rooms/${self.data.id}`, { token: user, body: { epoch: 5, wrapped: { [userId]: fakeWrap(userId) } } })).status === 409);
+  ok("E2EE: no se puede saltar épocas", (await call(`/api/keys/rooms/${self.data.id}`, { token: user, body: { epoch: 5, wrapped: { [userId]: fakeWrap(userId, self.data.id, 5) } } })).status === 409);
   ok("E2EE: nadie ajeno puede publicar llaves en la sala", (await call(`/api/keys/rooms/${self.data.id}`, { token: admin, body: { epoch: 2, wrapped: { [adminId]: fakeWrap(adminId) } } })).status >= 400);
   const mid = randomBytes(16).toString("hex");
-  const encMsg = await call(`/api/rooms/${self.data.id}/messages`, { token: user, body: { id: mid, enc: fakeEnc(1) } });
-  ok("E2EE: mensaje cifrado aceptado (el servidor solo ve ciphertext)", encMsg.status === 200 && encMsg.data.text === "" && encMsg.data.enc?.c);
+  const encMsg = await call(`/api/rooms/${self.data.id}/messages`, { token: user, body: { id: mid, enc: msgEnc(self.data.id, userId, mid) } });
+  ok("E2EE: mensaje cifrado aceptado (el servidor solo ve ciphertext)", encMsg.status === 200 && encMsg.data.text.includes("Actualiza SquadCore") && encMsg.data.enc?.c);
+  const forged = randomBytes(16).toString("hex");
+  const frg = await call(`/api/rooms/${self.data.id}/messages`, { token: user, body: { id: forged, enc: msgEnc(self.data.id, userId, forged, 1, ID2) } });
+  ok("E2EE: firma de una identidad que no es la publicada → 409 (dispositivo desactualizado)", frg.status === 409 && frg.data?.error === "__stale_keys__");
+  ok("E2EE: firma aleatoria rechazada", (await call(`/api/rooms/${self.data.id}/messages`, { token: user, body: { id: randomBytes(16).toString("hex"), enc: fakeEnc(1) } })).status === 409);
   ok("E2EE: texto en claro rechazado en sala cifrada", (await call(`/api/rooms/${self.data.id}/messages`, { token: user, body: { text: "en claro" } })).status === 400);
-  ok("E2EE: id de mensaje repetido rechazado (anti-replay)", (await call(`/api/rooms/${self.data.id}/messages`, { token: user, body: { id: mid, enc: fakeEnc(1) } })).status >= 400);
+  ok("E2EE: id de mensaje repetido rechazado (anti-replay)", (await call(`/api/rooms/${self.data.id}/messages`, { token: user, body: { id: mid, enc: msgEnc(self.data.id, userId, mid) } })).status >= 400);
   ok("E2EE: época futura rechazada", (await call(`/api/rooms/${self.data.id}/messages`, { token: user, body: { id: randomBytes(16).toString("hex"), enc: fakeEnc(7) } })).status === 400);
 
   const encUp = new FormData();
@@ -257,7 +283,7 @@ async function main() {
 
   const rem = await call("/api/reminders", {
     token: user,
-    body: { title: "", enc: fakeEnc(1), room_id: self.data.id, due_at: Date.now() - 1000, lead_minutes: 0, repeat_minutes: 0, tz_offset_min: 0 },
+    body: { title: "", enc: remEnc(self.data.id, userId), room_id: self.data.id, due_at: Date.now() - 1000, lead_minutes: 0, repeat_minutes: 0, tz_offset_min: 0 },
   });
   ok("recordatorio cifrado programado", rem.status === 200);
   ok("recordatorio en claro rechazado en sala cifrada", (await call("/api/reminders", { token: user, body: { title: "x", room_id: self.data.id, due_at: Date.now() + 60000 } })).status === 400);

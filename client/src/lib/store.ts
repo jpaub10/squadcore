@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from "react";
-import { api, isTauri, setBearer, setUnauthorizedHandler } from "./api";
+import { api, isTauri, setBearer, setStaleKeysHandler, setUnauthorizedHandler } from "./api";
 import { socket } from "./ws";
-import { onKeysChanged, setUserLookup, sync as syncKeys } from "../crypto/keyring";
-import { forgetDevice, resumeFromDevice } from "../crypto/session";
+import { identity, onKeysChanged, reloadRoomKeys, setIdentity, setUserLookup, sync as syncKeys } from "../crypto/keyring";
+import { b64 } from "../crypto/core";
+import { forgetDevice, isChangingKeys, resumeFromDevice } from "../crypto/session";
 import { editMessage, openMessage, openMessages, openPreview, openReminders, sendMessage } from "./e2ee";
 import { generate as cloneGenerate, isAway, learn as cloneLearn, loadClone } from "./clone";
 import { plainText } from "./markdown";
@@ -128,6 +129,20 @@ function resetSession() {
   setState({ ...initial, booting: false, prefs: getState().prefs });
 }
 
+/**
+ * Este dispositivo tiene una identidad E2EE vieja (otro dispositivo regeneró las llaves): se deja de
+ * usar —en memoria; la copia local se conserva para traspasar llaves antiguas— y se pide la contraseña
+ * para descargar la bóveda vigente. Así móvil y PC SIEMPRE comparten la misma identidad.
+ */
+function lockStaleDevice() {
+  const s = getState();
+  if (!s.me || s.locked || isChangingKeys()) return;
+  setIdentity(null);
+  pendingLogin = { user: s.me, role: s.role!, prefs: s.prefs, vapid: s.vapid };
+  setState({ locked: true });
+}
+setStaleKeysHandler(lockStaleDevice);
+
 // el llavero consulta las llaves públicas del estado global
 setUserLookup((uid) => getState().users[uid]);
 onKeysChanged(() => setState((s) => ({ keysRev: s.keysRev + 1 })));
@@ -142,7 +157,7 @@ export async function bootstrap() {
     return setState({ booting: false });
   }
   await refreshToken();
-  if (await resumeFromDevice(me.user.id)) return afterLogin(me.user, me.role, me.prefs, me.vapid_public);
+  if (await resumeFromDevice(me.user.id, me.user.keys)) return afterLogin(me.user, me.role, me.prefs, me.vapid_public);
   // sesión válida pero este dispositivo no tiene las llaves: pedir la contraseña para abrir la bóveda
   pendingLogin = { user: me.user, role: me.role, prefs: me.prefs, vapid: me.vapid_public };
   setState({ me: me.user, role: me.role, booting: false, locked: true });
@@ -180,10 +195,16 @@ export async function afterLogin(user: User, role: Role, prefs: Prefs | null, va
   socket.onStatus = (c) => {
     setState({ connected: c });
     if (c) {
-      // re-sincronizar tras reconexión
-      loadRooms();
-      const r = getState().activeRoom;
-      if (r) loadMessages(r);
+      // re-sincronizar tras reconexión: usuarios (llaves nuevas), llaves de chat, salas y mensajes
+      // perdidos mientras la conexión estaba caída (p. ej. enviados desde el otro dispositivo)
+      (async () => {
+        await loadUsers().catch(() => {});
+        await syncKeys().catch(() => {});
+        await loadRooms().catch(() => {});
+        const r = getState().activeRoom;
+        if (r) await loadMessages(r).catch(() => {});
+        retryPending();
+      })();
     }
   };
   socket.connect();
@@ -236,6 +257,7 @@ export async function loadMessages(roomId: string, before?: number) {
     `/api/rooms/${roomId}/messages${q}`,
   );
   res.messages = await openMessages(res.messages, getState().users);
+  if (res.messages.some((m) => m.sec === "bad" || m.sec === "nokey")) healRoom(roomId);
   setState((s) => {
     const prev = before ? s.messages[roomId] || [] : [];
     const seen = new Set(prev.map((m) => m.id));
@@ -320,7 +342,7 @@ export async function editChat(m: Message, text: string) {
 async function retryPending() {
   const s = getState();
   for (const [roomId, list] of Object.entries(s.messages)) {
-    if (!list.some((m) => m.sec === "nokey" || (m.card?.enc && m.sec !== "e2ee"))) continue;
+    if (!list.some((m) => m.sec === "nokey" || m.sec === "bad" || (m.card?.enc && m.sec !== "e2ee"))) continue;
     const fixed = await openMessages(list, getState().users);
     setState((st) => ({ messages: { ...st.messages, [roomId]: fixed } }));
   }
@@ -359,10 +381,24 @@ export function upsertMessage(m: Message) {
 
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+/** Un mensaje no verificó: refrescar llaves públicas y sobres de la sala, y reintentar (máx. 1 cada 15 s). */
+const healing = new Map<string, number>();
+function healRoom(roomId: string) {
+  const last = healing.get(roomId) || 0;
+  if (Date.now() - last < 15_000) return;
+  healing.set(roomId, Date.now());
+  (async () => {
+    await loadUsers().catch(() => {});
+    await reloadRoomKeys(roomId).catch(() => {});
+    await retryPending();
+  })();
+}
+
 async function onNewMessage(ev: any) {
   const s = getState();
   const m: Message = await openMessage(ev.message, s.users);
   upsertMessage(m);
+  if (m.sec === "bad" || m.sec === "nokey") healRoom(m.room_id);
   if (ev.room?.last_msg) ev.room.last_preview = await openPreview({ ...s.rooms[m.room_id], ...ev.room }, s.users).catch(() => ev.room.last_preview);
       const room = getState().rooms[m.room_id];
       if (!room) {
@@ -408,7 +444,11 @@ socket.on((ev) => {
       const keysChanged = JSON.stringify(s.users[ev.user.id]?.keys ?? null) !== JSON.stringify(ev.user.keys ?? null);
       setState({ users: { ...s.users, [ev.user.id]: ev.user } });
       if (keysChanged) syncKeys().then(retryPending).catch(() => {});
-      if (s.me?.id === ev.user.id) setState({ me: ev.user });
+      if (s.me?.id === ev.user.id) {
+        setState({ me: ev.user });
+        const mine = identity();
+        if (mine && ev.user.keys && ev.user.keys.ed !== b64(mine.edPk)) lockStaleDevice();
+      }
       break;
     }
     case "user.delete": {

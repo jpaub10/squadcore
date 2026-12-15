@@ -17,6 +17,7 @@ export interface User {
   last_seen: number;
   /** llaves públicas E2EE (X25519 + Ed25519) */
   keys?: { x: string; ed: string; at: number } | null;
+  key_history?: { x: string; ed: string; at: number }[];
 }
 
 export interface EncBlob {

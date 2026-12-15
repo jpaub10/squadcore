@@ -1,6 +1,7 @@
 mod auth;
 mod config;
 mod css;
+mod sig;
 mod error;
 mod media;
 mod models;
@@ -84,6 +85,7 @@ async fn seed(state: &AppState) -> anyhow::Result<()> {
                 last_seen: 0,
                 auth_v: 1,
                 keys: None,
+                key_history: vec![],
             };
             st.save_user(u).await?;
             routes::walls::ensure_wall(state, &id).await?;

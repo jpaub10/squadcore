@@ -36,6 +36,12 @@ export class ApiError extends Error {
 }
 
 let onUnauthorized: (() => void) | null = null;
+let onStaleKeys: (() => void) | null = null;
+/** El servidor rechazó una firma: este dispositivo usa llaves E2EE que ya no son las publicadas. */
+export function setStaleKeysHandler(fn: () => void) {
+  onStaleKeys = fn;
+}
+export const STALE_KEYS_MSG = "🔑 Tus llaves de cifrado cambiaron en otro dispositivo. Escribe tu contraseña para sincronizarlas; el mensaje NO se envió.";
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
 }
@@ -50,16 +56,26 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
     headers["Content-Type"] = "application/json";
     body = JSON.stringify(opts.body);
   }
-  const res = await fetch(serverUrl() + path, {
+  let res: Response;
+  try {
+    res = await fetch(serverUrl() + path, {
     method: opts.method || (body ? "POST" : "GET"),
     headers,
     body,
     credentials: isTauri ? "omit" : "include",
-  });
+    });
+  } catch {
+    // sin red / servidor inalcanzable: nunca dar por enviado algo que no llegó
+    throw new ApiError(0, navigator.onLine === false ? "📴 Sin conexión: no se envió. Revisa tu internet." : `📡 No se pudo contactar con el servidor (${serverUrl() || location.host}). No se envió.`);
+  }
   if (res.status === 429) throw new ApiError(429, "Demasiados intentos, espera un momento");
   const data = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
   if (!res.ok) {
     if (res.status === 401 && onUnauthorized && !path.startsWith("/api/auth/login")) onUnauthorized();
+    if (data?.error === "__stale_keys__") {
+      onStaleKeys?.();
+      throw new ApiError(res.status, STALE_KEYS_MSG);
+    }
     throw new ApiError(res.status, data?.error || `Error ${res.status}`);
   }
   return data as T;

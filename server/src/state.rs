@@ -27,6 +27,7 @@ impl Inner {
             online: self.hub.is_online(&u.id),
             last_seen: u.last_seen,
             keys: u.keys.clone(),
+            key_history: u.key_history.clone(),
         }
     }
 

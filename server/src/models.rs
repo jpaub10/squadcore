@@ -51,6 +51,9 @@ pub struct User {
     /// Llaves públicas E2EE (X25519 + Ed25519). La privada nunca llega al servidor en claro.
     #[serde(default)]
     pub keys: Option<PubKeys>,
+    /// llaves públicas anteriores (para verificar firmas de mensajes antiguos)
+    #[serde(default)]
+    pub key_history: Vec<PubKeys>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -159,6 +162,9 @@ pub struct UserPublic {
     pub online: bool,
     pub last_seen: i64,
     pub keys: Option<PubKeys>,
+    /// llaves públicas anteriores (para verificar firmas de mensajes antiguos)
+    #[serde(default)]
+    pub key_history: Vec<PubKeys>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

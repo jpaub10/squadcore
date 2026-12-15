@@ -48,11 +48,16 @@ async function encryptJson(aad: string, epoch: number, key: Uint8Array, obj: unk
   return { v: 1, e: epoch, n: nb, c: cb, s: b64(Ed.sign(`${aad}|${nb}|${cb}`, me.edSk)) };
 }
 
-async function decryptJson<T>(aad: (epoch: number) => string, roomId: string, enc: Enc, signerEd: string | undefined): Promise<{ data?: T; status: SecStatus }> {
+/** `signerEd`: llave Ed25519 vigente del autor, o lista [vigente, …anteriores] para mensajes antiguos. */
+export type SignerEd = string | (string | undefined)[] | undefined;
+
+async function decryptJson<T>(aad: (epoch: number) => string, roomId: string, enc: Enc, signerEd: SignerEd): Promise<{ data?: T; status: SecStatus }> {
   const key = keyFor(roomId, enc.e);
   if (!key) return { status: "nokey" };
   const a = aad(enc.e);
-  if (!signerEd || !Ed.verify(unb64(enc.s), `${a}|${enc.n}|${enc.c}`, unb64(signerEd))) return { status: "bad" };
+  const cands = (Array.isArray(signerEd) ? signerEd : [signerEd]).filter((x): x is string => !!x);
+  const signed = `${a}|${enc.n}|${enc.c}`;
+  if (!cands.some((ed) => { try { return Ed.verify(unb64(enc.s), signed, unb64(ed)); } catch { return false; } })) return { status: "bad" };
   try {
     return { data: JSON.parse(td.decode(await open(key, unb64(enc.n), unb64(enc.c), a))) as T, status: "e2ee" };
   } catch {
@@ -68,7 +73,7 @@ export function encryptMessage(roomId: string, msgId: string, epoch: number, key
   return encryptJson(msgAad(roomId, identity()!.uid, msgId, epoch), epoch, key, p);
 }
 
-export function decryptMessage(roomId: string, authorId: string, msgId: string, enc: Enc, authorEd: string | undefined) {
+export function decryptMessage(roomId: string, authorId: string, msgId: string, enc: Enc, authorEd: SignerEd) {
   return decryptJson<MsgPayload>((e) => msgAad(roomId, authorId, msgId, e), roomId, enc, authorEd);
 }
 
@@ -81,7 +86,7 @@ export function encryptReminder(roomId: string, epoch: number, key: Uint8Array, 
   return encryptJson(remAad(roomId, identity()!.uid, epoch), epoch, key, p);
 }
 
-export function decryptReminder(roomId: string, ownerId: string, enc: Enc, ownerEd: string | undefined) {
+export function decryptReminder(roomId: string, ownerId: string, enc: Enc, ownerEd: SignerEd) {
   return decryptJson<ReminderPayload>((e) => remAad(roomId, ownerId, e), roomId, enc, ownerEd);
 }
 

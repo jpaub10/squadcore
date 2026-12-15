@@ -57,12 +57,16 @@ pub async fn open_dm(State(state): State<AppState>, a: AuthUser, Json(req): Json
     if !allowed {
         return Err(AppError::Forbidden("agrega primero a esta persona como amigo (SC#)".into()));
     }
+    // un solo DM por pareja aunque el móvil y el PC lo abran a la vez: candado + el más antiguo gana
+    static DM_LOCK: once_cell::sync::Lazy<tokio::sync::Mutex<()>> = once_cell::sync::Lazy::new(|| tokio::sync::Mutex::new(()));
+    let _g = DM_LOCK.lock().await;
     let existing = state
         .store
         .rooms
         .iter()
-        .find(|r| r.kind == RoomKind::Dm && r.members.contains(&a.user.id) && r.members.contains(&other.id))
-        .map(|r| r.clone());
+        .filter(|r| r.kind == RoomKind::Dm && r.members.contains(&a.user.id) && r.members.contains(&other.id))
+        .map(|r| r.clone())
+        .min_by(|x, y| x.created_at.cmp(&y.created_at).then_with(|| x.id.cmp(&y.id)));
     if let Some(r) = existing {
         return Ok(Json(room_view(&r, &a.user.id)));
     }
@@ -239,6 +243,10 @@ fn valid_msg_id(id: &str) -> bool {
 
 /// Publica un mensaje (usado por usuarios, el clon y los recordatorios).
 #[allow(clippy::too_many_arguments)]
+/// Lo que ve una app ANTERIOR al cifrado (v1.0) en lugar de una burbuja vacía. Las apps actuales
+/// reemplazan siempre el texto por el contenido descifrado.
+pub const OLD_CLIENT_TEXT: &str = "🔒 <i>Mensaje cifrado de extremo a extremo.</i> <b>Actualiza SquadCore</b> (📲 Apps) para leerlo.";
+
 pub async fn post_message(
     state: &AppState,
     room: &Room,
@@ -279,7 +287,7 @@ pub async fn post_message(
         id: msg_id,
         room_id: room.id.clone(),
         author_id: author_id.to_string(),
-        text: html,
+        text: if enc.is_some() { OLD_CLIENT_TEXT.to_string() } else { html },
         reply_to,
         reactions: Default::default(),
         attachments,
@@ -342,9 +350,15 @@ pub async fn send(State(state): State<AppState>, a: AuthUser, Path(id): Path<Str
         if !room.e2ee || enc.e > room.key_epoch {
             return Err(bad("época de llave desconocida: recarga las llaves"));
         }
-        if msg_id.is_none() {
+        let Some(mid) = msg_id.clone() else {
             return Err(bad("los mensajes cifrados necesitan id"));
+        };
+        // la firma debe ser de tu identidad PUBLICADA (si no, nadie más podría verificar este mensaje)
+        let ed = keys::current_ed(&state, &a.user.id).ok_or_else(keys::stale_keys)?;
+        if !crate::sig::verify(&ed, &crate::sig::msg_signed(&room.id, &a.user.id, &mid, &enc), &enc.s) {
+            return Err(keys::stale_keys());
         }
+
         if req.bot {
             // varios dispositivos del mismo dueño pueden intentar responder: solo vale la primera
             let target = req.reply_to.clone().unwrap_or_default();
@@ -409,8 +423,13 @@ pub async fn edit_message(
         if enc.e > room.key_epoch {
             return Err(bad("época de llave desconocida"));
         }
+        // la firma debe ser de tu identidad PUBLICADA (si no, nadie más podría verificar este mensaje)
+        let ed = keys::current_ed(&state, &a.user.id).ok_or_else(keys::stale_keys)?;
+        if !crate::sig::verify(&ed, &crate::sig::msg_signed(&room.id, &a.user.id, &m.id, &enc), &enc.s) {
+            return Err(keys::stale_keys());
+        }
         m.enc = Some(enc);
-        m.text = String::new();
+        m.text = OLD_CLIENT_TEXT.into();
     } else {
         if room.e2ee || m.enc.is_some() {
             return Err(bad("este chat está cifrado: actualiza SquadCore"));
