@@ -16,7 +16,7 @@ else
 fi
 adb shell dumpsys window | grep -iE "mCurrentFocus|InsetsSource.*(statusBars|navigationBars)" | head -20 > shots/insets.txt || true
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb pull /sdcard/ui.xml shots/ui.xml >/dev/null 2>&1 || true
-B=$(grep -o 'class="android.widget.EditText"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' shots/ui.xml 2>/dev/null | head -1 | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | tr -d '[]' | tr ',' ' ')
+B=$(grep -o 'class="android.widget.EditText"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' shots/ui.xml 2>/dev/null | head -1 | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | sed 's/\]\[/ /; s/[][]//g' | tr ',' ' ')
 if [ -n "$B" ]; then
   set -- $B
   adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
