@@ -51,8 +51,13 @@ export function onKeysChanged(fn: () => void) {
 }
 const emit = () => listeners.forEach((f) => f());
 
+// cada cambio de identidad invalida las sincronizaciones en vuelo (no deben escribir resultados
+// calculados con otra identidad en el llavero recién vaciado)
+let gen = 0;
 export function setIdentity(id: Identity | null) {
   me = id;
+  gen++;
+  syncing = null;
   keys.clear();
   info.clear();
 }
@@ -170,31 +175,39 @@ export function currentKey(roomId: string): { epoch: number; key: Bytes } | null
 export function sync(opts: { readOnly?: boolean } = {}): Promise<void> {
   if (!me) return Promise.resolve();
   if (syncing) return opts.readOnly ? syncing : syncing.then(() => sync(opts));
-  syncing = (async () => {
+  const g = gen;
+  const ref: { p?: Promise<void> } = {};
+  const p: Promise<void> = (async () => {
     try {
       const list = await api<RoomKeyInfo[]>("/api/keys/rooms");
+      if (g !== gen) return;
       for (const r of list) {
+        if (g !== gen) return;
         info.set(r.room_id, r);
         const m = keys.get(r.room_id) || new Map<number, Bytes>();
         for (const [e, w] of Object.entries(r.mine)) {
           const ep = Number(e);
           if (m.has(ep)) continue;
           const raw = await unwrap(r.room_id, ep, w);
+          if (g !== gen) return;
           if (raw) m.set(ep, raw);
         }
         keys.set(r.room_id, m);
       }
       if (opts.readOnly) return; // solo leer (traspaso desde una identidad antigua)
       for (const r of list) {
+        if (g !== gen) return;
         if (r.rekey || (r.e2ee && !currentKey(r.room_id))) await rotate(r.room_id).catch(() => {});
         else await heal(r).catch(() => {});
       }
     } finally {
-      syncing = null;
-      emit();
+      if (syncing === ref.p) syncing = null;
+      if (g === gen) emit();
     }
   })();
-  return syncing;
+  ref.p = p;
+  syncing = p;
+  return p;
 }
 
 async function heal(r: RoomKeyInfo) {
@@ -271,13 +284,15 @@ export async function rotate(roomId: string): Promise<void> {
 
 /** `force`: los sobres del servidor (verificados) reemplazan la copia local de cada época. */
 async function refreshRoom(roomId: string, force = false) {
+  const g = gen;
   const list = await api<RoomKeyInfo[]>("/api/keys/rooms");
   const r = list.find((x) => x.room_id === roomId);
-  if (!r) return;
+  if (!r || g !== gen) return;
   info.set(roomId, r);
   const m = keys.get(roomId) || new Map<number, Bytes>();
   for (const [e, w] of Object.entries(r.mine)) {
     const raw = m.has(Number(e)) && !force ? null : await unwrap(roomId, Number(e), w);
+    if (g !== gen) return;
     if (raw) m.set(Number(e), raw);
   }
   keys.set(roomId, m);

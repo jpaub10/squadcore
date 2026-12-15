@@ -145,7 +145,15 @@ setStaleKeysHandler(lockStaleDevice);
 
 // el llavero consulta las llaves públicas del estado global
 setUserLookup((uid) => getState().users[uid]);
-onKeysChanged(() => setState((s) => ({ keysRev: s.keysRev + 1 })));
+// cada vez que el llavero cambia, reintentar lo que quedó sin llave o sin verificar
+let retryTimer: number | undefined;
+onKeysChanged(() => {
+  setState((s) => ({ keysRev: s.keysRev + 1 }));
+  const pending = Object.values(getState().messages).some((l) => l.some((m) => m.sec === "nokey" || m.sec === "bad"));
+  if (!pending) return;
+  window.clearTimeout(retryTimer);
+  retryTimer = window.setTimeout(() => void retryPending(), 150);
+});
 
 let pendingLogin: { user: User; role: Role; prefs: Prefs | null; vapid: string } | null = null;
 
