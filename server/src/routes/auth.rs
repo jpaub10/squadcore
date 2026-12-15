@@ -176,9 +176,15 @@ pub async fn invite_accept(
         user.bio = sanitize::plain(req.bio.trim(), 300);
     }
     user.status = UserStatus::Active;
+    let links = user.pending_links.take();
     state.store.save_user(user.clone()).await?;
     crate::routes::walls::ensure_wall(&state, &user.id).await?;
-    state.hub.broadcast(&json!({ "type": "user.update", "user": state.public_user(&user) }));
+    if let Some(l) = links {
+        // matriz elegida por el admin: DMs habilitados, grupos, grupo puente
+        crate::routes::users::apply_links(&state, &user.id, &l).await?;
+    }
+    let user = state.store.users.get(&user.id).map(|u| u.clone()).unwrap_or(user);
+    state.announce_user(&user);
     let (token, _) = auth::issue_session(&state, &user, &ua(&headers)).await?;
     Ok(login_response(&state, token, &user))
 }

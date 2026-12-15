@@ -131,10 +131,10 @@ async fn run(socket: WebSocket, state: AppState, user: User, session: Session) {
     let first = state.hub.add(&uid, Conn { id: conn_id.clone(), session_id: session.id.clone(), tx: tx.clone() });
 
     let _ = tx.send(Out::Text(
-        json!({ "type": "hello", "user_id": uid, "online": state.hub.online_ids() }).to_string(),
+        json!({ "type": "hello", "user_id": uid, "online": visible_online(&state, &user), "version": env!("CARGO_PKG_VERSION") }).to_string(),
     ));
     if first {
-        state.hub.broadcast(&json!({ "type": "presence", "user_id": uid, "online": true }));
+        state.hub.send_to_users(&state.user_audience(&uid), &json!({ "type": "presence", "user_id": uid, "online": true }));
     }
 
     let mut writer = tokio::spawn(async move {
@@ -214,6 +214,16 @@ async fn run(socket: WebSocket, state: AppState, user: User, session: Session) {
             u.last_seen = now;
         }
         state.store.mark_dirty(crate::store::USERS, &uid);
-        state.hub.broadcast(&json!({ "type": "presence", "user_id": uid, "online": false, "last_seen": now }));
+        state.hub.send_to_users(&state.user_audience(&uid), &json!({ "type": "presence", "user_id": uid, "online": false, "last_seen": now }));
     }
+}
+
+/// Presencia filtrada por la matriz de visibilidad.
+fn visible_online(state: &AppState, me: &crate::models::User) -> Vec<String> {
+    state
+        .hub
+        .online_ids()
+        .into_iter()
+        .filter(|id| state.store.users.get(id).map(|u| state.can_see(me, &u)).unwrap_or(false))
+        .collect()
 }

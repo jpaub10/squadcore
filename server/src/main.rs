@@ -86,6 +86,9 @@ async fn seed(state: &AppState) -> anyhow::Result<()> {
                 auth_v: 1,
                 keys: None,
                 key_history: vec![],
+                restricted: false,
+                pending_links: None,
+                clone_ghost: false,
             };
             st.save_user(u).await?;
             routes::walls::ensure_wall(state, &id).await?;
@@ -137,6 +140,7 @@ async fn seed(state: &AppState) -> anyhow::Result<()> {
                 e2ee: false,
                 key_epoch: 0,
                 rekey: false,
+                private: false,
                 last_msg: None,
             })
             .await?;

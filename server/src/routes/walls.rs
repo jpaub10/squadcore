@@ -139,7 +139,7 @@ pub async fn ensure_wall(state: &AppState, uid: &str) -> anyhow::Result<()> {
 
 pub async fn get_wall(State(state): State<AppState>, a: AuthUser, Path(uid): Path<String>) -> AppResult<Json<Value>> {
     let owner = state.store.users.get(&uid).map(|u| u.clone()).ok_or(AppError::NotFound)?;
-    if owner.status != UserStatus::Active {
+    if owner.status != UserStatus::Active || !state.can_see(&a.user, &owner) {
         return Err(AppError::NotFound);
     }
     ensure_wall(&state, &uid).await?;
@@ -249,7 +249,7 @@ pub struct Sign {
 }
 
 pub async fn sign_guestbook(State(state): State<AppState>, a: AuthUser, Path(uid): Path<String>, Json(req): Json<Sign>) -> AppResult<Json<Value>> {
-    if !state.store.users.get(&uid).map(|u| u.status == UserStatus::Active).unwrap_or(false) {
+    if !state.store.users.get(&uid).map(|u| u.status == UserStatus::Active && state.can_see(&a.user, &u)).unwrap_or(false) {
         return Err(AppError::NotFound);
     }
     let text = sanitize::rich(&req.text, 600);

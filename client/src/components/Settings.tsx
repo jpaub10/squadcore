@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { api, upload } from "../lib/api";
 import { disablePush, enablePush, pushStatus } from "../lib/push";
+import { setPushOn } from "../lib/notify";
 import { errMsg, logout, setState, setView, toast, updatePrefs, useApp } from "../lib/store";
 import type { BubbleStyle, ThemeId } from "../lib/types";
 import { fmtRelative } from "../lib/util";
-import { generate, resetClone, stats } from "../lib/clone";
+import { CloneStudio } from "./CloneStudio";
+import { NotifyPanel } from "./NotifyPanel";
 import { authKey } from "../crypto/identity";
 import { b64, fingerprint } from "../crypto/core";
 import { identity } from "../crypto/keyring";
@@ -33,8 +35,6 @@ export default function Settings() {
   const vapid = useApp((s) => s.vapid);
   const [profile, setProfile] = useState({ display_name: me.display_name, bio: me.bio, mood: me.mood });
   const [push, setPush] = useState<string>("…");
-  const [clone, setClone] = useState(stats());
-  const [preview, setPreview] = useState({ q: "oye, ¿jugamos hoy?", a: "" });
   const [sessions, setSessions] = useState<any[]>([]);
   const [pw, setPw] = useState({ current: "", next: "" });
 
@@ -74,7 +74,9 @@ export default function Settings() {
         await enablePush(vapid);
         await api("/api/push/test", { method: "POST" });
       }
-      setPush(await pushStatus());
+      const st = await pushStatus();
+      setPushOn(st === "on");
+      setPush(st);
     } catch (e) {
       toast(errMsg(e));
     }
@@ -189,67 +191,12 @@ export default function Settings() {
         <p className="mt-2 text-xs text-mute">Reordena secciones con ↑↓ y chats arrastrando el asa ⋮⋮ en la barra lateral. Se sincroniza entre tus dispositivos.</p>
       </Section>
 
-      <Section
-        title="🤖 Auto-IA · Clon conversacional"
-        right={
-          <label className="flex cursor-pointer items-center gap-2 text-sm">
-            <input type="checkbox" className="h-5 w-5 accent-[var(--sc-accent)]" checked={!!me.clone_enabled} onChange={(e) => toggleClone(e.target.checked)} />
-            {me.clone_enabled ? "ON" : "OFF"}
-          </label>
-        }
-      >
-        <p className="text-sm text-mute">
-          Cuando estás desconectado, tu clon responde DMs y menciones @{me.handle} imitando tu estilo (vocabulario, muletillas, emojis y largo de frase). Sus mensajes
-          siempre llevan la etiqueta <b>🤖 Auto-Clon</b>. Con E2EE el servidor ya no puede leer tus mensajes, así que el clon vive <b>en tus dispositivos</b>:
-          aprende de lo que escribes, guarda su perfil cifrado con tu llave personal y responde mientras SquadCore siga abierto en alguno de tus equipos
-          (pestaña en segundo plano o 3 min sin actividad).
-        </p>
-        {clone && (
-          <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-            <div>
-              Mensajes aprendidos: <b>{clone.messages_learned}</b> {clone.ready ? "✅" : "(mín. 8 para imitarte)"}
-            </div>
-            <div>
-              Palabras por mensaje: <b>{clone.avg_words.toFixed(1)}</b>
-            </div>
-            <div>
-              Muletillas: <b>{clone.fillers.join(", ") || "—"}</b>
-            </div>
-            <div>
-              Emojis: <b>{clone.emojis.join(" ") || "—"}</b>
-            </div>
-          </div>
-        )}
-        <div className="mt-3 flex gap-2">
-          <input className="input" value={preview.q} onChange={(e) => setPreview({ ...preview, q: e.target.value })} />
-          <button className="btn btn-ghost shrink-0" onClick={() => setPreview({ ...preview, a: generate(preview.q) })}>
-            Probar
-          </button>
-        </div>
-        {preview.a && <p className="mt-2 rounded bg-panel2 p-2 text-sm">🤖 {preview.a}</p>}
-        <button
-          className="btn btn-ghost mt-2 text-xs"
-          onClick={async () => {
-            if (confirm("¿Borrar todo lo que el clon aprendió?")) {
-              await resetClone();
-              setClone(stats());
-            }
-          }}
-        >
-          Olvidar entrenamiento
-        </button>
+      <Section title="🤖 Gemelo digital · Auto-Clon">
+        <CloneStudio enabled={!!me.clone_enabled} onToggle={toggleClone} ghost={!!me.clone_ghost} onGhost={(v) => saveProfile({ clone_ghost: v })} />
       </Section>
 
       <Section title="🔔 Notificaciones">
-        {push === "unsupported" ? (
-          <p className="text-sm text-mute">Web Push no disponible aquí. En iPhone: Compartir → “Añadir a pantalla de inicio” y abre SquadCore desde el icono.</p>
-        ) : push === "denied" ? (
-          <p className="text-sm text-mute">Bloqueaste las notificaciones en el navegador. Actívalas desde la configuración del sitio.</p>
-        ) : (
-          <button className={`btn ${push === "on" ? "btn-ghost" : "btn-accent"}`} onClick={togglePush}>
-            {push === "on" ? "Desactivar notificaciones en este dispositivo" : "Activar notificaciones push"}
-          </button>
-        )}
+        <NotifyPanel push={push} togglePush={togglePush} />
       </Section>
 
       <Section title="🔒 Cifrado de extremo a extremo">

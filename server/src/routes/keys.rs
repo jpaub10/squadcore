@@ -128,8 +128,8 @@ pub async fn put_identity(State(state): State<AppState>, a: AuthUser, Json(req):
             }
         }
     }
-    state.hub.broadcast(&json!({ "type": "user.update", "user": state.public_user(&user) }));
-    state.hub.broadcast(&json!({ "type": "keys.update", "user_id": user.id }));
+    state.announce_user(&user);
+    state.hub.send_to_users(&state.user_audience(&user.id), &json!({ "type": "keys.update", "user_id": user.id }));
     Ok(Json(json!({ "ok": true, "replaced": replacing })))
 }
 
@@ -182,7 +182,7 @@ pub async fn add_history(State(state): State<AppState>, a: AuthUser, Json(req): 
             user.key_history.drain(..n - 20);
         }
         state.store.save_user(user.clone()).await?;
-        state.hub.broadcast(&json!({ "type": "user.update", "user": state.public_user(&user) }));
+        state.announce_user(&user);
     }
     Ok(Json(json!({ "ok": true, "added": !known })))
 }

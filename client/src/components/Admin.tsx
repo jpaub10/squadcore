@@ -4,6 +4,7 @@ import { errMsg, loadRooms, loadUsers, setView, toast, useApp } from "../lib/sto
 import { copy, fmtRelative } from "../lib/util";
 import { Avatar } from "./Avatar";
 import { Panel, Section } from "./Panel";
+import { AdminMatrix, ConnectionPicker, defaultConn, toLinks, type ConnValue } from "./Connections";
 
 interface AdminUser {
   id: string;
@@ -31,6 +32,8 @@ interface InviteLink {
 
 export default function Admin() {
   const rooms = useApp((s) => s.rooms);
+  const me = useApp((s) => s.me)!;
+  const [conn, setConn] = useState<ConnValue>(defaultConn("open"));
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [stats, setStats] = useState<any>(null);
   const [invites, setInvites] = useState<any[]>([]);
@@ -63,11 +66,15 @@ export default function Admin() {
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
-    const r = await run(() => api<{ invite: InviteLink }>("/api/admin/users", { body: { display_name: name, note } }));
+    const everyone = users.filter((u) => u.status !== "suspended").map((u) => ({ id: u.id, name: u.display_name }));
+    if ((conn.mode === "partners" || conn.mode === "custom") && conn.picked.length === 0) return toast("Marca al menos una conexión");
+    const links = toLinks(conn, me.id, everyone);
+    const r = await run(() => api<{ invite: InviteLink }>("/api/admin/users", { body: { display_name: name, note, links } }));
     if (r) {
       setLink({ name, inv: r.invite });
       setName("");
       setNote("");
+      setConn(defaultConn("open"));
     }
   }
 
@@ -108,6 +115,18 @@ export default function Admin() {
           <input className="input" placeholder="Nombre del amigo" value={name} onChange={(e) => setName(e.target.value)} required maxLength={40} />
           <input className="input" placeholder="Nota interna (opcional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
           <button className="btn btn-accent">Generar link</button>
+          <div className="sm:col-span-3">
+            <ConnectionPicker
+              value={conn}
+              onChange={setConn}
+              meId={me.id}
+              people={users.filter((u) => u.id !== me.id && u.status !== "suspended").map((u) => ({ id: u.id, name: u.display_name }))}
+              groups={Object.values(rooms)
+                .filter((r) => r.kind === "group")
+                .map((r) => ({ id: r.id, name: r.name, private: r.private }))}
+              allowRestrict
+            />
+          </div>
         </form>
         {link && (
           <div className="pop mt-3 rounded-lg border border-accent bg-accent/10 p-3 text-sm">
@@ -192,6 +211,10 @@ export default function Admin() {
             </div>
           ))}
         </div>
+      </Section>
+
+      <Section title="🔗 Matriz de Conexiones y Grupos">
+        <AdminMatrix />
       </Section>
 
       <Section title="🔗 Invitaciones">

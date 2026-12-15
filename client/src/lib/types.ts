@@ -18,6 +18,10 @@ export interface User {
   /** llaves públicas E2EE (X25519 + Ed25519) */
   keys?: { x: string; ed: string; at: number } | null;
   key_history?: { x: string; ed: string; at: number }[];
+  /** descubrimiento restringido (solo sus conexiones) */
+  restricted?: boolean;
+  /** gemelo en modo fantasma discreto (sin 🤖 por mensaje) */
+  clone_ghost?: boolean;
 }
 
 export interface EncBlob {
@@ -48,6 +52,8 @@ export interface Room {
   e2ee?: boolean;
   key_epoch?: number;
   rekey?: boolean;
+  /** grupo privado: solo los incluidos (members) lo ven */
+  private?: boolean;
   last_msg?: { id: string; author_id: string; enc: EncBlob; bot: boolean } | null;
 }
 
@@ -162,6 +168,10 @@ export interface Prefs {
   roomOrder: string[];
   archived: string[];
   compact?: boolean;
+  /** salas silenciadas (sin notificaciones push ni locales) */
+  muted?: string[];
+  /** detailed = muestra el texto · discreet = solo "Nuevo mensaje de X" · off = nada */
+  notify?: "detailed" | "discreet" | "off";
 }
 
 export const DEFAULT_PREFS: Prefs = {

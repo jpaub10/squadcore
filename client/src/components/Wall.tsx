@@ -6,6 +6,7 @@ import type { GuestbookEntry, User, Wall, WallItem } from "../lib/types";
 import { fmtRelative } from "../lib/util";
 import { Avatar } from "./Avatar";
 import CodeEditor from "./CodeEditor";
+import { downloadText, pickCssFile, wallTemplate } from "../lib/css-templates";
 import { safeUrl as safeHttpsUrl, scopeWallCss } from "../lib/css-sanitize";
 import {
   GRADIENT_PRESETS,
@@ -267,7 +268,7 @@ function WallPage({ uid, editable }: { uid: string; editable: boolean }) {
       >
         <div ref={outer} className="relative w-full" style={{ height: height * scale }}>
           <div
-            className="sc-wall-canvas absolute top-0 left-0 overflow-hidden"
+            className="sc-wall-canvas wall-canvas absolute top-0 left-0 overflow-hidden"
             style={{ width: W, height, transform: `scale(${scale})`, transformOrigin: "0 0" }}
             onPointerDown={(e) => e.target === e.currentTarget && setSel(null)}
           >
@@ -478,7 +479,7 @@ function Item(props: {
     <div
       data-item
       data-kind={it.kind}
-      className={`sc-wall-item absolute ${edit ? "cursor-move touch-none" : ""}`}
+      className={`sc-wall-item wall-widget absolute ${edit ? "cursor-move touch-none" : ""}`}
       style={{ left: it.x, top: it.y, width: it.w, height: it.h, transform: `rotate(${it.rot}deg)`, zIndex: it.z, outline: selected ? "2px dashed var(--sc-accent)" : undefined, outlineOffset: 4 }}
       onPointerDown={(e) => start("move", e)}
       onPointerMove={move}
@@ -778,6 +779,36 @@ function WallCssEditor({ wall, setWall }: { wall: Wall; setWall: (w: Wall) => vo
 .sc-wall-canvas { filter: saturate(1.4); cursor: url("https://res.cloudinary.com/…/cursor.png"), auto; }`}
       />
       {err ? <p className="text-xs text-red-400">⚠️ {err}</p> : <p className="text-xs text-mute">✓ Encapsulado en tu muro · vista previa en vivo · se guarda con 💾</p>}
+      <div className="flex flex-wrap gap-1.5">
+        <button type="button" className="btn btn-ghost px-2 text-xs" onClick={() => downloadText("squadcore-wall-template.css", wallTemplate())}>
+          📥 Plantilla CSS del Muro
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost px-2 text-xs"
+          onClick={async () => {
+            try {
+              const text = await pickCssFile();
+              if (text === null) return;
+              scopeWallCss(text, "x"); // valida y sanea (lanza si no es seguro)
+              setDraft(text);
+              toast("📤 CSS del muro importado (vista previa) · pulsa 💾 para guardarlo");
+            } catch (e) {
+              toast(`❌ ${errMsg(e)}`);
+            }
+          }}
+        >
+          📤 Importar .css
+        </button>
+        {draft.trim() && (
+          <button type="button" className="btn btn-ghost px-2 text-xs" onClick={() => downloadText("mi-muro.css", draft)}>
+            💾 Descargar
+          </button>
+        )}
+        <button type="button" className="btn btn-ghost px-2 text-xs" onClick={() => confirm("¿Quitar el CSS de tu muro?") && setDraft("")}>
+          🔄 Restaurar por defecto
+        </button>
+      </div>
     </div>
   );
 }

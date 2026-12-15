@@ -53,10 +53,15 @@ pub async fn open_dm(State(state): State<AppState>, a: AuthUser, Json(req): Json
     if other.id == a.user.id || other.status != UserStatus::Active {
         return Err(bad("usuario no válido"));
     }
-    let allowed = a.user.friends.contains(&other.id) || a.user.role == Role::Admin || other.role == Role::Admin;
-    if !allowed {
-        return Err(AppError::Forbidden("agrega primero a esta persona como amigo (SC#)".into()));
+    if !state.dm_allowed(&a.user.id, &other.id) {
+        return Err(AppError::Forbidden("no estás conectado con esta persona (agrégala por SC# o pide al admin que os conecte)".into()));
     }
+    let room = ensure_dm(&state, &a.user.id, &other.id).await?;
+    Ok(Json(room_view(&room, &a.user.id)))
+}
+
+/// Devuelve (o crea) el DM único entre dos usuarios. No comprueba permisos.
+pub async fn ensure_dm(state: &AppState, me: &str, other: &str) -> AppResult<Room> {
     // un solo DM por pareja aunque el móvil y el PC lo abran a la vez: candado + el más antiguo gana
     static DM_LOCK: once_cell::sync::Lazy<tokio::sync::Mutex<()>> = once_cell::sync::Lazy::new(|| tokio::sync::Mutex::new(()));
     let _g = DM_LOCK.lock().await;
@@ -64,11 +69,11 @@ pub async fn open_dm(State(state): State<AppState>, a: AuthUser, Json(req): Json
         .store
         .rooms
         .iter()
-        .filter(|r| r.kind == RoomKind::Dm && r.members.contains(&a.user.id) && r.members.contains(&other.id))
+        .filter(|r| r.kind == RoomKind::Dm && r.members.iter().any(|m| m == me) && r.members.iter().any(|m| m == other))
         .map(|r| r.clone())
         .min_by(|x, y| x.created_at.cmp(&y.created_at).then_with(|| x.id.cmp(&y.id)));
     if let Some(r) = existing {
-        return Ok(Json(room_view(&r, &a.user.id)));
+        return Ok(r);
     }
     let room = Room {
         id: util::new_id(),
@@ -76,7 +81,7 @@ pub async fn open_dm(State(state): State<AppState>, a: AuthUser, Json(req): Json
         name: String::new(),
         icon: String::new(),
         topic: String::new(),
-        members: vec![a.user.id.clone(), other.id.clone()],
+        members: vec![me.to_string(), other.to_string()],
         owner: None,
         created_at: util::now_ms(),
         last_msg_at: util::now_ms(),
@@ -87,11 +92,178 @@ pub async fn open_dm(State(state): State<AppState>, a: AuthUser, Json(req): Json
         e2ee: false,
         key_epoch: 0,
         rekey: false,
+        private: false,
         last_msg: None,
     };
     state.store.save_room(room.clone()).await?;
     state.hub.send_to_users(&room.members, &json!({ "type": "room.update", "room_id": room.id }));
+    Ok(room)
+}
+
+// ---------- grupos privados (inclusión/exclusión granular) ----------
+
+#[derive(Deserialize)]
+pub struct GroupReq {
+    pub name: Option<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub topic: Option<String>,
+    /// incluidos (además del creador). Solo se puede incluir a gente con la que estás conectado.
+    pub members: Option<Vec<String>>,
+}
+
+fn group_name(n: &str) -> String {
+    sanitize::plain(n.trim().trim_start_matches('#'), 30).to_lowercase().replace(' ', "-")
+}
+
+/// Valida y normaliza la lista de incluidos: usuarios existentes, sin duplicados.
+/// Un miembro normal solo puede incluir a sus conexiones; el admin, a cualquiera.
+pub fn clean_members(state: &AppState, by: &User, list: &[String]) -> AppResult<Vec<String>> {
+    let mut out: Vec<String> = vec![];
+    for id in list.iter().take(200) {
+        if out.contains(id) {
+            continue;
+        }
+        let Some(u) = state.store.users.get(id).map(|u| u.clone()) else { continue };
+        if u.status == UserStatus::Suspended {
+            continue;
+        }
+        if by.role != Role::Admin && id != &by.id && !by.friends.contains(id) {
+            return Err(AppError::Forbidden(format!("no estás conectado con {}", u.display_name)));
+        }
+        out.push(id.clone());
+    }
+    Ok(out)
+}
+
+/// Crea un grupo privado: solo los incluidos lo ven (el resto ni lo ve en la barra lateral).
+pub async fn create_group(State(state): State<AppState>, a: AuthUser, Json(req): Json<GroupReq>) -> AppResult<Json<Value>> {
+    let name = group_name(req.name.as_deref().unwrap_or(""));
+    if name.is_empty() {
+        return Err(bad("nombre requerido"));
+    }
+    if state.store.rooms.iter().filter(|r| r.kind == RoomKind::Group && r.owner.as_deref() == Some(&a.user.id)).count() >= 50 {
+        return Err(bad("máximo 50 grupos creados por persona"));
+    }
+    let mut members = clean_members(&state, &a.user, req.members.as_deref().unwrap_or(&[]))?;
+    if !members.contains(&a.user.id) {
+        members.insert(0, a.user.id.clone());
+    }
+    let room = new_private_group(&state, name, req.icon.unwrap_or_default(), req.topic.unwrap_or_default(), members, Some(a.user.id.clone())).await?;
     Ok(Json(room_view(&room, &a.user.id)))
+}
+
+pub async fn new_private_group(state: &AppState, name: String, icon: String, topic: String, members: Vec<String>, owner: Option<String>) -> AppResult<Room> {
+    let pos = state.store.rooms.iter().filter(|r| r.kind == RoomKind::Group).count() as i32;
+    let room = Room {
+        id: util::new_id(),
+        kind: RoomKind::Group,
+        name,
+        icon: sanitize::plain(&icon, 8),
+        topic: sanitize::plain(&topic, 120),
+        members,
+        owner,
+        created_at: util::now_ms(),
+        last_msg_at: util::now_ms(),
+        last_preview: String::new(),
+        seq: 0,
+        reads: Default::default(),
+        position: pos,
+        e2ee: false,
+        key_epoch: 0,
+        rekey: false,
+        private: true,
+        last_msg: None,
+    };
+    state.store.save_room(room.clone()).await?;
+    state.hub.send_to_users(&state.room_audience(&room), &json!({ "type": "room.update", "room_id": room.id }));
+    Ok(room)
+}
+
+/// Cambia los incluidos de un grupo (dueño o admin). Si alguien sale, la llave E2EE rota
+/// para los que quedan: el excluido no podrá leer nada de lo que se escriba después.
+pub async fn set_group_members(state: &AppState, by: &User, id: &str, list: &[String]) -> AppResult<Room> {
+    let mut r = state.store.rooms.get(id).map(|r| r.clone()).ok_or(AppError::NotFound)?;
+    if r.kind != RoomKind::Group {
+        return Err(bad("solo grupos"));
+    }
+    let is_owner = r.owner.as_deref() == Some(&by.id);
+    if by.role != Role::Admin && !(r.private && is_owner) {
+        return Err(AppError::Forbidden("solo el creador del grupo o el admin".into()));
+    }
+    let before = state.room_audience(&r);
+    let mut members = clean_members(state, by, list)?;
+    if is_owner && r.private && !members.contains(&by.id) {
+        members.insert(0, by.id.clone());
+    }
+    r.members = members;
+    let after = state.room_audience(&r);
+    let removed: Vec<String> = before.iter().filter(|u| !after.contains(u)).cloned().collect();
+    if !removed.is_empty() && r.e2ee {
+        r.rekey = true;
+    }
+    state.store.save_room(r.clone()).await?;
+    if !removed.is_empty() {
+        state.hub.send_to_users(&removed, &json!({ "type": "room.delete", "room_id": r.id }));
+    }
+    state.hub.send_to_users(&after, &json!({ "type": "room.update", "room_id": r.id }));
+    state.hub.send_to_users(&after, &json!({ "type": "keys.update", "room_id": r.id }));
+    Ok(r)
+}
+
+pub async fn update_group(State(state): State<AppState>, a: AuthUser, Path(id): Path<String>, Json(req): Json<GroupReq>) -> AppResult<Json<Value>> {
+    let mut r = state.store.rooms.get(&id).map(|r| r.clone()).ok_or(AppError::NotFound)?;
+    if !state.can_access(&r, &a.user.id) && a.user.role != Role::Admin {
+        return Err(AppError::NotFound);
+    }
+    if let Some(m) = &req.members {
+        r = set_group_members(&state, &a.user, &id, m).await?;
+    }
+    if req.name.is_some() || req.icon.is_some() || req.topic.is_some() {
+        let can = a.user.role == Role::Admin || (r.private && r.owner.as_deref() == Some(&a.user.id));
+        if !can {
+            return Err(AppError::Forbidden("sin permiso".into()));
+        }
+        if let Some(n) = &req.name {
+            let n = group_name(n);
+            if !n.is_empty() {
+                r.name = n;
+            }
+        }
+        if let Some(i) = &req.icon {
+            r.icon = sanitize::plain(i, 8);
+        }
+        if let Some(t) = &req.topic {
+            r.topic = sanitize::plain(t, 120);
+        }
+        state.store.save_room(r.clone()).await?;
+        state.hub.send_to_users(&state.room_audience(&r), &json!({ "type": "room.update", "room_id": r.id }));
+    }
+    Ok(Json(room_view(&r, &a.user.id)))
+}
+
+/// Salir de un grupo privado (la llave rota para los demás).
+pub async fn leave_group(State(state): State<AppState>, a: AuthUser, Path(id): Path<String>) -> AppResult<Json<Value>> {
+    let r = room_for(&state, &id, &a.user.id)?;
+    if r.kind != RoomKind::Group || !r.private {
+        return Err(bad("solo puedes salir de grupos privados"));
+    }
+    let rest: Vec<String> = r.members.iter().filter(|m| *m != &a.user.id).cloned().collect();
+    let mut r2 = r.clone();
+    r2.members = rest;
+    if r2.e2ee {
+        r2.rekey = true;
+    }
+    if r2.owner.as_deref() == Some(&a.user.id) {
+        r2.owner = r2.members.first().cloned();
+    }
+    state.store.save_room(r2.clone()).await?;
+    state.hub.send_to_user(&a.user.id, &json!({ "type": "room.delete", "room_id": r.id }));
+    let aud = state.room_audience(&r2);
+    state.hub.send_to_users(&aud, &json!({ "type": "room.update", "room_id": r.id }));
+    state.hub.send_to_users(&aud, &json!({ "type": "keys.update", "room_id": r.id }));
+    Ok(Json(json!({ "ok": true })))
 }
 
 #[derive(Deserialize)]
@@ -130,6 +302,7 @@ pub async fn create_self(State(state): State<AppState>, a: AuthUser, Json(req): 
         e2ee: false,
         key_epoch: 0,
         rekey: false,
+        private: false,
         last_msg: None,
     };
     state.store.save_room(room.clone()).await?;
@@ -148,7 +321,7 @@ pub async fn edit_room(State(state): State<AppState>, a: AuthUser, Path(id): Pat
     let mut r = room_for(&state, &id, &a.user.id)?;
     let can = match r.kind {
         RoomKind::SelfChat => r.owner.as_deref() == Some(&a.user.id),
-        RoomKind::Group => a.user.role == Role::Admin,
+        RoomKind::Group => a.user.role == Role::Admin || (r.private && r.owner.as_deref() == Some(&a.user.id)),
         RoomKind::Dm => false,
     };
     if !can {
@@ -275,7 +448,8 @@ pub async fn post_message(
         } else {
             util::clamp_str(&sanitize::strip_tags(&html), 80)
         };
-        r.last_preview = if bot { format!("🤖 {preview}") } else { preview };
+        let ghost = bot && state.store.users.get(author_id).map(|u| u.clone_ghost).unwrap_or(false);
+        r.last_preview = if bot && !ghost { format!("🤖 {preview}") } else { preview };
         r.last_msg = enc.as_ref().map(|e| LastMsg { id: msg_id.clone(), author_id: author_id.to_string(), enc: e.clone(), bot });
         if !bot {
             let s = r.seq;
@@ -305,17 +479,32 @@ pub async fn post_message(
     let audience = state.room_audience(&room_snapshot);
     state.hub.send_to_users(&audience, &json!({ "type": "message.new", "message": msg, "room": room_view_light(&room_snapshot) }));
 
-    // push a quien no esté conectado
-    let author_name = state.store.users.get(author_id).map(|u| u.display_name.clone()).unwrap_or_default();
+    // Web Push a todos los dispositivos suscritos (el service worker no muestra nada si la app está
+    // enfocada; si está en segundo plano, la app reemplaza esta notificación —mismo tag— por una con
+    // el texto descifrado en el dispositivo, según el modo elegido)
+    let (author_name, author_avatar) = state.store.users.get(author_id).map(|u| (u.display_name.clone(), u.avatar_url.clone().unwrap_or_default())).unwrap_or_default();
     let title = match room_snapshot.kind {
-        RoomKind::Group => format!("#{} · {}", room_snapshot.name, author_name),
-        _ => author_name,
+        RoomKind::Group => format!("{} en #{}", author_name, room_snapshot.name),
+        RoomKind::SelfChat => format!("Yo a Yo · {}", room_snapshot.name),
+        RoomKind::Dm => author_name.clone(),
     };
-    // con E2EE el servidor no conoce el texto: la notificación no lleva contenido
-    let body = room_snapshot.last_preview.clone();
-    for uid in audience.into_iter().filter(|u| u != author_id && !state.hub.is_online(u)) {
+    for uid in audience.into_iter().filter(|u| u != author_id) {
+        let prefs = state.store.users.get(&uid).map(|u| u.prefs.clone()).unwrap_or_default();
+        let muted = prefs.get("muted").and_then(|m| m.as_array()).map(|a| a.iter().any(|x| x.as_str() == Some(room_snapshot.id.as_str()))).unwrap_or(false);
+        if muted || prefs.get("notify").and_then(|v| v.as_str()) == Some("off") {
+            continue;
+        }
+        // el servidor no conoce el texto (E2EE): nunca lleva contenido, solo quién y dónde
+        let discreet = prefs.get("notify").and_then(|v| v.as_str()) == Some("discreet");
+        let body = if msg.enc.is_some() || msg.card.is_some() {
+            format!("🔒 Nuevo mensaje de {author_name}")
+        } else if discreet {
+            format!("Nuevo mensaje de {author_name}")
+        } else {
+            room_snapshot.last_preview.clone()
+        };
         let state = state.clone();
-        let payload = json!({ "title": title, "body": body, "tag": room_snapshot.id, "url": format!("/?room={}", room_snapshot.id) });
+        let payload = json!({ "title": title, "body": body, "tag": format!("room:{}", room_snapshot.id), "url": format!("/?room={}", room_snapshot.id), "room": room_snapshot.id, "icon": author_avatar, "kind": room_snapshot.kind });
         tokio::spawn(async move { state.push.notify(&state.store, &uid, &payload).await });
     }
     Ok(msg)
@@ -327,6 +516,13 @@ fn room_view_light(r: &Room) -> Value {
 
 pub async fn send(State(state): State<AppState>, a: AuthUser, Path(id): Path<String>, Json(req): Json<SendReq>) -> AppResult<Json<Value>> {
     let room = room_for(&state, &id, &a.user.id)?;
+    if room.kind == RoomKind::Dm {
+        // la matriz de conexiones manda: si el admin os desconectó, el DM queda en solo lectura
+        let other = room.members.iter().find(|m| *m != &a.user.id).cloned().unwrap_or_default();
+        if !state.dm_allowed(&a.user.id, &other) {
+            return Err(AppError::Forbidden("ya no estás conectado con esta persona: el chat quedó en solo lectura".into()));
+        }
+    }
     if req.bot && !a.user.clone_enabled {
         return Err(AppError::Forbidden("activa tu Auto-Clon primero".into()));
     }

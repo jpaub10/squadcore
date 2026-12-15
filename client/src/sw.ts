@@ -13,7 +13,7 @@ precacheAndRoute(self.__WB_MANIFEST);
 registerRoute(new NavigationRoute(createHandlerBoundToURL("/index.html"), { denylist: [/^\/api\//, /^\/ws/, /^\/uploads\//] }));
 
 self.addEventListener("push", (event) => {
-  let data: { title?: string; body?: string; tag?: string; url?: string } = {};
+  let data: { title?: string; body?: string; tag?: string; url?: string; room?: string; icon?: string } = {};
   try {
     data = event.data?.json() ?? {};
   } catch {
@@ -24,13 +24,15 @@ self.addEventListener("push", (event) => {
       // no notificar si la app está visible y enfocada
       const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       if (wins.some((w) => (w as WindowClient).focused)) return;
+      const icon = data.icon && /^(https:\/\/|\/uploads\/)/.test(data.icon) ? data.icon : "/icons/icon-192.png";
       await self.registration.showNotification(data.title || "SquadCore", {
         body: data.body || "",
         tag: data.tag,
-        icon: "/icons/icon-192.png",
+        renotify: !!data.tag,
+        icon,
         badge: "/icons/icon-192.png",
-        data: { url: data.url || "/" },
-      });
+        data: { url: data.url || "/", room: data.room },
+      } as NotificationOptions);
     })(),
   );
 });
@@ -38,13 +40,17 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = (event.notification.data?.url as string) || "/";
+  const room = event.notification.data?.room as string | undefined;
   event.waitUntil(
     (async () => {
       const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       for (const w of wins) {
         if ("focus" in w) {
-          await (w as WindowClient).navigate(url).catch(() => {});
-          return (w as WindowClient).focus();
+          // pestaña ya abierta: enfocarla y pedirle que abra el chat (sin recargar ni perder el desbloqueo E2EE)
+          await (w as WindowClient).focus().catch(() => {});
+          if (room) w.postMessage({ type: "open-room", room });
+          else await (w as WindowClient).navigate(url).catch(() => {});
+          return;
         }
       }
       return self.clients.openWindow(url);

@@ -54,6 +54,16 @@ pub struct User {
     /// llaves públicas anteriores (para verificar firmas de mensajes antiguos)
     #[serde(default)]
     pub key_history: Vec<PubKeys>,
+    /// descubrimiento restringido: solo ve (y lo ven) sus conexiones y co-miembros de sus grupos
+    #[serde(default)]
+    pub restricted: bool,
+    /// conexiones que se aplican al aceptar la invitación (matriz elegida por el admin)
+    #[serde(default)]
+    pub pending_links: Option<Links>,
+    /// gemelo en modo fantasma discreto: sin etiqueta 🤖 por mensaje (el chat sigue mostrando
+    /// "🤖 Gemelo activo" y el gemelo no niega serlo si se lo preguntan)
+    #[serde(default)]
+    pub clone_ghost: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -165,6 +175,10 @@ pub struct UserPublic {
     /// llaves públicas anteriores (para verificar firmas de mensajes antiguos)
     #[serde(default)]
     pub key_history: Vec<PubKeys>,
+    #[serde(default)]
+    pub restricted: bool,
+    #[serde(default)]
+    pub clone_ghost: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -240,6 +254,9 @@ pub struct Room {
     pub e2ee: bool,
     #[serde(default)]
     pub key_epoch: i64,
+    /// grupo privado: solo `members` lo ven y acceden (los públicos: todo el squad no restringido)
+    #[serde(default)]
+    pub private: bool,
     /// cambió la membresía: el próximo cliente conectado debe rotar la llave
     #[serde(default)]
     pub rekey: bool,
@@ -454,6 +471,33 @@ pub struct FriendRequest {
     pub from: String,
     pub to: String,
     pub created_at: i64,
+    /// amigos del emisor con los que también se conectará el destinatario al aceptar
+    #[serde(default)]
+    pub intro: Vec<String>,
+    /// false = "presentación": el emisor NO queda conectado (solo sus socios)
+    #[serde(default = "yes")]
+    pub include_me: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Conexiones de un usuario nuevo (matriz de visibilidad al invitar).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Links {
+    /// usuarios con los que queda conectado (DM habilitado); puede incluir o no al admin
+    #[serde(default)]
+    pub dm_with: Vec<String>,
+    /// grupos privados a los que entra al registrarse
+    #[serde(default)]
+    pub groups: Vec<String>,
+    /// solo esas conexiones: no aparece para el resto ni puede buscar por SC#
+    #[serde(default)]
+    pub restricted: bool,
+    /// crear un grupo puente privado con él y `dm_with` (presentar socios sin incluirme)
+    #[serde(default)]
+    pub bridge_group: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

@@ -16,6 +16,7 @@ import {
   toggleSafeMode,
 } from "../lib/theme-engine";
 import CodeEditor from "./CodeEditor";
+import { appTemplate, currentVars, downloadText, pickCssFile, wallTemplate } from "../lib/css-templates";
 import { Panel, Section } from "./Panel";
 
 const CSS_TEMPLATES: Record<string, string> = {
@@ -113,6 +114,35 @@ export default function ThemeStudio() {
     }
   }
 
+  /** Importa un .css del dispositivo: validación del servidor → vista previa → guardado y sincronizado. */
+  async function importCss() {
+    try {
+      const text = await pickCssFile();
+      if (text === null) return;
+      const v = await api<{ css: string; json: string }>("/api/theme/validate", { body: { css: text, json } });
+      setCss(v.css);
+      setLive(true);
+      const r = await saveTheme(v.css, json, shared);
+      setCss(r.css);
+      setHasBackup(r.has_backup);
+      toast("📤 CSS importado, validado, aplicado y sincronizado en tus dispositivos");
+    } catch (e) {
+      toast(`❌ ${errMsg(e)}`);
+    }
+  }
+
+  async function resetCss() {
+    if (!confirm("¿Quitar tu CSS personalizado y volver al aspecto por defecto? (queda un respaldo para deshacer)")) return;
+    try {
+      const r = await saveTheme("", json, shared);
+      setCss(r.css);
+      setHasBackup(r.has_backup);
+      toast("🔄 CSS por defecto restaurado");
+    } catch (e) {
+      toast(errMsg(e));
+    }
+  }
+
   function download() {
     const url = URL.createObjectURL(exportTheme(css, json, me.display_name));
     const a = document.createElement("a");
@@ -195,6 +225,25 @@ export default function ThemeStudio() {
 
           {tab === "css" && (
             <>
+              <div className="flex flex-wrap gap-1.5">
+                <button className="btn btn-ghost text-xs" onClick={() => downloadText("squadcore-app-template.css", appTemplate(currentVars()))} title="Archivo .css comentado con todas las variables y selectores reales">
+                  📥 Descargar Plantilla CSS Base
+                </button>
+                <button className="btn btn-ghost text-xs" onClick={() => downloadText("squadcore-wall-template.css", wallTemplate())}>
+                  📥 Plantilla CSS del Muro
+                </button>
+                <button className="btn btn-ghost text-xs" onClick={importCss}>
+                  📤 Subir / Importar .css
+                </button>
+                {css.trim() && (
+                  <button className="btn btn-ghost text-xs" onClick={() => downloadText("mi-squadcore.css", css)}>
+                    💾 Descargar mi CSS
+                  </button>
+                )}
+                <button className="btn btn-ghost text-xs" onClick={resetCss}>
+                  🔄 Restaurar CSS por defecto
+                </button>
+              </div>
               <CodeEditor lang="css" value={css} onChange={setCss} placeholder="/* Escribe cualquier CSS: @keyframes, backdrop-filter, clip-path, cursores, scrollbars… */" />
               <div className="flex flex-wrap gap-1.5">
                 {Object.entries(CSS_TEMPLATES).map(([k, v]) => (

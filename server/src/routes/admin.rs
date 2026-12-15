@@ -75,6 +75,27 @@ pub struct CreateUser {
     pub display_name: String,
     #[serde(default)]
     pub note: String,
+    /// "Visibilidad y conexiones" (se aplica al aceptar la invitación). Sin esto: abierto a todo el squad.
+    #[serde(default)]
+    pub links: Option<Links>,
+}
+
+/// Normaliza la matriz pedida: solo usuarios/grupos existentes, sin duplicados.
+fn clean_links(state: &AppState, l: Links) -> Links {
+    let mut dm: Vec<String> = vec![];
+    for id in l.dm_with.into_iter().take(200) {
+        if !dm.contains(&id) && state.store.users.get(&id).map(|u| u.status != UserStatus::Suspended).unwrap_or(false) {
+            dm.push(id);
+        }
+    }
+    let mut groups: Vec<String> = vec![];
+    for id in l.groups.into_iter().take(100) {
+        if !groups.contains(&id) && state.store.rooms.get(&id).map(|r| r.kind == RoomKind::Group).unwrap_or(false) {
+            groups.push(id);
+        }
+    }
+    let bridge = l.bridge_group.map(|n| sanitize::plain(n.trim(), 30)).filter(|n| !n.is_empty());
+    Links { dm_with: dm, groups, restricted: l.restricted, bridge_group: bridge }
 }
 
 /// Crea una pre-cuenta + link de invitación de un solo uso.
@@ -104,6 +125,9 @@ pub async fn create_user(State(state): State<AppState>, _a: AdminUser, Json(req)
         auth_v: 1,
         keys: None,
         key_history: vec![],
+        restricted: req.links.as_ref().map(|l| l.restricted).unwrap_or(false),
+        pending_links: req.links.map(|l| clean_links(&state, l)),
+        clone_ghost: false,
     };
     state.store.save_user(user.clone()).await?;
     let inv = new_invite(&state, &id).await?;
@@ -150,6 +174,8 @@ pub struct EditUser {
     pub display_name: Option<String>,
     pub note: Option<String>,
     pub suspended: Option<bool>,
+    /// descubrimiento restringido (solo sus conexiones)
+    pub restricted: Option<bool>,
 }
 
 pub async fn edit_user(
@@ -168,6 +194,13 @@ pub async fn edit_user(
     if let Some(n) = req.note {
         u.admin_note = sanitize::plain(&n, 200);
     }
+    let was_restricted = u.restricted;
+    if let Some(r) = req.restricted {
+        if u.role == Role::Admin && r {
+            return Err(bad("el admin no puede ser restringido"));
+        }
+        u.restricted = r;
+    }
     if let Some(s) = req.suspended {
         if u.id == admin.user.id {
             return Err(bad("no puedes suspenderte a ti mismo"));
@@ -185,8 +218,64 @@ pub async fn edit_user(
         // E2EE: el miembro suspendido no debe poder leer lo que se escriba a partir de ahora
         crate::routes::keys::rekey_groups(&state);
     }
-    state.hub.broadcast(&json!({ "type": "user.update", "user": state.public_user(&u) }));
+    state.announce_user(&u);
+    if was_restricted != u.restricted {
+        // su visibilidad cambió: todos recargan usuarios/salas; los grupos públicos que deja rotan llave
+        if u.restricted {
+            crate::routes::keys::rekey_groups(&state);
+        }
+        state.hub.broadcast(&json!({ "type": "matrix.update" }));
+    }
     Ok(Json(json!(state.public_user(&u))))
+}
+
+/// "🔗 Matriz de conexiones y grupos" del panel admin.
+pub async fn matrix(State(state): State<AppState>, _a: AdminUser) -> Json<Value> {
+    let users: Vec<Value> = state
+        .store
+        .users
+        .iter()
+        .filter(|u| u.status != UserStatus::Suspended)
+        .map(|u| json!({ "id": u.id, "name": u.display_name, "handle": u.handle, "role": u.role, "status": u.status, "restricted": u.restricted, "friends": u.friends, "pending_links": u.pending_links }))
+        .collect();
+    let groups: Vec<Value> = state
+        .store
+        .rooms
+        .iter()
+        .filter(|r| r.kind == RoomKind::Group)
+        .map(|r| json!({ "id": r.id, "name": r.name, "icon": r.icon, "private": r.private, "members": r.members, "owner": r.owner, "e2ee": r.e2ee }))
+        .collect();
+    Json(json!({ "users": users, "groups": groups }))
+}
+
+#[derive(Deserialize)]
+pub struct ConnReq {
+    pub a: String,
+    pub b: String,
+    pub on: bool,
+}
+
+/// Conecta/desconecta en vivo a dos usuarios (quién puede hablar con quién).
+pub async fn set_connection(State(state): State<AppState>, _a: AdminUser, Json(req): Json<ConnReq>) -> AppResult<Json<Value>> {
+    if req.a == req.b || !state.store.users.contains_key(&req.a) || !state.store.users.contains_key(&req.b) {
+        return Err(bad("usuarios inválidos"));
+    }
+    if req.on {
+        crate::routes::users::link_friends(&state, &req.a, &req.b).await?;
+        let both_active = [&req.a, &req.b].iter().all(|id| state.store.users.get(*id).map(|u| u.status == UserStatus::Active).unwrap_or(false));
+        if both_active {
+            crate::routes::rooms::ensure_dm(&state, &req.a, &req.b).await?;
+        }
+    } else {
+        crate::routes::users::unlink_friends(&state, &req.a, &req.b).await?;
+    }
+    for id in [&req.a, &req.b] {
+        if let Some(u) = state.store.users.get(id).map(|u| u.clone()) {
+            state.announce_user(&u);
+        }
+    }
+    state.hub.send_to_users(&[req.a.clone(), req.b.clone()], &json!({ "type": "matrix.update" }));
+    Ok(Json(json!({ "ok": true })))
 }
 
 /// Elimina por completo a un miembro (no admin): sesiones, invitaciones, muro, guestbook propio,
@@ -318,12 +407,26 @@ pub struct NewRoom {
     pub icon: String,
     #[serde(default)]
     pub topic: String,
+    /// grupo privado con incluidos explícitos (el resto no lo ve)
+    #[serde(default)]
+    pub private: bool,
+    #[serde(default)]
+    pub members: Vec<String>,
 }
 
-pub async fn create_group(State(state): State<AppState>, _a: AdminUser, Json(req): Json<NewRoom>) -> AppResult<Json<Value>> {
+pub async fn create_group(State(state): State<AppState>, AdminUser(admin): AdminUser, Json(req): Json<NewRoom>) -> AppResult<Json<Value>> {
     let name = sanitize::plain(req.name.trim().trim_start_matches('#'), 30).to_lowercase().replace(' ', "-");
     if name.is_empty() {
         return Err(bad("nombre requerido"));
+    }
+    if req.private {
+        // grupo puente: el admin puede crearlo SIN incluirse a sí mismo
+        let members = crate::routes::rooms::clean_members(&state, &admin.user, &req.members)?;
+        if members.len() < 2 {
+            return Err(bad("un grupo privado necesita al menos 2 incluidos"));
+        }
+        let room = crate::routes::rooms::new_private_group(&state, name, req.icon, req.topic, members, None).await?;
+        return Ok(Json(json!(room)));
     }
     let pos = state.store.rooms.iter().filter(|r| r.kind == RoomKind::Group).count() as i32;
     let room = Room {
@@ -343,6 +446,7 @@ pub async fn create_group(State(state): State<AppState>, _a: AdminUser, Json(req
         e2ee: false,
         key_epoch: 0,
         rekey: false,
+        private: false,
         last_msg: None,
     };
     state.store.save_room(room.clone()).await?;
@@ -355,9 +459,10 @@ pub async fn delete_group(State(state): State<AppState>, _a: AdminUser, Path(id)
     if r.kind != RoomKind::Group {
         return Err(bad("solo salas de grupo"));
     }
+    let audience = state.room_audience(&r);
     state.store.remove(crate::store::ROOMS, &id).await?;
     state.store.rooms.remove(&id);
-    state.hub.broadcast(&json!({ "type": "room.delete", "room_id": id }));
+    state.hub.send_to_users(&audience, &json!({ "type": "room.delete", "room_id": id }));
     Ok(Json(json!({ "ok": true })))
 }
 

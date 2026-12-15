@@ -4,6 +4,7 @@ import { errMsg, openRoom, setState, setView, toast, updatePrefs, useApp, type V
 import type { Room, SectionId } from "../lib/types";
 import { copy, fmtTime, roomIcon, roomTitle } from "../lib/util";
 import { Avatar } from "./Avatar";
+import { GroupEditor } from "./Connections";
 
 const SECTION_LABEL: Record<SectionId, string> = {
   groups: "Salas del squad",
@@ -35,6 +36,7 @@ export default function Sidebar() {
   const pendingFriends = useApp((s) => s.friends.incoming.length);
   const [q, setQ] = useState("");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ archived: true });
+  const [newGroup, setNewGroup] = useState(false);
 
   const grouped = useMemo(() => {
     const order = new Map(prefs.roomOrder.map((id, i) => [id, i]));
@@ -167,6 +169,11 @@ export default function Sidebar() {
                     ↓
                   </button>
                 </span>
+                {sec === "groups" && (
+                  <button onClick={() => setNewGroup(true)} className="px-1 text-base hover:text-accent" title="Nuevo grupo privado">
+                    +
+                  </button>
+                )}
                 {sec === "self" && (
                   <button onClick={newSelfChat} className="px-1 text-base hover:text-accent" title="Nuevo chat Yo a Yo">
                     +
@@ -216,6 +223,7 @@ export default function Sidebar() {
           </button>
         ))}
       </nav>
+      {newGroup && <GroupEditor onClose={() => setNewGroup(false)} />}
     </div>
   );
 }

@@ -77,6 +77,8 @@ pub fn api(state: AppState) -> Router {
         .route("/api/admin/rooms", post(admin::create_group))
         .route("/api/admin/rooms/{id}", delete(admin::delete_group))
         .route("/api/admin/stats", get(admin::stats))
+        .route("/api/admin/matrix", get(admin::matrix))
+        .route("/api/admin/connections", post(admin::set_connection))
         // usuarios
         .route("/api/users", get(users::list))
         .route("/api/me", patch(users::update_me))
@@ -100,6 +102,9 @@ pub fn api(state: AppState) -> Router {
         .route("/api/rooms", get(rooms::list))
         .route("/api/rooms/dm", post(rooms::open_dm))
         .route("/api/rooms/self", post(rooms::create_self))
+        .route("/api/rooms/group", post(rooms::create_group))
+        .route("/api/rooms/{id}/group", patch(rooms::update_group))
+        .route("/api/rooms/{id}/leave", post(rooms::leave_group))
         .route("/api/rooms/{id}", patch(rooms::edit_room).delete(rooms::delete_self))
         .route("/api/rooms/{id}/messages", get(rooms::messages).post(rooms::send))
         .route("/api/rooms/{id}/search", get(rooms::search))

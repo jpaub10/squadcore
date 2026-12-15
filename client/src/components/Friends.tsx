@@ -4,6 +4,7 @@ import { errMsg, loadFriends, openDm, openWall, toast, useApp } from "../lib/sto
 import { copy } from "../lib/util";
 import { Avatar } from "./Avatar";
 import { Panel, Section } from "./Panel";
+import { ConnectionPicker, defaultConn, type ConnValue } from "./Connections";
 
 export default function Friends() {
   const me = useApp((s) => s.me)!;
@@ -11,16 +12,22 @@ export default function Friends() {
   const friends = useApp((s) => s.friends);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const [conn, setConn] = useState<ConnValue>(defaultConn("me"));
 
-  async function add(c = code) {
+  async function add(c = code, v: ConnValue = defaultConn("me")) {
+    // "solo para mí" = solicitud normal; "socios" = presentación sin incluirme; "personalizado" = yo opcional + socios
+    const include_me = v.mode === "me" || (v.mode === "custom" && v.picked.includes(me.id));
+    const intro = v.mode === "me" ? [] : v.picked.filter((p) => p !== me.id);
+    if (!include_me && intro.length === 0) return toast("Elige al menos un socio");
     setBusy(true);
     try {
-      const r = await api<{ status: string }>("/api/friends/request", { body: { code: c } });
+      const r = await api<{ status: string }>("/api/friends/request", { body: { code: c, intro, include_me } });
       toast(
         { sent: "Solicitud enviada ✉️", accepted: "¡Ahora son amigos! 🎉", pending: "Ya enviaste una solicitud", already_friends: "Ya son amigos" }[r.status] ||
           r.status,
       );
       setCode("");
+      setConn(defaultConn("me"));
       loadFriends();
     } catch (e) {
       toast(errMsg(e));
@@ -61,12 +68,25 @@ export default function Friends() {
       </Section>
 
       <Section title="Agregar por código">
-        <form className="flex gap-2" onSubmit={(e) => (e.preventDefault(), add())}>
-          <input className="input font-mono uppercase" placeholder="SC#XXXX" value={code} onChange={(e) => setCode(e.target.value)} maxLength={8} />
-          <button className="btn btn-accent shrink-0" disabled={busy || code.length < 4}>
-            Enviar solicitud
-          </button>
+        <form className="space-y-2" onSubmit={(e) => (e.preventDefault(), add(code, conn))}>
+          <div className="flex gap-2">
+            <input className="input font-mono uppercase" placeholder="SC#XXXX" value={code} onChange={(e) => setCode(e.target.value)} maxLength={8} />
+            <button className="btn btn-accent shrink-0" disabled={busy || code.length < 4}>
+              Enviar solicitud
+            </button>
+          </div>
+          {friends.friends.length > 0 && (
+            <ConnectionPicker
+              value={conn}
+              onChange={setConn}
+              meId={me.id}
+              modes={["me", "partners", "custom"]}
+              allowRestrict={false}
+              people={friends.friends.map((id) => ({ id, name: users[id]?.display_name || "?" })).filter((p) => p.name !== "?")}
+            />
+          )}
         </form>
+        {me.restricted && <p className="mt-2 text-xs text-yellow-400">🔒 Tu cuenta tiene descubrimiento restringido: solo puedes conectar con quien te asigne el admin.</p>}
       </Section>
 
       {friends.incoming.length > 0 && (
@@ -75,7 +95,11 @@ export default function Friends() {
             {friends.incoming.map((r) => (
               <li key={r.id} className="flex items-center gap-3">
                 <Avatar user={users[r.from]} size={36} />
-                <span className="flex-1">{users[r.from]?.display_name || "Usuario"}</span>
+                <span className="flex-1">
+                  {users[r.from]?.display_name || "Usuario"}
+                  {r.include_me === false && <span className="block text-xs text-mute">te quiere presentar a sus socios (él/ella no queda conectado)</span>}
+                  {!!r.intro_names?.length && <span className="block text-xs text-accent">🤝 también te conectará con: {r.intro_names.join(", ")}</span>}
+                </span>
                 <button className="btn btn-accent" onClick={() => respond(r.id, true)}>
                   Aceptar
                 </button>

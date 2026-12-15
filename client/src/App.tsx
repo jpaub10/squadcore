@@ -136,14 +136,14 @@ export default function App() {
   const top = side === "top";
   const floating = side === "floating";
   return (
-    <div className={`sc-layout app-h flex overflow-hidden bg-bg ${top ? "md:flex-col" : side === "right" ? "flex-row-reverse" : ""}`}>
+    <div className={`sc-layout app-shell app-h flex overflow-hidden bg-bg ${top ? "md:flex-col" : side === "right" ? "flex-row-reverse" : ""}`}>
       {top && (
         <div className="hidden md:block">
           <TopNav />
         </div>
       )}
       <aside
-        className={`sc-sidebar ${mobileMain ? "hidden" : "flex"} w-full flex-col border-line bg-panel md:w-80 lg:w-96 ${
+        className={`sc-sidebar sidebar ${mobileMain ? "hidden" : "flex"} w-full flex-col border-line bg-panel md:w-80 lg:w-96 ${
           top || floating ? "md:hidden" : "md:flex"
         } ${side === "right" ? "md:border-l" : "md:border-r"}`}
       >
@@ -165,7 +165,7 @@ export default function App() {
           💬
         </button>
       )}
-      <main className={`sc-main ${mobileMain ? "flex" : "hidden"} min-h-0 min-w-0 flex-1 flex-col md:flex`}>
+      <main className={`sc-main main-area ${mobileMain ? "flex" : "hidden"} min-h-0 min-w-0 flex-1 flex-col md:flex`}>
         <Main />
       </main>
       {palette && <Palette />}

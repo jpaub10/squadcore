@@ -167,6 +167,10 @@ jobs:
           MA=$(find src-tauri/gen/android -name MainActivity.kt | head -1)
           echo "MainActivity: $MA"
           cp src-tauri/android/MainActivity.kt "$MA"
+          # notificaciones (Android 13+ pide permiso en tiempo de ejecución)
+          MF=src-tauri/gen/android/app/src/main/AndroidManifest.xml
+          grep -q POST_NOTIFICATIONS "$MF" || sed -i 's#<application#<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <application#' "$MF"
+          grep -n "uses-permission" "$MF"
 
       - name: Compilar APK (arm64 + armv7 + x86_64)
         working-directory: client

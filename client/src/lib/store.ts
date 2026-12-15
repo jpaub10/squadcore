@@ -1,11 +1,12 @@
 import { useSyncExternalStore } from "react";
+import { initNotify, notifyMessage, setUnreadTitle } from "./notify";
 import { api, isTauri, setBearer, setStaleKeysHandler, setUnauthorizedHandler } from "./api";
 import { socket } from "./ws";
 import { identity, onKeysChanged, reloadRoomKeys, setIdentity, setUserLookup, sync as syncKeys } from "../crypto/keyring";
 import { b64 } from "../crypto/core";
 import { forgetDevice, isChangingKeys, resumeFromDevice } from "../crypto/session";
 import { editMessage, openMessage, openMessages, openPreview, openReminders, sendMessage } from "./e2ee";
-import { generate as cloneGenerate, isAway, learn as cloneLearn, loadClone } from "./clone";
+import { generateReply, isAway, learn as cloneLearn, learnBatch, loadClone, peerKey, settings as cloneSettings, type Ctx } from "./clone";
 import { plainText } from "./markdown";
 import { loadTheme, type UiState } from "./theme-engine";
 import { DEFAULT_PREFS, type Message, type Prefs, type Reminder, type Role, type Room, type User } from "./types";
@@ -14,7 +15,7 @@ export type View = "chat" | "wall" | "calendar" | "admin" | "settings" | "friend
 
 export interface FriendsState {
   friends: string[];
-  incoming: { id: string; from: string; created_at: number }[];
+  incoming: { id: string; from: string; created_at: number; intro?: string[]; intro_names?: string[]; include_me?: boolean }[];
   outgoing: { id: string; to: string; created_at: number }[];
 }
 
@@ -193,6 +194,10 @@ export async function refreshToken() {
 export async function afterLogin(user: User, role: Role, prefs: Prefs | null, vapid = "") {
   const merged = prefs && typeof prefs === "object" && Object.keys(prefs).length ? { ...DEFAULT_PREFS, ...prefs } : getState().prefs;
   setState({ me: user, role, prefs: merged, vapid, booting: false, locked: false });
+  if (!notifyReady) {
+    notifyReady = true;
+    initNotify(openRoom).catch(() => {});
+  }
   localStorage.setItem("sc_prefs", JSON.stringify(merged));
   window.clearInterval(refreshTimer);
   refreshTimer = window.setInterval(refreshToken, 6 * 3_600_000);
@@ -339,8 +344,70 @@ export async function sendChat(roomId: string, text: string, replyTo: Message | 
   upsertMessage(m);
   const room = getState().rooms[roomId];
   const me = getState().me;
-  if (room && me && room.kind !== "self" && text) cloneLearn(plainText(text), room.kind === "dm" ? room.members.find((u) => u !== me.id) : undefined);
+  if (room && me && room.kind !== "self" && text) {
+    // aprende cómo respondes EN ESTE CHAT: tu mensaje + lo último que te escribieron antes
+    const prev = [...(getState().messages[roomId] || [])].reverse().find((x) => x.id !== m.id && x.author_id !== me.id && !x.bot && x.raw);
+    cloneLearn(plainText(text), peerKey(room, me.id), prev && Date.now() - prev.ts < 30 * 60_000 ? plainText(prev.raw || "") : undefined);
+  }
   return m;
+}
+
+/** "📚 Aprender de mis chats": recorre el historial descifrado y aprende tu estilo por interlocutor. */
+export async function learnFromHistory(onProgress?: (done: number, total: number) => void): Promise<number> {
+  const s = getState();
+  const me = s.me;
+  if (!me) return 0;
+  const rooms = Object.values(s.rooms).filter((r) => r.kind !== "self");
+  let learned = 0;
+  for (const [i, r] of rooms.entries()) {
+    onProgress?.(i, rooms.length);
+    let before: number | undefined;
+    const all: Message[] = [];
+    for (let page = 0; page < 6; page++) {
+      const q = before ? `?before=${before}&limit=50` : "?limit=50";
+      const res = await api<{ messages: Message[]; has_more: boolean }>(`/api/rooms/${r.id}/messages${q}`).catch(() => null);
+      if (!res?.messages.length) break;
+      all.unshift(...(await openMessages(res.messages, getState().users)));
+      before = res.messages[0]!.ts;
+      if (!res.has_more) break;
+    }
+    all.sort((a, b) => a.ts - b.ts);
+    const items: { text: string; peer: string; prompt?: string }[] = [];
+    let lastOther: Message | undefined;
+    for (const m of all) {
+      if (!m.raw || m.deleted) continue;
+      if (m.author_id === me.id && !m.bot) {
+        items.push({ text: plainText(m.raw), peer: peerKey(r, me.id), prompt: lastOther && m.ts - lastOther.ts < 30 * 60_000 ? plainText(lastOther.raw || "") : undefined });
+        lastOther = undefined;
+      } else if (m.author_id !== me.id) lastOther = m;
+    }
+    learnBatch(items);
+    learned += items.length;
+  }
+  onProgress?.(rooms.length, rooms.length);
+  return learned;
+}
+
+/** Contexto para el gemelo: últimos 15 mensajes descifrados del chat. */
+export function cloneContext(roomId: string, incoming: string): Ctx | null {
+  const s = getState();
+  const me = s.me;
+  const room = s.rooms[roomId];
+  if (!me || !room) return null;
+  const other = room.kind === "dm" ? room.members.find((u) => u !== me.id) : undefined;
+  const history = (s.messages[roomId] || [])
+    .filter((m) => m.raw && !m.deleted)
+    .slice(-15)
+    .map((m) => ({ author: s.users[m.author_id]?.display_name || "Alguien", mine: m.author_id === me.id, text: plainText(m.raw || "") }));
+  return {
+    me: { id: me.id, name: me.display_name, handle: me.handle },
+    peer: peerKey(room, me.id),
+    peerName: other ? s.users[other]?.display_name || "tu amigo" : "",
+    roomName: room.kind === "group" ? `#${room.name}` : "",
+    isGroup: room.kind === "group",
+    history,
+    incoming,
+  };
 }
 
 export async function editChat(m: Message, text: string) {
@@ -359,23 +426,43 @@ async function retryPending() {
   loadReminders().catch(() => {});
 }
 
-// 🤖 respuestas del Auto-Clon local (solo si estás ausente y lo activaste)
-const cloneCooldown = new Map<string, number>();
+// 🤖 gemelo digital: responde en tu lugar cuando estás ausente (DMs y, si quieres, menciones en salas)
+const cloneBusy = new Set<string>();
+const cloneLog = new Map<string, number[]>();
 function maybeCloneReply(m: Message) {
   const s = getState();
   const me = s.me;
   const room = s.rooms[m.room_id];
   if (!me?.clone_enabled || !room || m.author_id === me.id || m.bot || m.sec !== "e2ee" || !m.raw) return;
-  const mentioned = room.kind === "group" && m.raw.toLowerCase().includes(`@${me.handle.toLowerCase()}`);
-  if (!(room.kind === "dm" || mentioned) || !isAway()) return;
-  const last = cloneCooldown.get(room.id) || 0;
-  if (Date.now() - last < 90_000) return;
-  cloneCooldown.set(room.id, Date.now());
-  window.setTimeout(() => {
-    sendMessage(room.id, { text: cloneGenerate(plainText(m.raw || ""), m.author_id), replyTo: m, bot: true }, getState().users)
-      .then(upsertMessage)
-      .catch(() => {}); // otro dispositivo tuyo ya respondió (409) o la sala rotó
-  }, 3000 + Math.random() * 5000);
+  const mentioned = room.kind === "group" && cloneSettings().groups && m.raw.toLowerCase().includes(`@${me.handle.toLowerCase()}`);
+  if (!(room.kind === "dm" || mentioned) || !isAway() || cloneBusy.has(room.id)) return;
+  // anti-bucle: máx. 8 respuestas por chat cada 10 min (sigue la conversación, pero no sin fin)
+  const now = Date.now();
+  const recent = (cloneLog.get(room.id) || []).filter((t) => now - t < 10 * 60_000);
+  if (recent.length >= 8) return;
+  cloneBusy.add(room.id);
+  const ctx = cloneContext(room.id, plainText(m.raw));
+  if (!ctx) return void cloneBusy.delete(room.id);
+  // retardo humano: 2.5–6 s "escribiendo…"
+  const delay = 2500 + Math.random() * 3500;
+  const typing = window.setTimeout(() => socket.send({ type: "typing", room: room.id, active: true }), 700);
+  (async () => {
+    try {
+      const [{ text }] = await Promise.all([generateReply(ctx), new Promise((r) => window.setTimeout(r, delay))]);
+      // si mientras tanto respondiste tú (o llegó otro mensaje tuyo), no enviar
+      const latest = (getState().messages[room.id] || []).at(-1);
+      if (latest && latest.author_id === me.id && latest.id !== m.id) return;
+      const sent = await sendMessage(room.id, { text, replyTo: m, bot: true }, getState().users);
+      upsertMessage(sent);
+      cloneLog.set(room.id, [...recent, Date.now()]);
+    } catch {
+      /* otro dispositivo tuyo ya respondió (409) o la sala rotó */
+    } finally {
+      window.clearTimeout(typing);
+      socket.send({ type: "typing", room: room.id, active: false });
+      cloneBusy.delete(room.id);
+    }
+  })();
 }
 
 export function upsertMessage(m: Message) {
@@ -429,6 +516,8 @@ async function onNewMessage(ev: any) {
         typing: { ...st.typing, [m.room_id]: Object.fromEntries(Object.entries(st.typing[m.room_id] || {}).filter(([u]) => u !== m.author_id)) },
       }));
       if (active && !mine) markRead(m.room_id);
+  const st = getState();
+  if (st.me) notifyMessage(m, getState().rooms[m.room_id] || room, st.users, st.me.id, st.prefs.notify || "detailed", st.prefs.muted || [], active).catch(() => {});
   maybeCloneReply(m);
 }
 
@@ -492,6 +581,11 @@ socket.on((ev) => {
     case "room.update":
       loadRooms();
       break;
+    case "matrix.update":
+      // la matriz de conexiones cambió: recargar quién veo, mis salas y mis amigos
+      loadUsers().then(loadRooms).catch(() => {});
+      loadFriends();
+      break;
     case "room.delete": {
       const rooms = { ...s.rooms };
       delete rooms[ev.room_id];
@@ -537,4 +631,29 @@ window.setInterval(() => {
 document.addEventListener("visibilitychange", () => {
   const r = getState().activeRoom;
   if (document.visibilityState === "visible" && r && getState().view === "chat") markRead(r);
+  // al volver del segundo plano (Android suspende el WebView): ponerse al día aunque el socket siga "vivo"
+  if (document.visibilityState === "visible" && getState().me && Date.now() - lastCatchUp > 15_000) {
+    lastCatchUp = Date.now();
+    loadRooms()
+      .then(() => (r ? loadMessages(r) : undefined))
+      .catch(() => {});
+  }
+});
+let lastCatchUp = 0;
+let notifyReady = false;
+
+/** Silenciar / reactivar las notificaciones de un chat (se sincroniza entre dispositivos y lo respeta el push del servidor). */
+export function toggleMute(roomId: string) {
+  const cur = getState().prefs.muted || [];
+  updatePrefs({ muted: cur.includes(roomId) ? cur.filter((x) => x !== roomId) : [...cur, roomId] });
+}
+
+// "(n) SquadCore" con los no leídos de chats no silenciados
+subscribe(() => {
+  const s = getState();
+  const muted = new Set(s.prefs.muted || []);
+  const archived = new Set(s.prefs.archived || []);
+  let n = 0;
+  for (const r of Object.values(s.rooms)) if (!muted.has(r.id) && !archived.has(r.id)) n += r.unread || 0;
+  setUnreadTitle(s.me ? n : 0);
 });

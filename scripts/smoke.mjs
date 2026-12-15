@@ -299,6 +299,43 @@ async function main() {
   const fired = await ws.wait((e) => e.type === "reminder.fire" && e.reminder.id === rem.data.id, 25000).catch(() => null);
   ok("worker dispara el recordatorio por WS", !!fired);
 
+  // ---- grupos privados, matriz de conexiones y usuarios restringidos ----
+  const c2 = await call("/api/admin/users", { token: admin, body: { display_name: `Smoke R ${tag}`, note: "temporal", links: { restricted: true, dm_with: [], groups: [] } } });
+  ok("invitación con visibilidad restringida", c2.status === 200 && c2.data?.user?.restricted === true, JSON.stringify(c2.data));
+  const r2Id = c2.data.user.id;
+  const cleanR2 = () => call(`/api/admin/users/${r2Id}`, { token: admin, method: "DELETE" });
+  const prevClean = cleanup;
+  cleanup = async () => (await cleanR2(), prevClean());
+  const a2 = await call(`/api/invites/${c2.data.invite.url.split("/invite/")[1]}/accept`, { body: { handle: `smoker_${tag}`, auth: authOf(pass, `smoker_${tag}`), display_name: `Smoke R ${tag}` } });
+  const r2 = a2.data?.token;
+  ok("usuario restringido activa su cuenta", a2.status === 200 && !!r2);
+  const seeList = await call("/api/users", { token: r2 });
+  ok("restringido no ve a quien no le asignaron", seeList.status === 200 && !seeList.data.some((u) => u.id === userId));
+  const srch = await call("/api/friends/request", { token: r2, body: { code: acc.data.user.friend_code } });
+  ok("restringido no puede añadir por SC# fuera de su matriz", srch.status >= 400);
+  const mx = await call("/api/admin/matrix", { token: admin });
+  ok("matriz de conexiones (admin)", mx.status === 200 && mx.data.users.some((u) => u.id === r2Id && u.restricted));
+  ok("matriz prohibida a miembros (403)", (await call("/api/admin/matrix", { token: user })).status === 403);
+  const link = await call("/api/admin/connections", { token: admin, body: { a: userId, b: r2Id, on: true } });
+  ok("admin conecta a dos usuarios", link.status === 200);
+  ok("tras conectar, el restringido ve a su contacto", (await call("/api/users", { token: r2 })).data.some((u) => u.id === userId));
+  const pdm = await call("/api/rooms/dm", { token: r2, body: { user_id: userId } });
+  ok("tras conectar, pueden abrir DM", pdm.status === 200);
+  const grp = await call("/api/admin/rooms", { token: admin, body: { name: `privado-${tag}`, icon: "🔒", private: true, members: [userId, r2Id] } });
+  ok("admin crea grupo privado de terceros", grp.status === 200 && grp.data.private === true, JSON.stringify(grp.data));
+  const gid = grp.data.id;
+  ok("miembro incluido accede al grupo privado", (await call(`/api/rooms/${gid}/messages`, { token: r2 })).status === 200);
+  const kick = await call(`/api/rooms/${gid}/group`, { token: admin, method: "PATCH", body: { members: [userId] } });
+  ok("admin excluye a un miembro", kick.status === 200);
+  ok("excluido ya no accede (404, sin revelar que existe)", (await call(`/api/rooms/${gid}/messages`, { token: r2 })).status === 404);
+  ok("excluido ya no lo ve en su lista", !(await call("/api/rooms", { token: r2 })).data.some((r) => r.id === gid));
+  const unlink = await call("/api/admin/connections", { token: admin, body: { a: userId, b: r2Id, on: false } });
+  ok("admin desconecta", unlink.status === 200 && !(await call("/api/users", { token: r2 })).data.some((u) => u.id === userId));
+  ok("DM entre desconectados queda en solo lectura (403)", (await call(`/api/rooms/${pdm.data.id}/messages`, { token: r2, body: { text: "hola" } })).status === 403);
+  await call(`/api/admin/rooms/${gid}`, { token: admin, method: "DELETE" });
+  ok("limpieza: usuario restringido eliminado", (await cleanR2()).status === 200);
+  cleanup = prevClean;
+
   const revoke = await call(`/api/admin/users/${userId}/revoke-sessions`, { token: admin, method: "POST" });
   ok("admin revoca sesiones del amigo", revoke.status === 200 && revoke.data.revoked >= 1);
   ok("token revocado ya no sirve (401)", (await call("/api/auth/me", { token: user })).status === 401);

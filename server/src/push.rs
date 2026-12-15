@@ -92,7 +92,7 @@ impl Push {
             .http
             .post(endpoint)
             .header("TTL", "43200")
-            .header("Urgency", "normal")
+            .header("Urgency", "high")
             .header("Content-Encoding", "aes128gcm")
             .header("Content-Type", "application/octet-stream")
             .header("Authorization", format!("vapid t={jwt}, k={}", self.public_b64))

@@ -14,12 +14,13 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-pub async fn list(State(state): State<AppState>, _a: AuthUser) -> Json<Value> {
+pub async fn list(State(state): State<AppState>, a: AuthUser) -> Json<Value> {
+    // matriz de visibilidad: quien no está conectado contigo (o es restringido) no aparece
     let users: Vec<UserPublic> = state
         .store
         .users
         .iter()
-        .filter(|u| u.status == UserStatus::Active)
+        .filter(|u| u.status == UserStatus::Active && state.can_see(&a.user, u))
         .map(|u| state.public_user(&u))
         .collect();
     Json(json!(users))
@@ -32,6 +33,7 @@ pub struct UpdateMe {
     pub mood: Option<String>,
     pub avatar_url: Option<String>,
     pub clone_enabled: Option<bool>,
+    pub clone_ghost: Option<bool>,
 }
 
 pub async fn update_me(State(state): State<AppState>, a: AuthUser, Json(req): Json<UpdateMe>) -> AppResult<Json<Value>> {
@@ -56,10 +58,12 @@ pub async fn update_me(State(state): State<AppState>, a: AuthUser, Json(req): Js
     if let Some(v) = req.clone_enabled {
         u.clone_enabled = v;
     }
+    if let Some(v) = req.clone_ghost {
+        u.clone_ghost = v;
+    }
     state.store.save_user(u.clone()).await?;
-    let p = state.public_user(&u);
-    state.hub.broadcast(&json!({ "type": "user.update", "user": p }));
-    Ok(Json(json!(p)))
+    state.announce_user(&u);
+    Ok(Json(json!(state.public_user(&u))))
 }
 
 /// Preferencias de interfaz (tema, burbujas, orden, archivados…) sincronizadas entre dispositivos.
@@ -154,7 +158,10 @@ pub async fn theme_restore(State(state): State<AppState>, a: AuthUser) -> AppRes
 }
 
 /// Tema publicado por un amigo (solo si lo marcó como compartible).
-pub async fn theme_of(State(state): State<AppState>, _a: AuthUser, Path(uid): Path<String>) -> AppResult<Json<Value>> {
+pub async fn theme_of(State(state): State<AppState>, a: AuthUser, Path(uid): Path<String>) -> AppResult<Json<Value>> {
+    if !state.store.users.get(&uid).map(|u| state.can_see(&a.user, &u)).unwrap_or(false) {
+        return Err(AppError::NotFound);
+    }
     let t = state.store.themes.get(&uid).map(|t| t.clone()).filter(|t| t.shared).ok_or(AppError::NotFound)?;
     let name = state.store.users.get(&uid).map(|u| u.display_name.clone()).unwrap_or_default();
     Ok(Json(json!({ "css": t.css, "json": t.json, "author": name })))
@@ -169,7 +176,7 @@ pub async fn friends(State(state): State<AppState>, a: AuthUser) -> Json<Value> 
         .friend_reqs
         .iter()
         .filter(|r| &r.to == me)
-        .map(|r| json!({ "id": r.id, "from": r.from, "created_at": r.created_at }))
+        .map(|r| json!({ "id": r.id, "from": r.from, "created_at": r.created_at, "intro": r.intro, "include_me": r.include_me, "intro_names": r.intro.iter().filter_map(|i| state.store.users.get(i).map(|u| u.display_name.clone())).collect::<Vec<_>>() }))
         .collect();
     let outgoing: Vec<Value> = state
         .store
@@ -181,7 +188,11 @@ pub async fn friends(State(state): State<AppState>, a: AuthUser) -> Json<Value> 
     Json(json!({ "friends": a.user.friends, "incoming": incoming, "outgoing": outgoing }))
 }
 
-async fn link_friends(state: &AppState, a: &str, b: &str) -> AppResult<()> {
+/// Conecta a dos usuarios en la matriz (DM habilitado, se ven mutuamente).
+pub async fn link_friends(state: &AppState, a: &str, b: &str) -> AppResult<()> {
+    if a == b {
+        return Ok(());
+    }
     for (x, y) in [(a, b), (b, a)] {
         let mut u = state.store.users.get(x).map(|u| u.clone()).ok_or(AppError::NotFound)?;
         if !u.friends.iter().any(|f| f == y) {
@@ -194,9 +205,65 @@ async fn link_friends(state: &AppState, a: &str, b: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// Desconecta a dos usuarios.
+pub async fn unlink_friends(state: &AppState, a: &str, b: &str) -> AppResult<()> {
+    for (x, y) in [(a, b), (b, a)] {
+        if let Some(mut u) = state.store.users.get(x).map(|u| u.clone()) {
+            if u.friends.iter().any(|f| f == y) {
+                u.friends.retain(|f| f != y);
+                state.store.save_user(u).await?;
+            }
+        }
+    }
+    state.hub.send_to_users(&[a.to_string(), b.to_string()], &json!({ "type": "friends.update" }));
+    Ok(())
+}
+
+/// Aplica las conexiones elegidas al invitar (al aceptar la invitación).
+pub async fn apply_links(state: &AppState, uid: &str, links: &Links) -> AppResult<()> {
+    for other in &links.dm_with {
+        let ok = state.store.users.get(other).map(|u| u.status != UserStatus::Suspended).unwrap_or(false);
+        if ok && other != uid {
+            link_friends(state, uid, other).await?;
+            if state.store.users.get(other).map(|u| u.status == UserStatus::Active).unwrap_or(false) {
+                crate::routes::rooms::ensure_dm(state, uid, other).await?;
+            }
+        }
+    }
+    for gid in &links.groups {
+        let Some(mut r) = state.store.rooms.get(gid).map(|r| r.clone()) else { continue };
+        if r.kind == RoomKind::Group && !r.members.iter().any(|m| m == uid) {
+            r.members.push(uid.to_string());
+            if r.e2ee {
+                // los sobres de las épocas existentes se le comparten automáticamente (heal)
+                state.hub.send_to_users(&state.room_audience(&r), &json!({ "type": "keys.update", "room_id": r.id }));
+            }
+            state.store.save_room(r.clone()).await?;
+            state.hub.send_to_users(&state.room_audience(&r), &json!({ "type": "room.update", "room_id": r.id }));
+        }
+    }
+    if let Some(name) = links.bridge_group.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+        let mut members = vec![uid.to_string()];
+        members.extend(links.dm_with.iter().filter(|m| state.store.users.contains_key(*m)).cloned());
+        let n = sanitize::plain(name.trim_start_matches('#'), 30).to_lowercase().replace(' ', "-");
+        crate::routes::rooms::new_private_group(state, n, "🌉".into(), String::new(), members, None).await?;
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 pub struct FriendReq {
     pub code: String,
+    /// "Visibilidad y conexiones": amigos míos a los que también conecto con esta persona
+    #[serde(default)]
+    pub intro: Vec<String>,
+    /// false = solo la presento a mis socios, yo no quedo conectado
+    #[serde(default = "yes")]
+    pub include_me: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 pub async fn request_friend(State(state): State<AppState>, a: AuthUser, Json(req): Json<FriendReq>) -> AppResult<Json<Value>> {
@@ -211,14 +278,22 @@ pub async fn request_friend(State(state): State<AppState>, a: AuthUser, Json(req
         .find(|u| u.friend_code == code && u.status == UserStatus::Active)
         .map(|u| u.clone())
         .ok_or_else(|| bad("no existe un usuario activo con ese código"))?;
+    // descubrimiento restringido: ni buscan ni se les encuentra por SC# (mismo error: no filtrar existencia)
+    if (a.user.restricted || target.restricted) && a.user.role != Role::Admin {
+        return Err(bad("no existe un usuario activo con ese código"));
+    }
     if target.id == a.user.id {
         return Err(bad("ese es tu propio código 😅"));
     }
-    if a.user.friends.contains(&target.id) {
+    let intro: Vec<String> = req.intro.iter().filter(|f| a.user.friends.contains(f) && *f != &target.id).take(50).cloned().collect();
+    if !req.include_me && intro.is_empty() {
+        return Err(bad("elige al menos un socio al que presentar a esta persona"));
+    }
+    if a.user.friends.contains(&target.id) && intro.is_empty() {
         return Ok(Json(json!({ "status": "already_friends" })));
     }
-    // si ya hay una solicitud inversa, aceptarla automáticamente
-    let reverse = state.store.friend_reqs.iter().find(|r| r.from == target.id && r.to == a.user.id).map(|r| r.id.clone());
+    // si ya hay una solicitud inversa (simple), aceptarla automáticamente
+    let reverse = state.store.friend_reqs.iter().find(|r| r.from == target.id && r.to == a.user.id && r.include_me && req.include_me && intro.is_empty()).map(|r| r.id.clone());
     if let Some(rid) = reverse {
         state.store.friend_reqs.remove(&rid);
         state.store.remove(FRIEND_REQS, &rid).await?;
@@ -228,13 +303,17 @@ pub async fn request_friend(State(state): State<AppState>, a: AuthUser, Json(req
     if state.store.friend_reqs.iter().any(|r| r.from == a.user.id && r.to == target.id) {
         return Ok(Json(json!({ "status": "pending" })));
     }
-    let fr = FriendRequest { id: util::new_id(), from: a.user.id.clone(), to: target.id.clone(), created_at: util::now_ms() };
+    let fr = FriendRequest { id: util::new_id(), from: a.user.id.clone(), to: target.id.clone(), created_at: util::now_ms(), intro: intro.clone(), include_me: req.include_me };
     state.store.persist(FRIEND_REQS, &fr.id, &fr).await?;
     state.store.friend_reqs.insert(fr.id.clone(), fr.clone());
     state.hub.send_to_user(&target.id, &json!({ "type": "friends.update", "request_from": a.user.id }));
     state
         .push
-        .notify(&state.store, &target.id, &json!({ "title": "SquadCore", "body": format!("{} quiere ser tu amigo", a.user.display_name), "url": "/?panel=friends" }))
+        .notify(
+            &state.store,
+            &target.id,
+            &json!({ "title": "SquadCore", "body": if req.include_me { format!("{} quiere conectar contigo", a.user.display_name) } else { format!("{} te quiere presentar a sus socios", a.user.display_name) }, "url": "/?panel=friends", "tag": "friends" }),
+        )
         .await;
     Ok(Json(json!({ "status": "sent", "to": state.public_user(&target) })))
 }
@@ -258,7 +337,15 @@ pub async fn respond_friend(
     state.store.friend_reqs.remove(&id);
     state.store.remove(FRIEND_REQS, &id).await?;
     if req.accept {
-        link_friends(&state, &r.from, &r.to).await?;
+        if r.include_me {
+            link_friends(&state, &r.from, &r.to).await?;
+        }
+        // presentación: conectar también con los socios elegidos (que sigan siendo amigos del emisor)
+        let from_friends = state.store.users.get(&r.from).map(|u| u.friends.clone()).unwrap_or_default();
+        for s in r.intro.iter().filter(|s| from_friends.contains(s)) {
+            link_friends(&state, &r.to, s).await?;
+        }
+        state.hub.send_to_users(&[r.from.clone(), r.to.clone()], &json!({ "type": "friends.update" }));
     } else {
         state.hub.send_to_users(&[r.from.clone(), r.to.clone()], &json!({ "type": "friends.update" }));
     }
@@ -266,12 +353,6 @@ pub async fn respond_friend(
 }
 
 pub async fn remove_friend(State(state): State<AppState>, a: AuthUser, Path(id): Path<String>) -> AppResult<Json<Value>> {
-    for (x, y) in [(a.user.id.as_str(), id.as_str()), (id.as_str(), a.user.id.as_str())] {
-        if let Some(mut u) = state.store.users.get(x).map(|u| u.clone()) {
-            u.friends.retain(|f| f != y);
-            state.store.save_user(u).await?;
-        }
-    }
-    state.hub.send_to_users(&[a.user.id.clone(), id], &json!({ "type": "friends.update" }));
+    unlink_friends(&state, &a.user.id, &id).await?;
     Ok(Json(json!({ "ok": true })))
 }

@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { clean, stripTags } from "../lib/sanitize";
-import { editChat, errMsg, getState, loadMessages, loadUsers, loadReminders, openWall, sendChat, setState, toast, upsertMessage, useApp } from "../lib/store";
+import { editChat, errMsg, getState, loadMessages, loadUsers, loadReminders, openWall, sendChat, setState, toast, toggleMute, upsertMessage, useApp } from "../lib/store";
 import { attachmentSrc } from "../lib/e2ee";
 import { changedKeys, resyncRoom, roomInfo, trustNewKey } from "../crypto/keyring";
 import { fingerprint } from "../crypto/core";
@@ -9,6 +9,7 @@ import type { Attachment, BubbleStyle, Message, Room, User } from "../lib/types"
 import { fmtDay, fmtRelative, fmtTime, hashColor, QUICK_EMOJIS, roomIcon, roomTitle } from "../lib/util";
 import { socket } from "../lib/ws";
 import { Avatar } from "./Avatar";
+import { GroupEditor } from "./Connections";
 
 export default function ChatView() {
   const roomId = useApp((s) => s.activeRoom);
@@ -76,22 +77,46 @@ function Chat({ room }: { room: Room }) {
   }
 
   const connected = useApp((s) => s.connected);
+  const isAdmin = useApp((s) => s.role) === "admin";
+  const [groupEdit, setGroupEdit] = useState(false);
   const [resyncing, setResyncing] = useState(false);
-  const keyTrouble = (messages || []).filter((m) => m.sec === "nokey" || m.sec === "bad").length;
+  const isMuted = (useApp((s) => s.prefs.muted) || []).includes(room.id);
+  const [acked, setAcked] = useState(() => ackedTrouble(room.id));
+  useEffect(() => setAcked(ackedTrouble(room.id)), [room.id]);
+  const troubled = (messages || []).filter((m) => m.sec === "nokey" || m.sec === "bad");
+  // solo cuentan los que no se han dado ya por vistos (✕ o tras sincronizar)
+  const keyTrouble = troubled.filter((m) => !acked.has(m.id)).length;
+  function ackTrouble() {
+    const ids = troubled.map((m) => m.id);
+    saveAckedTrouble(room.id, ids);
+    setAcked(ackedTrouble(room.id));
+  }
   async function resync() {
     setResyncing(true);
     try {
       await loadUsers().catch(() => {});
       const r = await resyncRoom(room.id);
       await loadMessages(room.id);
-      toast(r.rotated ? "🔑 Llave nueva creada y compartida con los miembros" : r.shared ? `🔑 Llave re-compartida (${r.shared})` : "🔑 Llaves al día");
+      // lo que siga sin llave tras sincronizar es historial irrecuperable en este dispositivo: no volver a avisar
+      const still = (getState().messages[room.id] || []).filter((m) => m.sec === "nokey" || m.sec === "bad").map((m) => m.id);
+      saveAckedTrouble(room.id, still);
+      setAcked(ackedTrouble(room.id));
+      toast(
+        (r.rotated ? "🔑 Llave nueva creada y compartida con los miembros" : r.shared ? `🔑 Llave re-compartida (${r.shared})` : "🔑 Llaves al día") +
+          (still.length ? ` · ${still.length} mensaje(s) antiguo(s) no recuperable(s)` : ""),
+      );
     } catch (e) {
       toast(errMsg(e));
     } finally {
       setResyncing(false);
     }
   }
-  const keyAlerts = changedKeys(room.kind === "group" ? audience : room.members.filter((u) => u !== me.id));
+  const [keyDismiss, setKeyDismiss] = useState(0);
+  const keyAlerts = changedKeys(room.kind === "group" ? audience : room.members.filter((u) => u !== me.id)).filter((uid) => {
+    const k = users[uid]?.keys;
+    return !(k && isKeyAlertDismissed(uid, fingerprint(k.x, k.ed)));
+  });
+  void keyDismiss;
   const info = roomInfo(room.id);
   const encrypted = !!(room.e2ee || info?.e2ee);
 
@@ -129,7 +154,7 @@ function Chat({ room }: { room: Room }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex items-center gap-3 border-b border-line bg-panel px-3 py-2">
+      <header className="chat-header flex items-center gap-3 border-b border-line bg-panel px-3 py-2">
         <button className="text-xl md:hidden" onClick={() => setState({ mobileMain: false })} aria-label="Volver">
           ←
         </button>
@@ -138,7 +163,7 @@ function Chat({ room }: { room: Room }) {
           <div className="min-w-0">
             <div className="flex items-center gap-2 truncate font-semibold">
               {title}
-              {other?.clone_enabled && !other.online && <span className="rounded bg-accent2/20 px-1.5 text-[10px] text-accent2">🤖 Auto-Clon activo</span>}
+              {other?.clone_enabled && !other.online && <span className="rounded bg-accent2/20 px-1.5 text-[10px] text-accent2" title="Mientras está desconectado, su gemelo digital puede responder por él/ella">🤖 Gemelo activo</span>}
             </div>
             <div className={`truncate text-xs ${typers.length ? "text-accent" : "text-mute"}`}>{subtitle}</div>
             <div className="truncate text-[10px] text-mute" title="Llave de sala AES-256-GCM distribuida con X25519 y firmas Ed25519">
@@ -147,9 +172,26 @@ function Chat({ room }: { room: Room }) {
             </div>
           </div>
         </button>
+        {room.kind !== "self" && (
+          <button
+            className="btn btn-ghost px-2"
+            onClick={() => {
+              toggleMute(room.id);
+              toast(isMuted ? "🔔 Notificaciones de este chat activadas" : "🔕 Chat silenciado");
+            }}
+            title={isMuted ? "🔔 Activar notificaciones de este chat" : "🔕 Silenciar este chat"}
+          >
+            {isMuted ? "🔕" : "🔔"}
+          </button>
+        )}
         {encrypted && (
           <button className="btn btn-ghost px-2" onClick={resync} disabled={resyncing} title="🔄 Re-sincronizar llaves del chat">
             <span className={resyncing ? "inline-block animate-spin" : ""}>🔄</span>
+          </button>
+        )}
+        {room.kind === "group" && (room.private || isAdmin) && (
+          <button className="btn btn-ghost px-2" onClick={() => setGroupEdit(true)} title={room.private ? "Incluidos del grupo privado" : "Ajustes del grupo"}>
+            👥
           </button>
         )}
         <button className="btn btn-ghost px-2" onClick={() => setSearch(search === null ? "" : null)} title="Buscar en el chat">
@@ -169,6 +211,16 @@ function Chat({ room }: { room: Room }) {
                 {u?.keys && <code className="rounded bg-black/20 px-1">{fingerprint(u.keys.x, u.keys.ed)}</code>}
                 <button className="btn btn-ghost px-2 py-0.5 text-xs" onClick={() => trustNewKey(uid).then(() => toast("🔑 Huella confirmada"))}>
                   ✓ Verifiqué la huella
+                </button>
+                <button
+                  className="ml-auto px-1 text-base leading-none opacity-60 hover:opacity-100"
+                  title="Cerrar aviso"
+                  onClick={() => {
+                    if (u?.keys) dismissKeyAlert(uid, fingerprint(u.keys.x, u.keys.ed));
+                    setKeyDismiss((n) => n + 1);
+                  }}
+                >
+                  ✕
                 </button>
               </div>
             );
@@ -192,8 +244,12 @@ function Chat({ room }: { room: Room }) {
           <button className="btn btn-ghost px-2 py-0.5 text-xs" onClick={resync} disabled={resyncing}>
             {resyncing ? "Sincronizando…" : "🔄 Re-sincronizar llaves del chat"}
           </button>
+          <button className="ml-auto px-1 text-base leading-none opacity-60 hover:opacity-100" title="Cerrar aviso" onClick={ackTrouble}>
+            ✕
+          </button>
         </div>
       )}
+      {groupEdit && <GroupEditor room={room} onClose={() => setGroupEdit(false)} />}
       {search !== null && (
         <div className="flex items-center gap-2 border-b border-line bg-panel px-3 py-2">
           <input autoFocus className="input" placeholder="Buscar mensajes (se busca en tu dispositivo)…" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -209,7 +265,7 @@ function Chat({ room }: { room: Room }) {
         </div>
       )}
 
-      <div ref={scroller} onScroll={onScroll} className="chat-bg scroll-thin min-h-0 flex-1 overflow-y-auto px-2 py-3 md:px-6">
+      <div ref={scroller} onScroll={onScroll} className="chat-bg messages-box scroll-thin min-h-0 flex-1 overflow-y-auto px-2 py-3 md:px-6">
         {hasMore && !search && <div className="py-2 text-center text-xs text-mute">Desliza arriba para cargar más…</div>}
         {!messages && <div className="py-10 text-center text-mute">Cargando…</div>}
         {messages && shown.length === 0 && (
@@ -344,7 +400,7 @@ function MessageRow(props: {
 
   const body = (
     <>
-      {m.reply_to && (
+      {m.reply_to && !(m.bot && room.kind === "dm") && (
         <div className="mb-1 rounded border-l-4 bg-black/15 px-2 py-1 text-xs" style={{ borderColor: hashColor(m.reply_to.author_id) }}>
           <div className="font-semibold" style={{ color: hashColor(m.reply_to.author_id) }}>
             {users[m.reply_to.author_id]?.display_name || "Usuario"}
@@ -355,8 +411,14 @@ function MessageRow(props: {
       {m.attachments.map((a, i) => (
         <AttImg key={i} a={a} />
       ))}
-      {m.sec === "nokey" && <i className="text-sm opacity-70">🔒 Esperando la llave de este chat… (se comparte automáticamente cuando un miembro se conecte)</i>}
-      {m.sec === "bad" && <i className="text-sm text-red-400">⚠️ Firma o cifrado inválidos: el mensaje fue descartado</i>}
+      {(m.sec === "nokey" || m.sec === "bad") && ackedTrouble(m.room_id).has(m.id) ? (
+        <i className="text-xs opacity-50">🔒 Mensaje antiguo no disponible en este dispositivo</i>
+      ) : (
+        <>
+          {m.sec === "nokey" && <i className="text-sm opacity-70">🔒 Esperando la llave de este chat… (se comparte automáticamente cuando un miembro se conecte)</i>}
+          {m.sec === "bad" && <i className="text-sm text-red-400">⚠️ Firma o cifrado inválidos: el mensaje fue descartado</i>}
+        </>
+      )}
       {m.card?.type === "reminder" && <ReminderCardView m={m} mine={m.author_id === me.id} />}
       {m.text && <span className="msg-html break-words whitespace-pre-wrap" dangerouslySetInnerHTML={clean(html)} />}
     </>
@@ -364,7 +426,11 @@ function MessageRow(props: {
 
   const meta = (
     <span className="ml-2 inline-flex translate-y-0.5 items-center gap-1 float-right text-[10px] whitespace-nowrap opacity-60">
-      {m.bot && <span className="rounded bg-accent2/25 px-1 text-accent2 opacity-100">🤖 Auto-Clon</span>}
+      {m.bot && !author?.clone_ghost && (
+        <span className="sc-bot-tag opacity-70" title="Respondido por su gemelo digital (Auto-Clon)">
+          🤖
+        </span>
+      )}
       {m.edited_at && !m.deleted && "editado"}
       {lock}
       <span className="sc-time">{fmtTime(m.ts)}</span>
@@ -423,7 +489,7 @@ function MessageRow(props: {
 
   if (style === "terminal") {
     return (
-      <div className="sc-msg group relative px-1 py-0.5 font-mono text-[13px]" data-mine={mine} data-author={author?.handle} data-bot={m.bot} {...gestureProps}>
+      <div className={`sc-msg msg-row ${mine ? "me" : "other"} group relative px-1 py-0.5 font-mono text-[13px]`} data-mine={mine} data-author={author?.handle} data-bot={m.bot} {...gestureProps}>
         {actions}
         <span className="sc-time opacity-50">[{fmtTime(m.ts)}]</span>{" "}
         <span style={{ color: hashColor(m.author_id) }}>
@@ -441,7 +507,7 @@ function MessageRow(props: {
 
   if (style === "discord") {
     return (
-      <div className={`sc-msg group relative flex gap-3 rounded px-2 hover:bg-black/10 ${grouped ? "py-0.5" : "mt-3 py-1"}`} data-mine={mine} data-author={author?.handle} data-bot={m.bot} {...gestureProps}>
+      <div className={`sc-msg msg-row ${mine ? "me" : "other"} group relative flex gap-3 rounded px-2 hover:bg-black/10 ${grouped ? "py-0.5" : "mt-3 py-1"}`} data-mine={mine} data-author={author?.handle} data-bot={m.bot} {...gestureProps}>
         {actions}
         <div className="w-10 shrink-0">
           {!grouped && (
@@ -456,7 +522,11 @@ function MessageRow(props: {
               <span className="font-semibold" style={{ color: hashColor(m.author_id) }}>
                 {name}
               </span>
-              {m.bot && <span className="rounded bg-accent px-1 text-[10px] font-bold text-onaccent">🤖 AUTO-CLON</span>}
+              {m.bot && !author?.clone_ghost && (
+                <span className="sc-bot-tag text-[10px] opacity-70" title="Respondido por su gemelo digital (Auto-Clon)">
+                  🤖
+                </span>
+              )}
               <span className="sc-time text-[11px] text-mute">
                 {fmtDay(m.ts)} {fmtTime(m.ts)}
               </span>
@@ -475,12 +545,12 @@ function MessageRow(props: {
   // whatsapp / cápsula
   const showName = !mine && room.kind === "group" && !grouped;
   return (
-    <div className={`sc-msg sc-row group flex ${right ? "justify-end" : "justify-start"} ${grouped ? "mt-0.5" : "mt-2"}`} data-mine={mine} data-author={author?.handle} data-bot={m.bot}>
+    <div className={`sc-msg sc-row msg-row ${mine ? "me" : "other"} group flex ${right ? "justify-end" : "justify-start"} ${grouped ? "mt-0.5" : "mt-2"}`} data-mine={mine} data-author={author?.handle} data-bot={m.bot}>
       <div className={`relative max-w-[85%] md:max-w-[65%]`} {...gestureProps}>
         {actions}
         <div
-          className={`${style === "capsule" ? "bubble-capsule" : "bubble-whatsapp"} ${mine ? "mine bg-mine" : "theirs bg-theirs"} ${!grouped ? "tail" : ""}`}
-          style={m.bot ? { outline: "1px dashed var(--sc-accent2)" } : undefined}
+          className={`msg-bubble ${style === "capsule" ? "bubble-capsule" : "bubble-whatsapp"} ${mine ? "mine bg-mine" : "theirs bg-theirs"} ${!grouped ? "tail" : ""}`}
+          style={undefined}
         >
           {showName && (
             <button className="mb-0.5 block text-xs font-semibold" style={{ color: hashColor(m.author_id) }} onClick={() => author && openWall(author.id)}>
@@ -678,7 +748,7 @@ function Composer({ room, editing, onDoneEdit, onStartEdit }: { room: Room; edit
   ) : null;
 
   return (
-    <div className="safe-bottom border-t border-line bg-panel">
+    <div className="composer safe-bottom border-t border-line bg-panel">
       {banner}
       {emoji && (
         <div className="flex flex-wrap gap-1 border-b border-line px-3 py-2 text-xl">
@@ -765,4 +835,40 @@ function AttImg({ a }: { a: Attachment }) {
       <img src={src} alt="" loading="lazy" className="max-h-72 max-w-full rounded-md object-contain" />
     </a>
   );
+}
+
+// ---- avisos de cifrado ya vistos (por dispositivo) ----
+const ACK_KEY = "sc_ack_trouble";
+function ackedTrouble(roomId: string): Set<string> {
+  try {
+    return new Set((JSON.parse(localStorage.getItem(ACK_KEY) || "{}") as Record<string, string[]>)[roomId] || []);
+  } catch {
+    return new Set();
+  }
+}
+function saveAckedTrouble(roomId: string, ids: string[]) {
+  try {
+    const all = JSON.parse(localStorage.getItem(ACK_KEY) || "{}") as Record<string, string[]>;
+    all[roomId] = [...new Set([...(all[roomId] || []), ...ids])].slice(-500);
+    localStorage.setItem(ACK_KEY, JSON.stringify(all));
+  } catch {
+    /* sin almacenamiento */
+  }
+}
+const KEYALERT_KEY = "sc_keyalert_dismissed";
+function isKeyAlertDismissed(uid: string, fp: string) {
+  try {
+    return (JSON.parse(localStorage.getItem(KEYALERT_KEY) || "{}") as Record<string, string>)[uid] === fp;
+  } catch {
+    return false;
+  }
+}
+function dismissKeyAlert(uid: string, fp: string) {
+  try {
+    const all = JSON.parse(localStorage.getItem(KEYALERT_KEY) || "{}") as Record<string, string>;
+    all[uid] = fp;
+    localStorage.setItem(KEYALERT_KEY, JSON.stringify(all));
+  } catch {
+    /* sin almacenamiento */
+  }
 }
