@@ -110,6 +110,16 @@ export function appTemplate(current: Record<string, string> = {}): string {
   /* border-radius: 18px 18px 18px 4px; */
 }
 
+/* Imágenes del chat: tamaño máximo (se adaptan solas a móvil/PC respetando la proporción) */
+:root {
+  /* --sc-img-max-w: min(340px, 72vw); */
+  /* --sc-img-max-h: min(380px, 55vh); */
+}
+
+.msg-image {
+  /* border-radius: 14px; */
+}
+
 .msg-row[data-bot="true"] .msg-bubble {
   /* opacity: 0.92; */
 }

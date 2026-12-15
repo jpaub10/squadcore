@@ -17,7 +17,7 @@ export function NotifyPrompt() {
   if (!show) return null;
   const ios = !("Notification" in window);
   return (
-    <div className="notify-prompt fixed top-3 left-1/2 z-50 w-[min(94vw,420px)] -translate-x-1/2 rounded-2xl border border-line bg-panel p-3 shadow-2xl">
+    <div className="notify-prompt fixed top-16 left-1/2 md:top-3 z-50 w-[min(94vw,420px)] -translate-x-1/2 rounded-2xl border border-line bg-panel p-3 shadow-2xl">
       <div className="flex items-start gap-3">
         <span className="rounded-full bg-accent/15 p-2 text-accent">
           <Icon name="bell" />

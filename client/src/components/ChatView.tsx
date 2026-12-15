@@ -825,6 +825,8 @@ function AttImg({ a, roomId, authorId }: { a: Attachment; roomId: string; author
   const [err, setErr] = useState<string | null>(null);
   const [status, setStatus] = useState<string>("");
   const [tries, setTries] = useState(0);
+  const [nat, setNat] = useState<{ w: number; h: number } | null>(null);
+  const [view, setView] = useState(false);
   const authorOnline = useApp((s) => !!s.users[authorId]?.online || s.me?.id === authorId);
   useEffect(() => {
     let alive = true;
@@ -853,16 +855,77 @@ function AttImg({ a, roomId, authorId }: { a: Attachment; roomId: string; author
       </button>
     );
   if (err) return <div className="mb-1 text-xs text-red-400"><Icon name="warning" className="sc-lead" /> No se pudo descifrar la imagen</div>;
+  const box = imgBox(nat?.w || a.width, nat?.h || a.height);
   if (!src)
     return (
-      <div className="mb-1 flex h-24 w-40 animate-pulse items-end rounded-md bg-black/20 p-1.5 text-[10px] opacity-70" style={a.width && a.height ? { aspectRatio: `${a.width}/${a.height}`, height: "auto", maxHeight: 288 } : undefined}>
+      <div className="msg-image mb-1 flex animate-pulse items-end rounded-md bg-black/20 p-1.5 text-[10px] opacity-70" style={box}>
         {status === "buscando" ? "P2P · buscando…" : status === "conectando" ? "P2P · recibiendo…" : status === "respaldo" ? "vía servidor…" : ""}
       </div>
     );
   return (
-    <a href={src} target="_blank" rel="noreferrer" className="mb-1 block">
-      <img src={src} alt="" loading="lazy" className="max-h-72 max-w-full rounded-md object-contain" />
-    </a>
+    <>
+      <button type="button" className="msg-image mb-1 block overflow-hidden rounded-md bg-black/10" style={box} onClick={() => setView(true)} title="Ver imagen">
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          draggable={false}
+          className="h-full w-full object-cover"
+          onLoad={(e) => !nat && setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+        />
+      </button>
+      {view && <ImageViewer src={src} onClose={() => setView(false)} />}
+    </>
+  );
+}
+
+/**
+ * Caja de la imagen en el chat, 100% CSS (se adapta a teléfono, PC y al girar la pantalla):
+ * ancho ≤ min(340px, 72vw) y alto ≤ min(380px, 55vh), respetando la proporción. Las proporciones
+ * extremas (panorámicas o muy verticales) se recortan aquí y se ven completas en el visor.
+ * Personalizable desde el Custom CSS con --sc-img-max-w / --sc-img-max-h.
+ */
+function imgBox(w?: number | null, h?: number | null): React.CSSProperties {
+  const r = w && h ? Math.min(2.2, Math.max(0.56, w / h)) : 4 / 3;
+  const maxW = "var(--sc-img-max-w, min(340px, 72vw))";
+  const maxH = "var(--sc-img-max-h, min(380px, 55vh))";
+  // ancho no porcentual: así la burbuja se ajusta a la imagen (un % la estiraría a su máximo)
+  return { aspectRatio: String(r), width: `min(${maxW}, calc(${maxH} * ${r.toFixed(4)}))`, maxWidth: "100%" };
+}
+
+/** Visor a pantalla completa: doble toque/clic = zoom y arrastrar, descargar, cerrar con ✕/Esc/tocar fuera. */
+function ImageViewer({ src, onClose }: { src: string; onClose: () => void }) {
+  const [zoom, setZoom] = useState(false);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+  return (
+    <div className="image-viewer fixed inset-0 z-[80] flex flex-col bg-black/95" onClick={onClose}>
+      <div className="safe-top flex items-center justify-end gap-2 p-2" onClick={(e) => e.stopPropagation()}>
+        <a href={src} download={`squadcore-${Date.now()}`} className="btn btn-ghost text-white" title="Descargar">
+          <Icon name="download" />
+        </a>
+        <button className="btn btn-ghost text-white" onClick={() => setZoom(!zoom)} title={zoom ? "Ajustar a la pantalla" : "Tamaño real"}>
+          <Icon name={zoom ? "close" : "search"} className={zoom ? "hidden" : ""} />
+          {zoom ? "Ajustar" : ""}
+        </button>
+        <button className="btn btn-ghost text-white" onClick={onClose} title="Cerrar">
+          <Icon name="close" />
+        </button>
+      </div>
+      <div className={`min-h-0 flex-1 ${zoom ? "overflow-auto" : "flex items-center justify-center overflow-hidden p-2"}`} onClick={(e) => e.target === e.currentTarget && onClose()}>
+        <img
+          src={src}
+          alt=""
+          draggable={false}
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={() => setZoom(!zoom)}
+          className={zoom ? "max-w-none cursor-zoom-out" : "max-h-full max-w-full cursor-zoom-in object-contain"}
+        />
+      </div>
+    </div>
   );
 }
 
