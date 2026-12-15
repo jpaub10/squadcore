@@ -222,7 +222,8 @@ export async function afterLogin(user: User, role: Role, prefs: Prefs | null, va
   if (room && getState().rooms[room]) openRoom(room);
   else if (wall) openWall(wall);
   else if (params.get("panel") === "friends") setView("friends");
-  else {
+  else if (!getState().activeRoom && getState().view === "chat") {
+    // solo si el usuario no abrió ya otro chat mientras cargaba (no "secuestrar" su vista)
     const general = Object.values(getState().rooms).find((r) => r.kind === "group" && r.name === "general");
     if (general && window.innerWidth >= 768) openRoom(general.id);
   }
