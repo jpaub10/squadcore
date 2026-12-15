@@ -62,8 +62,9 @@ jobs:
           $INSTALL
 
           📜 [Historial completo de cambios](https://github.com/$GH_REPO/blob/main/CHANGELOG.md)"
-          # ¿ya existe (re-ejecución)? — la lista sí incluye borradores
-          id=$(gh api "repos/$GH_REPO/releases?per_page=50" -q ".[] | select(.tag_name == \"$TAG\") | .id" | head -1)
+          # ¿ya existe (re-ejecución)? — la lista incluye borradores; un borrador puede figurar como
+          # "untagged-…", así que también se busca por su nombre
+          id=$(gh api "repos/$GH_REPO/releases?per_page=50" -q ".[] | select(.tag_name == \"$TAG\" or (.draft and .name == \"SquadCore $TAG\")) | .id" | head -1)
           if [ -z "$id" ]; then
             # Borrador: no es "Latest" (ni lo ve el auto-actualizador) hasta que el APK esté subido.
             # El id sale directamente de la respuesta de creación (buscarlo justo después puede no encontrarlo).
@@ -240,7 +241,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release upload "$TAG" SquadCore-Android.apk --clobber
+          RID: ${{ needs.create-release.outputs.release_id }}
+        run: |
+          set -e
+          # por id (el borrador puede no resolverse por tag); reemplaza el APK si ya existía
+          old=$(gh api "repos/$GH_REPO/releases/$RID/assets?per_page=100" -q '.[] | select(.name == "SquadCore-Android.apk") | .id')
+          [ -z "$old" ] || gh api -X DELETE "repos/$GH_REPO/releases/assets/$old"
+          curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/vnd.android.package-archive" \
+            --data-binary @SquadCore-Android.apk \
+            "https://uploads.github.com/repos/$GH_REPO/releases/$RID/assets?name=SquadCore-Android.apk" > /dev/null
+          echo "APK subido al release $RID"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -286,7 +296,7 @@ jobs:
   publish:
     name: Publicar Release
     # Se publica en cuanto estén el APK y Windows; macOS no bloquea (a veces GitHub no tiene Mac libre).
-    needs: [android, desktop]
+    needs: [create-release, android, desktop]
     if: ${{ always() && needs.android.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
@@ -294,9 +304,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          RID: ${{ needs.create-release.outputs.release_id }}
         run: |
-          gh release view "$TAG" --json assets -q '.assets[].name'
-          names=$(gh release view "$TAG" --json assets -q '.assets[].name')
+          set -e
+          names=$(gh api "repos/$GH_REPO/releases/$RID/assets?per_page=100" -q '.[].name')
+          echo "$names"
           echo "$names" | grep -qx 'SquadCore-Android.apk' || { echo "::error::falta el APK"; exit 1; }
           echo "$names" | grep -q '_x64-setup.exe$' || { echo "::error::faltan los instaladores de Windows"; exit 1; }
-          gh release edit "$TAG" --draft=false --latest
+          # publicar con su tag (por id: un borrador puede figurar como "untagged-…")
+          gh api -X PATCH "repos/$GH_REPO/releases/$RID" -f tag_name="$TAG" -F draft=false -f make_latest=true -q '"\(.tag_name) draft=\(.draft) \(.html_url)"'

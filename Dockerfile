@@ -4,6 +4,8 @@ WORKDIR /web
 COPY client/package.json client/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY client/ ./
+# las Novedades de la app se leen del CHANGELOG.md de la raíz (src/lib/changelog.ts → ../../../CHANGELOG.md)
+COPY CHANGELOG.md /CHANGELOG.md
 RUN npm run build
 
 # ── 2) Backend (Rust · Axum) ──
