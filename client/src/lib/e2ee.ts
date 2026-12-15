@@ -1,7 +1,7 @@
 // Puente entre el cifrado E2EE y el estado de la app: todo se descifra al llegar
 // (carga, WebSocket) y todo se cifra antes de salir del dispositivo.
 import { decryptFileBytes, decryptFileUrl, decryptMessage, decryptReminder, encryptFile, encryptMessage, encryptReminder, newMessageId, type Enc, type EncAttachment, type MsgPayload } from "../crypto/messages";
-import { fetchP2P, fetchVerified, getLocal, hashOf, putLocal, type P2PStatus } from "./p2p";
+import { fetchP2P, fetchVerified, getLocal, hashOf, prefetchP2P, putLocal, type P2PStatus } from "./p2p";
 import { b64 } from "../crypto/core";
 import { currentKey, ensureRoomKey, identity } from "../crypto/keyring";
 import { api, mediaUrl } from "./api";
@@ -29,7 +29,7 @@ export async function openMessage(m: Message, users: Users): Promise<Message> {
     if (r.data) {
       out.raw = r.data.text;
       out.text = r.data.text ? renderRich(r.data.text) : "";
-      out.attachments = (r.data.att || []).map((a) => ({ url: a.url, kind: a.kind, width: a.w, height: a.h, enc: { k: a.k, n: a.n, mime: a.mime, h: a.fh } }));
+      out.attachments = (r.data.att || []).map((a) => ({ url: a.url, kind: a.kind, width: a.w, height: a.h, enc: { k: a.k, n: a.n, mime: a.mime, h: a.fh, t: typeof a.t === "string" && a.t.startsWith("data:image/jpeg;base64,") && a.t.length <= 4096 ? a.t : undefined } }));
       if (out.reply_to && r.data.reply) out.reply_to = { ...out.reply_to, excerpt: r.data.reply.excerpt };
     } else {
       out.text = "";
@@ -117,7 +117,7 @@ export async function editMessage(m: Message, text: string, users: Users): Promi
   const { epoch, key } = currentKey(m.room_id) ?? (await ensureRoomKey(m.room_id));
   const att = m.attachments
     .filter((a) => a.enc)
-    .map((a) => ({ url: a.url, kind: a.kind, w: a.width ?? undefined, h: a.height ?? undefined, k: a.enc!.k, n: a.enc!.n, mime: a.enc!.mime, ...(a.enc!.h ? { fh: a.enc!.h } : {}) }));
+    .map((a) => ({ url: a.url, kind: a.kind, w: a.width ?? undefined, h: a.height ?? undefined, k: a.enc!.k, n: a.enc!.n, mime: a.enc!.mime, ...(a.enc!.h ? { fh: a.enc!.h } : {}), ...(a.enc!.t ? { t: a.enc!.t } : {}) }));
   const payload: MsgPayload = { v: 1, text, att: att.length ? att : undefined, reply: m.reply_to ? { id: m.reply_to.id, excerpt: m.reply_to.excerpt } : undefined, ts: Date.now() };
   const enc = await encryptMessage(m.room_id, m.id, epoch, key, payload);
   const res = await api<Message>(`/api/rooms/${m.room_id}/messages/${m.id}`, { method: "PATCH", body: { enc } });
@@ -130,7 +130,12 @@ const srcCache = new Map<string, Promise<string>>();
  * URL mostrable de un adjunto (descifra los E2EE a un blob: local).
  * Orden: copia local → P2P desde quien lo tenga (si hay alguien) → servidor (si hay copia) .
  */
-export function attachmentSrc(a: Attachment, roomId?: string, peerOnline = false, onStatus?: (s: P2PStatus) => void): Promise<string> {
+/** Al llegar un mensaje con adjuntos solo-P2P, traerlos ya en segundo plano (≠ esperar a abrir el chat). */
+export function prefetchAttachments(m: Message) {
+  for (const a of m.attachments || []) if (a.enc?.h && a.url.startsWith("p2p:")) prefetchP2P(m.room_id, a.enc.h);
+}
+
+export function attachmentSrc(a: Attachment, roomId?: string, peerOnline = false, onStatus?: (s: P2PStatus, pct?: number) => void): Promise<string> {
   if (!a.enc) return Promise.resolve(mediaUrl(a.url));
   const enc = a.enc;
   if (!enc.h || !roomId) return decryptFileUrl(mediaUrl(a.url), { url: a.url, kind: a.kind, k: enc.k, n: enc.n, mime: enc.mime });

@@ -36,7 +36,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --target "${{ github.sha }}" --title "SquadCore $TAG" --notes "$(cat <<'EOF'
+            # Borrador: no es "Latest" (ni lo ve el auto-actualizador) hasta que el APK esté subido.
+            gh release create "$TAG" --draft --target "${{ github.sha }}" --title "SquadCore $TAG" --notes "$(cat <<'EOF'
           ## 📲 Instalación
           | Plataforma | Archivo |
           |---|---|
@@ -50,7 +51,8 @@ jobs:
           EOF
           )"
           fi
-          echo "id=$(gh api "repos/$GH_REPO/releases/tags/$TAG" -q .id)" >> "$GITHUB_OUTPUT"
+          # (releases/tags/<tag> no devuelve borradores: buscar por la lista)
+          echo "id=$(gh api "repos/$GH_REPO/releases?per_page=30" -q ".[] | select(.tag_name == \"$TAG\") | .id" | head -1)" >> "$GITHUB_OUTPUT"
 
   desktop:
     name: Desktop · ${{ matrix.name }}
@@ -252,3 +254,19 @@ jobs:
         with:
           name: android-screenshots
           path: shots/
+
+  publish:
+    name: Publicar Release
+    # Se publica en cuanto estén el APK y Windows; macOS no bloquea (a veces GitHub no tiene Mac libre).
+    needs: [android, desktop]
+    if: ${{ always() && needs.android.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Quitar borrador y marcar como la última versión
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "$TAG" --json assets -q '.assets[].name'
+          gh release view "$TAG" --json assets -q '.assets[].name' | grep -qx 'SquadCore-Android.apk'
+          gh release edit "$TAG" --draft=false --latest

@@ -26,6 +26,8 @@ export interface EncAttachment {
   mime: string;
   /** SHA-256 del archivo CIFRADO (id para la transferencia P2P y verificación de integridad) */
   fh?: string;
+  /** miniatura borrosa diminuta (data:image/jpeg, ~1 KB) para mostrar al instante mientras llega */
+  t?: string;
 }
 
 export interface MsgPayload {
@@ -131,12 +133,28 @@ export async function encryptFile(file: Blob): Promise<{ blob: Blob; meta: Omit<
   const t = sniffImage(plain);
   if (!t) throw new Error("Solo se permiten imágenes GIF, PNG, JPG o WEBP");
   const dims = await imageSize(file).catch(() => null);
+  const thumb = await thumbnail(file).catch(() => undefined);
   const key = rand(32);
   const { n, c } = await seal(key, plain, "sc-file-v1");
   return {
     blob: new Blob([concat(MAGIC, n, c)], { type: "application/octet-stream" }),
-    meta: { kind: t.kind, mime: t.mime, k: b64(key), n: b64(n), w: dims?.w, h: dims?.h },
+    meta: { kind: t.kind, mime: t.mime, k: b64(key), n: b64(n), w: dims?.w, h: dims?.h, ...(thumb ? { t: thumb } : {}) },
   };
+}
+
+/** Miniatura de ≤ 24 px de lado en JPEG (se muestra difuminada): ~0.5–1.5 KB dentro del mensaje cifrado. */
+async function thumbnail(file: Blob): Promise<string | undefined> {
+  const bmp = await createImageBitmap(file);
+  const s = 24 / Math.max(bmp.width, bmp.height);
+  const w = Math.max(1, Math.round(bmp.width * s));
+  const h = Math.max(1, Math.round(bmp.height * s));
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  c.getContext("2d")!.drawImage(bmp, 0, 0, w, h);
+  bmp.close();
+  const url = c.toDataURL("image/jpeg", 0.6);
+  return url.length <= 2048 ? url : undefined;
 }
 
 async function imageSize(file: Blob): Promise<{ w: number; h: number }> {

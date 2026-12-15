@@ -824,6 +824,7 @@ function AttImg({ a, roomId, authorId }: { a: Attachment; roomId: string; author
   const [src, setSrc] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [status, setStatus] = useState<string>("");
+  const [pct, setPct] = useState<number | null>(null);
   const [tries, setTries] = useState(0);
   const [nat, setNat] = useState<{ w: number; h: number } | null>(null);
   const [view, setView] = useState(false);
@@ -831,7 +832,11 @@ function AttImg({ a, roomId, authorId }: { a: Attachment; roomId: string; author
   useEffect(() => {
     let alive = true;
     setErr(null);
-    attachmentSrc(a, roomId, authorOnline, (s) => alive && setStatus(s))
+    attachmentSrc(a, roomId, authorOnline, (s, p) => {
+      if (!alive) return;
+      setStatus(s);
+      setPct(p ?? null);
+    })
       .then((u) => alive && setSrc(u))
       .catch((e) => alive && setErr(String(e?.message || e)));
     return () => {
@@ -841,11 +846,20 @@ function AttImg({ a, roomId, authorId }: { a: Attachment; roomId: string; author
   // archivo solo-P2P sin nadie conectado que lo tenga: reintentar solo
   useEffect(() => {
     if (err !== "no-peers") return;
-    const t = window.setTimeout(() => setTries((n) => n + 1), 30_000);
+    const t = window.setTimeout(() => setTries((n) => n + 1), 15_000);
     return () => window.clearTimeout(t);
   }, [err]);
   if (err === "no-peers")
-    return (
+    return a.enc?.t ? (
+      <button className="msg-image relative mb-1 block overflow-hidden rounded-md bg-black/20 text-left" style={imgBox(a.width, a.height)} onClick={() => setTries((n) => n + 1)}>
+        <img src={a.enc.t} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover blur-md" />
+        <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/45 p-3 text-center text-[11px] text-white">
+          <Icon name="cloud" />
+          Llegará cuando quien la envió esté conectado
+          <span className="opacity-70">toca para reintentar</span>
+        </span>
+      </button>
+    ) : (
       <button className="mb-1 flex items-center gap-2 rounded-md bg-black/15 px-3 py-2 text-left text-xs" onClick={() => setTries((n) => n + 1)}>
         <Icon name="cloud" />
         <span>
@@ -858,8 +872,19 @@ function AttImg({ a, roomId, authorId }: { a: Attachment; roomId: string; author
   const box = imgBox(nat?.w || a.width, nat?.h || a.height);
   if (!src)
     return (
-      <div className="msg-image mb-1 flex animate-pulse items-end rounded-md bg-black/20 p-1.5 text-[10px] opacity-70" style={box}>
-        {status === "buscando" ? "P2P · buscando…" : status === "conectando" ? "P2P · recibiendo…" : status === "respaldo" ? "vía servidor…" : ""}
+      <div className="msg-image msg-image-loading relative mb-1 overflow-hidden rounded-md bg-black/20" style={box}>
+        {a.enc?.t && <img src={a.enc.t} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover blur-md" />}
+        <div className="absolute inset-0 animate-pulse bg-black/20" />
+        <div className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-gradient-to-t from-black/60 to-transparent px-2 pt-4 pb-1.5 text-[10px] text-white">
+          <span className="truncate">
+            {status === "buscando" ? "P2P · buscando…" : status === "conectando" ? "P2P · conectando…" : status === "recibiendo" ? `P2P · ${Math.round((pct ?? 0) * 100)}%` : status === "respaldo" ? "vía servidor…" : ""}
+          </span>
+        </div>
+        {status === "recibiendo" && pct != null && (
+          <div className="absolute inset-x-0 bottom-0 h-0.5 bg-white/20">
+            <div className="h-full bg-[var(--accent,#00a884)] transition-[width] duration-150" style={{ width: `${Math.round(pct * 100)}%` }} />
+          </div>
+        )}
       </div>
     );
   return (

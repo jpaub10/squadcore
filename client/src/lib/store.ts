@@ -5,7 +5,7 @@ import { socket } from "./ws";
 import { identity, onKeysChanged, reloadRoomKeys, setIdentity, setUserLookup, sync as syncKeys } from "../crypto/keyring";
 import { b64 } from "../crypto/core";
 import { forgetDevice, isChangingKeys, resumeFromDevice } from "../crypto/session";
-import { editMessage, openMessage, openMessages, openPreview, openReminders, sendMessage } from "./e2ee";
+import { editMessage, openMessage, openMessages, openPreview, openReminders, prefetchAttachments, sendMessage } from "./e2ee";
 import { generateReply, isAway, learn as cloneLearn, learnBatch, loadClone, peerKey, settings as cloneSettings, type Ctx } from "./clone";
 import { plainText } from "./markdown";
 import { loadTheme, type UiState } from "./theme-engine";
@@ -522,6 +522,7 @@ async function onNewMessage(ev: any) {
   const s = getState();
   const m: Message = await openMessage(ev.message, s.users);
   upsertMessage(m);
+  if (m.author_id !== s.me?.id || m.bot) prefetchAttachments(m); // las imágenes P2P empiezan a llegar ya
   if (m.sec === "bad" || m.sec === "nokey") healRoom(m.room_id);
   if (ev.room?.last_msg) ev.room.last_preview = await openPreview({ ...s.rooms[m.room_id], ...ev.room }, s.users).catch(() => ev.room.last_preview);
       const room = getState().rooms[m.room_id];
