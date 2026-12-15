@@ -5,8 +5,8 @@
 // - Tauri (Windows/Linux/macOS/Android): tauri-plugin-notification. En escritorio la ventana se
 //   queda en la bandeja al cerrarla, así el WebSocket sigue vivo y avisa al instante.
 //   En Android se crea el canal "SquadCore Mensajes" (importancia alta).
-import { isTauri } from "./api";
-import { pushStatus } from "./push";
+import { api, isTauri } from "./api";
+import { enablePush, pushStatus, pushSupported } from "./push";
 import type { Message, Room, User } from "./types";
 
 export type NotifyMode = "detailed" | "discreet" | "off";
@@ -64,6 +64,48 @@ async function setupChannel() {
   }
 }
 
+/** Notificación de prueba en ESTE dispositivo. Web: la envía el servidor por Web Push (prueba real de punta a punta). */
+export async function testNotify(): Promise<string> {
+  const title = "SquadCore";
+  const body = "🔔 ¡Listo! Así te avisaremos cuando te escriban";
+  if (isTauri) {
+    const n = await tauri();
+    n.sendNotification({ title, body, channelId: isAndroid ? "messages" : undefined } as any);
+    return "Notificación de prueba enviada";
+  }
+  if (pushOn) {
+    const r = await api<{ sent: number; devices: number }>("/api/push/test", { method: "POST" });
+    if (r.sent > 0) return `Push de prueba enviado por el servidor (${r.sent}/${r.devices} dispositivo${r.devices === 1 ? "" : "s"})`;
+  }
+  const reg = await navigator.serviceWorker?.getRegistration();
+  if (reg) await reg.showNotification(title, { body, icon: "/icons/icon-192.png", tag: "sc-test" });
+  else new Notification(title, { body });
+  return "Notificación local de prueba (el push del servidor no respondió)";
+}
+
+/** Pide permiso, activa el push (web) y manda una prueba. Para el botón "🔔 Activar Notificaciones". */
+export async function activateNotify(vapid: string): Promise<{ ok: boolean; msg: string }> {
+  const ok = await requestNotify();
+  if (!ok) return { ok: false, msg: "No se concedió el permiso de notificaciones" };
+  if (!isTauri && pushSupported() && vapid) {
+    try {
+      await enablePush(vapid);
+      pushOn = true;
+    } catch {
+      /* sin push: quedan las locales con la app abierta */
+    }
+  }
+  localStorage.setItem("sc_notif_asked", "1");
+  return { ok: true, msg: await testNotify() };
+}
+
+/** Web: ¿mostrar la tarjeta "Activar notificaciones"? (el navegador exige un toque para pedir permiso) */
+export function shouldPromptNotify(): boolean {
+  if (isTauri || localStorage.getItem("sc_notif_prompt") === "no") return false;
+  if (!("Notification" in window)) return /iphone|ipad/i.test(navigator.userAgent) && localStorage.getItem("sc_notif_prompt") !== "ios";
+  return Notification.permission === "default";
+}
+
 /** Arranque: recuerda si hay push web, prepara canales y escucha los toques en notificaciones. */
 export async function initNotify(openRoom: (room: string) => void) {
   opener = openRoom;
@@ -71,6 +113,13 @@ export async function initNotify(openRoom: (room: string) => void) {
     try {
       const n = await tauri();
       if (await n.isPermissionGranted()) await setupChannel();
+      // APK / escritorio: pedir el permiso automáticamente la primera vez (diálogo del sistema en Android 13+) y probar
+      else if (!localStorage.getItem("sc_notif_asked")) {
+        localStorage.setItem("sc_notif_asked", "1");
+        window.setTimeout(async () => {
+          if (await requestNotify().catch(() => false)) testNotify().catch(() => {});
+        }, 2500);
+      }
       // móvil: el toque llega como "action" con nuestro extra
       await n.onAction((a: any) => {
         const room = a?.extra?.room || a?.notification?.extra?.room;

@@ -63,7 +63,7 @@ export interface Attachment {
   width?: number | null;
   height?: number | null;
   /** adjunto cifrado E2EE: llave/nonce/mime viajan dentro del mensaje cifrado */
-  enc?: { k: string; n: string; mime: string };
+  enc?: { k: string; n: string; mime: string; h?: string };
 }
 
 export interface ReminderCard {

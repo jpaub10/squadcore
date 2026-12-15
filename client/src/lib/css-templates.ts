@@ -16,7 +16,7 @@ const HEADER = (title: string, extra: string) => `/* ===========================
    - url(...) solo https:// o /uploads/ (tus subidas).
    - Selectores de atributo solo data-*, aria-* y algunos inofensivos (role, type…).
    - Sin @font-face (usa Google Fonts) · máximo 64 KB.
-${extra}   Los comentarios /* … */ se eliminan al guardar: guarda tu copia original.
+${extra}   Los comentarios se eliminan al guardar: guarda tu copia original.
    ============================================================================ */
 `;
 
@@ -154,7 +154,30 @@ export function appTemplate(current: Record<string, string> = {}): string {
 }
 
 /* ---------------------------------------------------------------------------
-   7. BARRAS DE DESPLAZAMIENTO
+   7. ICONOS
+   Todos los iconos son SVG de trazo que heredan el color del texto.
+   .sc-icon              → todos los iconos
+   .sc-icon-NOMBRE       → uno concreto. Nombres útiles: chat, friends, wall, calendar,
+                           apps, settings, admin, search, sync, bell, bell-off, lock,
+                           attach, emoji, send, reply, edit, trash, bot, back, close…
+   .sidebar .sc-icon     → solo los de la barra lateral (o .composer, .chat-header…)
+   --------------------------------------------------------------------------- */
+:root {
+  --sc-icon-size: 1.15em;   /* tamaño (relativo al texto) */
+  --sc-icon-stroke: 2;      /* grosor del trazo: 1.5 = fino, 2.5 = grueso */
+  /* --sc-icon-color: var(--sc-accent);   descomenta para colorear TODOS los iconos */
+}
+
+.sc-icon-send {
+  /* transform: rotate(-20deg); */
+}
+
+.sidebar .sc-icon {
+  /* color: var(--sc-accent); */
+}
+
+/* ---------------------------------------------------------------------------
+   8. BARRAS DE DESPLAZAMIENTO
    --------------------------------------------------------------------------- */
 .scroll-thin::-webkit-scrollbar {
   width: 8px;
@@ -170,7 +193,7 @@ export function appTemplate(current: Record<string, string> = {}): string {
 }
 
 /* ---------------------------------------------------------------------------
-   8. ANIMACIONES
+   9. ANIMACIONES
    Define tus @keyframes y úsalos con animation: nombre duración …
    --------------------------------------------------------------------------- */
 @keyframes sc-aparecer {
@@ -189,7 +212,7 @@ export function appTemplate(current: Record<string, string> = {}): string {
 */
 
 /* ---------------------------------------------------------------------------
-   9. ADAPTAR A MÓVIL
+   10. ADAPTAR A MÓVIL
    --------------------------------------------------------------------------- */
 @media (max-width: 768px) {
   .msg-bubble {
@@ -203,7 +226,7 @@ export function wallTemplate(): string {
   return `${HEADER(
     "PLANTILLA CSS DEL MURO DE PERFIL · squadcore-wall-template.css",
     `   - ESTE CSS SOLO AFECTA A TU MURO: todos los selectores se encapsulan
-     automáticamente dentro de #profile-wall-<tu-id> (equivale a #profile-wall-root),
+     automáticamente dentro de #profile-wall-TU_ID (equivale a #profile-wall-root),
      así que no puedes (ni necesitas) romper el resto de la app ni otros muros.
      Escribe los selectores tal cual, sin el prefijo.
 `,

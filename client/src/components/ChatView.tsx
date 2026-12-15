@@ -9,7 +9,8 @@ import type { Attachment, BubbleStyle, Message, Room, User } from "../lib/types"
 import { fmtDay, fmtRelative, fmtTime, hashColor, QUICK_EMOJIS, roomIcon, roomTitle } from "../lib/util";
 import { socket } from "../lib/ws";
 import { Avatar } from "./Avatar";
-import { GroupEditor } from "./Connections";
+import { GroupEditor } from "./Connections";
+import { Icon, withIcon, type IconName } from "./Icon";
 
 export default function ChatView() {
   const roomId = useApp((s) => s.activeRoom);
@@ -156,14 +157,14 @@ function Chat({ room }: { room: Room }) {
     <div className="flex h-full min-h-0 flex-col">
       <header className="chat-header flex items-center gap-3 border-b border-line bg-panel px-3 py-2">
         <button className="text-xl md:hidden" onClick={() => setState({ mobileMain: false })} aria-label="Volver">
-          ←
+          <Icon name="back" />
         </button>
         <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => other && openWall(other.id)}>
           {other ? <Avatar user={other} size={40} dot /> : <div className="flex h-10 w-10 items-center justify-center rounded-full bg-panel2 text-xl">{icon.emoji}</div>}
           <div className="min-w-0">
             <div className="flex items-center gap-2 truncate font-semibold">
               {title}
-              {other?.clone_enabled && !other.online && <span className="rounded bg-accent2/20 px-1.5 text-[10px] text-accent2" title="Mientras está desconectado, su gemelo digital puede responder por él/ella">🤖 Gemelo activo</span>}
+              {other?.clone_enabled && !other.online && <span className="rounded bg-accent2/20 px-1.5 text-[10px] text-accent2" title="Mientras está desconectado, su gemelo digital puede responder por él/ella"><Icon name="bot" className="sc-lead" /> Gemelo activo</span>}
             </div>
             <div className={`truncate text-xs ${typers.length ? "text-accent" : "text-mute"}`}>{subtitle}</div>
             <div className="truncate text-[10px] text-mute" title="Llave de sala AES-256-GCM distribuida con X25519 y firmas Ed25519">
@@ -181,21 +182,21 @@ function Chat({ room }: { room: Room }) {
             }}
             title={isMuted ? "🔔 Activar notificaciones de este chat" : "🔕 Silenciar este chat"}
           >
-            {isMuted ? "🔕" : "🔔"}
+            <Icon name={isMuted ? "bell-off" : "bell"} />
           </button>
         )}
         {encrypted && (
           <button className="btn btn-ghost px-2" onClick={resync} disabled={resyncing} title="🔄 Re-sincronizar llaves del chat">
-            <span className={resyncing ? "inline-block animate-spin" : ""}>🔄</span>
+            <Icon name="sync" spin={resyncing} />
           </button>
         )}
         {room.kind === "group" && (room.private || isAdmin) && (
           <button className="btn btn-ghost px-2" onClick={() => setGroupEdit(true)} title={room.private ? "Incluidos del grupo privado" : "Ajustes del grupo"}>
-            👥
+            <Icon name="users" />
           </button>
         )}
         <button className="btn btn-ghost px-2" onClick={() => setSearch(search === null ? "" : null)} title="Buscar en el chat">
-          🔎
+          <Icon name="search" />
         </button>
       </header>
       {keyAlerts.length > 0 && (
@@ -205,7 +206,7 @@ function Chat({ room }: { room: Room }) {
             return (
               <div key={uid} className="flex flex-wrap items-center gap-2">
                 <span>
-                  ⚠️ <b>{u?.display_name}</b> tiene llaves de cifrado nuevas (¿reinstaló o le restablecieron el acceso?). El chat sigue funcionando;
+                  <Icon name="warning" className="sc-lead" /> <b>{u?.display_name}</b> tiene llaves de cifrado nuevas (¿reinstaló o le restablecieron el acceso?). El chat sigue funcionando;
                   compara la huella con él/ella cuando puedas:
                 </span>
                 {u?.keys && <code className="rounded bg-black/20 px-1">{fingerprint(u.keys.x, u.keys.ed)}</code>}
@@ -220,7 +221,7 @@ function Chat({ room }: { room: Room }) {
                     setKeyDismiss((n) => n + 1);
                   }}
                 >
-                  ✕
+                  <Icon name="close" />
                 </button>
               </div>
             );
@@ -230,7 +231,7 @@ function Chat({ room }: { room: Room }) {
       {!connected && (
         <div className="flex items-center gap-2 border-b border-line bg-red-500/10 px-3 py-1.5 text-xs">
           <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
-          <span>🔴 Sin conexión en tiempo real — reconectando… (los mensajes nuevos aparecerán al reconectar)</span>
+          <span><Icon name="offline" className="sc-lead" /> Sin conexión en tiempo real — reconectando… (los mensajes nuevos aparecerán al reconectar)</span>
           <button className="btn btn-ghost ml-auto px-2 py-0.5 text-xs" onClick={() => socket.reconnectNow()}>
             Reconectar
           </button>
@@ -239,13 +240,13 @@ function Chat({ room }: { room: Room }) {
       {encrypted && keyTrouble > 0 && (
         <div className="flex flex-wrap items-center gap-2 border-b border-line bg-accent/10 px-3 py-1.5 text-xs">
           <span>
-            🔒 Cifrado de extremo a extremo · {keyTrouble} mensaje{keyTrouble === 1 ? "" : "s"} sin llave válida en este dispositivo
+            <Icon name="lock" className="sc-lead" /> Cifrado de extremo a extremo · {keyTrouble} mensaje{keyTrouble === 1 ? "" : "s"} sin llave válida en este dispositivo
           </span>
           <button className="btn btn-ghost px-2 py-0.5 text-xs" onClick={resync} disabled={resyncing}>
-            {resyncing ? "Sincronizando…" : "🔄 Re-sincronizar llaves del chat"}
+            {resyncing ? "Sincronizando…" : withIcon("🔄 Re-sincronizar llaves del chat")}
           </button>
           <button className="ml-auto px-1 text-base leading-none opacity-60 hover:opacity-100" title="Cerrar aviso" onClick={ackTrouble}>
-            ✕
+            <Icon name="close" />
           </button>
         </div>
       )}
@@ -260,7 +261,7 @@ function Chat({ room }: { room: Room }) {
             </button>
           )}
           <button className="btn btn-ghost px-2" onClick={() => setSearch(null)}>
-            ✕
+            <Icon name="close" />
           </button>
         </div>
       )}
@@ -269,7 +270,7 @@ function Chat({ room }: { room: Room }) {
         {hasMore && !search && <div className="py-2 text-center text-xs text-mute">Desliza arriba para cargar más…</div>}
         {!messages && <div className="py-10 text-center text-mute">Cargando…</div>}
         {messages && shown.length === 0 && (
-          <div className="py-16 text-center text-mute">{search ? "Sin resultados" : room.kind === "self" ? "📝 Tu espacio privado. Escribe lo que quieras." : "Sé el primero en escribir 👋"}</div>
+          <div className="py-16 text-center text-mute">{withIcon(search ? "Sin resultados" : room.kind === "self" ? "📝 Tu espacio privado. Escribe lo que quieras." : "Sé el primero en escribir 👋")}</div>
         )}
         {shown.map((m, i) => {
           const prev = shown[i - 1];
@@ -388,14 +389,14 @@ function MessageRow(props: {
     </span>
   );
 
-  const html = m.deleted ? "<i>🚫 mensaje eliminado</i>" : highlightHtml(m.text, props.highlight);
+  const html = m.deleted ? "<i>mensaje eliminado</i>" : highlightHtml(m.text, props.highlight);
   const lock =
     m.sec === "e2ee" ? (
-      <span className="sc-lock text-accent" title="🔒 E2EE Verificado: AES-256-GCM + firma Ed25519 del autor comprobada">
-        🔒
+      <span className="sc-lock text-accent" title="E2EE Verificado: AES-256-GCM + firma Ed25519 del autor comprobada">
+        <Icon name="lock" />
       </span>
     ) : m.sec === "plain" ? (
-      <span title="Mensaje anterior al cifrado E2EE (en claro)">🔓</span>
+      <span title="Mensaje anterior al cifrado E2EE (en claro)"><Icon name="unlock" /></span>
     ) : null;
 
   const body = (
@@ -405,18 +406,18 @@ function MessageRow(props: {
           <div className="font-semibold" style={{ color: hashColor(m.reply_to.author_id) }}>
             {users[m.reply_to.author_id]?.display_name || "Usuario"}
           </div>
-          <div className="truncate opacity-80">{m.reply_to.excerpt || "📎"}</div>
+          <div className="truncate opacity-80">{m.reply_to.excerpt || <Icon name="attach" />}</div>
         </div>
       )}
       {m.attachments.map((a, i) => (
-        <AttImg key={i} a={a} />
+        <AttImg key={i} a={a} roomId={m.room_id} authorId={m.author_id} />
       ))}
       {(m.sec === "nokey" || m.sec === "bad") && ackedTrouble(m.room_id).has(m.id) ? (
-        <i className="text-xs opacity-50">🔒 Mensaje antiguo no disponible en este dispositivo</i>
+        <i className="text-xs opacity-50"><Icon name="lock" className="sc-lead" /> Mensaje antiguo no disponible en este dispositivo</i>
       ) : (
         <>
-          {m.sec === "nokey" && <i className="text-sm opacity-70">🔒 Esperando la llave de este chat… (se comparte automáticamente cuando un miembro se conecte)</i>}
-          {m.sec === "bad" && <i className="text-sm text-red-400">⚠️ Firma o cifrado inválidos: el mensaje fue descartado</i>}
+          {m.sec === "nokey" && <i className="text-sm opacity-70"><Icon name="lock" className="sc-lead" /> Esperando la llave de este chat… (se comparte automáticamente cuando un miembro se conecte)</i>}
+          {m.sec === "bad" && <i className="text-sm text-red-400"><Icon name="warning" className="sc-lead" /> Firma o cifrado inválidos: el mensaje fue descartado</i>}
         </>
       )}
       {m.card?.type === "reminder" && <ReminderCardView m={m} mine={m.author_id === me.id} />}
@@ -428,7 +429,7 @@ function MessageRow(props: {
     <span className="ml-2 inline-flex translate-y-0.5 items-center gap-1 float-right text-[10px] whitespace-nowrap opacity-60">
       {m.bot && !author?.clone_ghost && (
         <span className="sc-bot-tag opacity-70" title="Respondido por su gemelo digital (Auto-Clon)">
-          🤖
+          <Icon name="bot" />
         </span>
       )}
       {m.edited_at && !m.deleted && "editado"}
@@ -461,16 +462,16 @@ function MessageRow(props: {
         </button>
       ))}
       <button className="rounded px-1 hover:bg-panel2" title="Responder" onClick={() => setState({ replyTo: m })}>
-        ↩
+        <Icon name="reply" />
       </button>
       {mine && (
         <button className="rounded px-1 hover:bg-panel2" title="Editar" onClick={() => props.onEdit(m)}>
-          ✏️
+          <Icon name="edit" />
         </button>
       )}
       {(m.author_id === me.id || me.role === "admin") && (
         <button className="rounded px-1 hover:bg-panel2" title="Eliminar" onClick={() => remove(m)}>
-          🗑️
+          <Icon name="trash" />
         </button>
       )}
     </div>
@@ -590,22 +591,22 @@ function ReminderCardView({ m, mine }: { m: Message; mine: boolean }) {
   return (
     <div className="mb-1 rounded-lg border border-line bg-black/15 p-2">
       <div className="text-xs text-mute">
-        ⏰ Recordatorio · aviso {c.alert}/{c.of} · {new Date(c.due_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
+        <Icon name="alarm" className="sc-lead" /> Recordatorio · aviso {c.alert}/{c.of} · {new Date(c.due_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
       </div>
       <div className={`font-semibold ${done ? "line-through opacity-60" : ""}`}>{c.title}</div>
       {c.notes && <div className="text-sm opacity-80">{c.notes}</div>}
       {mine && rem && (
         <div className="mt-2 flex flex-wrap gap-1.5">
           <button className="btn btn-accent px-2 py-1 text-xs" onClick={() => act("complete")}>
-            {done ? "↺ Reabrir" : "✓ Completado"}
+            {done ? withIcon("↺ Reabrir") : <><Icon name="check" className="sc-lead" /> Completado</>}
           </button>
           {!done && (
             <>
               <button className="btn btn-ghost px-2 py-1 text-xs" onClick={() => act("snooze", { minutes: 10 })}>
-                ⏰ 10 min
+                <Icon name="alarm" className="sc-lead" /> 10 min
               </button>
               <button className="btn btn-ghost px-2 py-1 text-xs" onClick={() => act("snooze", { minutes: 60 })}>
-                ⏰ 1 h
+                <Icon name="alarm" className="sc-lead" /> 1 h
               </button>
             </>
           )}
@@ -628,19 +629,19 @@ function ActionSheet({ m, me, onClose, onEdit }: { m: Message; me: User; room: R
         </div>
         <div className="grid gap-1">
           <button className="btn btn-ghost justify-start" onClick={() => (setState({ replyTo: m }), onClose())}>
-            ↩ Responder
+            <Icon name="reply" className="sc-lead" /> Responder
           </button>
           <button className="btn btn-ghost justify-start" onClick={() => (navigator.clipboard?.writeText(m.raw ?? stripTags(m.text)), toast("Copiado"), onClose())}>
             ⧉ Copiar texto
           </button>
           {m.author_id === me.id && !m.bot && (
             <button className="btn btn-ghost justify-start" onClick={() => (onEdit(m), onClose())}>
-              ✏️ Editar
+              <Icon name="edit" className="sc-lead" /> Editar
             </button>
           )}
           {(m.author_id === me.id || me.role === "admin") && (
             <button className="btn btn-ghost justify-start text-red-400" onClick={() => (remove(m), onClose())}>
-              🗑️ Eliminar
+              <Icon name="trash" className="sc-lead" /> Eliminar
             </button>
           )}
         </div>
@@ -742,9 +743,9 @@ function Composer({ room, editing, onDoneEdit, onStartEdit }: { room: Room; edit
   }
 
   const banner = editing ? (
-    <Banner label="✏️ Editando mensaje" text={editing.raw ?? stripTags(editing.text)} onClose={() => (onDoneEdit(), setText(""))} />
+    <Banner icon="edit" label="Editando mensaje" text={editing.raw ?? stripTags(editing.text)} onClose={() => (onDoneEdit(), setText(""))} />
   ) : replyTo ? (
-    <Banner label={`↩ Respondiendo a ${users[replyTo.author_id]?.display_name || ""}`} text={(replyTo.raw ?? stripTags(replyTo.text)) || "📎 adjunto"} onClose={() => setState({ replyTo: null })} />
+    <Banner icon="reply" label={`Respondiendo a ${users[replyTo.author_id]?.display_name || ""}`} text={(replyTo.raw ?? stripTags(replyTo.text)) || "📎 adjunto"} onClose={() => setState({ replyTo: null })} />
   ) : null;
 
   return (
@@ -761,10 +762,10 @@ function Composer({ room, editing, onDoneEdit, onStartEdit }: { room: Room; edit
       )}
       <div className="flex items-end gap-2 px-2 py-2">
         <button className="btn btn-ghost h-10 w-10 shrink-0 p-0 text-lg" onClick={() => setEmoji(!emoji)} title="Emojis">
-          😊
+          <Icon name="emoji" />
         </button>
         <button className="btn btn-ghost h-10 w-10 shrink-0 p-0 text-lg" onClick={() => fileRef.current?.click()} title="Adjuntar GIF/imagen" disabled={busy}>
-          📎
+          <Icon name="attach" />
         </button>
         <input
           ref={fileRef}
@@ -794,42 +795,70 @@ function Composer({ room, editing, onDoneEdit, onStartEdit }: { room: Room; edit
           className="input max-h-40 min-h-10 resize-none py-2.5 text-[15px] leading-5"
         />
         <button className="btn btn-accent h-10 w-10 shrink-0 rounded-full p-0 text-lg" onClick={() => send()} disabled={busy || !text.trim()} title="Enviar">
-          ➤
+          <Icon name="send" />
         </button>
       </div>
     </div>
   );
 }
 
-function Banner({ label, text, onClose }: { label: string; text: string; onClose: () => void }) {
+function Banner({ icon, label, text, onClose }: { icon: IconName; label: string; text: string; onClose: () => void }) {
   return (
     <div className="flex items-center gap-2 border-b border-line px-3 py-2">
       <div className="min-w-0 flex-1 border-l-4 border-accent pl-2">
-        <div className="text-xs font-semibold text-accent">{label}</div>
+        <div className="flex items-center gap-1 text-xs font-semibold text-accent">
+          <Icon name={icon} />
+          {label}
+        </div>
         <div className="truncate text-xs text-mute">{text}</div>
       </div>
       <button onClick={onClose} className="px-2 text-mute">
-        ✕
+        <Icon name="close" />
       </button>
     </div>
   );
 }
 
 /** Imagen adjunta: las E2EE se descargan cifradas, se descifran aquí y se validan sus magic bytes. */
-function AttImg({ a }: { a: Attachment }) {
+function AttImg({ a, roomId, authorId }: { a: Attachment; roomId: string; authorId: string }) {
   const [src, setSrc] = useState<string | null>(null);
-  const [err, setErr] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [status, setStatus] = useState<string>("");
+  const [tries, setTries] = useState(0);
+  const authorOnline = useApp((s) => !!s.users[authorId]?.online || s.me?.id === authorId);
   useEffect(() => {
     let alive = true;
-    attachmentSrc(a)
+    setErr(null);
+    attachmentSrc(a, roomId, authorOnline, (s) => alive && setStatus(s))
       .then((u) => alive && setSrc(u))
-      .catch(() => alive && setErr(true));
+      .catch((e) => alive && setErr(String(e?.message || e)));
     return () => {
       alive = false;
     };
-  }, [a]);
-  if (err) return <div className="mb-1 text-xs text-red-400">⚠️ No se pudo descifrar la imagen</div>;
-  if (!src) return <div className="mb-1 h-24 w-40 animate-pulse rounded-md bg-black/20" style={a.width && a.height ? { aspectRatio: `${a.width}/${a.height}`, height: "auto", maxHeight: 288 } : undefined} />;
+  }, [a, roomId, tries, authorOnline]);
+  // archivo solo-P2P sin nadie conectado que lo tenga: reintentar solo
+  useEffect(() => {
+    if (err !== "no-peers") return;
+    const t = window.setTimeout(() => setTries((n) => n + 1), 30_000);
+    return () => window.clearTimeout(t);
+  }, [err]);
+  if (err === "no-peers")
+    return (
+      <button className="mb-1 flex items-center gap-2 rounded-md bg-black/15 px-3 py-2 text-left text-xs" onClick={() => setTries((n) => n + 1)}>
+        <Icon name="cloud" />
+        <span>
+          Archivo P2P: llegará cuando un dispositivo que lo tiene esté conectado
+          <span className="block opacity-60">toca para reintentar</span>
+        </span>
+      </button>
+    );
+  if (err) return <div className="mb-1 text-xs text-red-400"><Icon name="warning" className="sc-lead" /> No se pudo descifrar la imagen</div>;
+  if (!src)
+    return (
+      <div className="mb-1 flex h-24 w-40 animate-pulse items-end rounded-md bg-black/20 p-1.5 text-[10px] opacity-70" style={a.width && a.height ? { aspectRatio: `${a.width}/${a.height}`, height: "auto", maxHeight: 288 } : undefined}>
+        {status === "buscando" ? "P2P · buscando…" : status === "conectando" ? "P2P · recibiendo…" : status === "respaldo" ? "vía servidor…" : ""}
+      </div>
+    );
   return (
     <a href={src} target="_blank" rel="noreferrer" className="mb-1 block">
       <img src={src} alt="" loading="lazy" className="max-h-72 max-w-full rounded-md object-contain" />

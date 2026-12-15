@@ -95,9 +95,13 @@ jobs:
         with:
           workspaces: client/src-tauri -> target
 
-      - name: Versión desde el tag
+      - name: Versión desde el tag (+ artefactos de auto-actualización si hay llave de firma)
         shell: bash
-        run: node -e "const f='client/src-tauri/tauri.conf.json';const c=require('./'+f);c.version=process.env.TAG.replace(/^v/,'');require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+        env:
+          HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          node -e "const f='client/src-tauri/tauri.conf.json';const c=require('./'+f);c.version=process.env.TAG.replace(/^v/,'');if(process.env.HAS_UPDATER_KEY==='true'){c.bundle.createUpdaterArtifacts=true;}require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+          echo "auto-actualización firmada: $HAS_UPDATER_KEY"
 
       - name: npm ci
         working-directory: client
@@ -106,6 +110,8 @@ jobs:
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: client
           releaseId: ${{ needs.create-release.outputs.release_id }}

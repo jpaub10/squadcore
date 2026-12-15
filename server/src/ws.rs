@@ -48,6 +48,25 @@ impl Hub {
         }
     }
 
+    /// Envía a una conexión concreta (señalización WebRTC punto a punto).
+    pub fn send_to_conn(&self, uid: &str, conn_id: &str, ev: &Value) {
+        if let Some(conns) = self.conns.get(uid) {
+            if let Some(c) = conns.iter().find(|c| c.id == conn_id) {
+                let _ = c.tx.send(Out::Text(ev.to_string()));
+            }
+        }
+    }
+
+    /// Envía a todas las conexiones del usuario salvo `except` (otra pestaña/dispositivo mío).
+    pub fn send_to_user_except(&self, uid: &str, except: &str, ev: &Value) {
+        if let Some(conns) = self.conns.get(uid) {
+            let s = ev.to_string();
+            for c in conns.iter().filter(|c| c.id != except) {
+                let _ = c.tx.send(Out::Text(s.clone()));
+            }
+        }
+    }
+
     pub fn send_to_users(&self, uids: &[String], ev: &Value) {
         for u in uids {
             self.send_to_user(u, ev);
@@ -137,6 +156,9 @@ async fn run(socket: WebSocket, state: AppState, user: User, session: Session) {
         state.hub.send_to_users(&state.user_audience(&uid), &json!({ "type": "presence", "user_id": uid, "online": true }));
     }
 
+    // límite de señalización WebRTC por conexión (ventana de 10 s)
+    let mut rtc_window = (util::now_ms(), 0u32);
+
     let mut writer = tokio::spawn(async move {
         let mut ping = tokio::time::interval(Duration::from_secs(25));
         loop {
@@ -190,6 +212,43 @@ async fn run(socket: WebSocket, state: AppState, user: User, session: Session) {
         match ev["type"].as_str() {
             Some("ping") => {
                 let _ = tx.send(Out::Text(json!({"type":"pong","ts":util::now_ms()}).to_string()));
+            }
+            Some("rtc") => {
+                // Señalización P2P (WebRTC) para transferir adjuntos cifrados entre dispositivos.
+                // El servidor solo reenvía SDP/ICE/avisos pequeños entre miembros de la misma sala;
+                // el archivo nunca pasa por aquí.
+                let now = util::now_ms();
+                if now - rtc_window.0 > 10_000 {
+                    rtc_window = (now, 0);
+                }
+                rtc_window.1 += 1;
+                if rtc_window.1 > 400 || text.len() > 24 * 1024 {
+                    continue;
+                }
+                let Some(room_id) = ev["room"].as_str() else { continue };
+                let Some(room) = state.store.rooms.get(room_id).map(|r| r.clone()) else { continue };
+                if !state.can_access(&room, &uid) {
+                    continue;
+                }
+                let out = json!({ "type": "rtc", "room": room_id, "from": uid, "from_conn": conn_id, "data": ev["data"] });
+                match (ev["to"].as_str(), ev["to_conn"].as_str()) {
+                    (Some(to), Some(tc)) => {
+                        if state.can_access(&room, to) {
+                            state.hub.send_to_conn(to, tc, &out);
+                        }
+                    }
+                    (Some(to), None) => {
+                        if state.can_access(&room, to) {
+                            state.hub.send_to_user_except(to, &conn_id, &out);
+                        }
+                    }
+                    _ => {
+                        // a toda la sala (incluidos mis otros dispositivos), menos esta conexión
+                        for u in state.room_audience(&room) {
+                            state.hub.send_to_user_except(&u, &conn_id, &out);
+                        }
+                    }
+                }
             }
             Some("typing") => {
                 let Some(room_id) = ev["room"].as_str() else { continue };

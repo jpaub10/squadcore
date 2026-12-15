@@ -145,6 +145,24 @@ body {
   scrollbar-color: var(--sc-line) transparent;
 }
 
+/* Iconos SVG de la interfaz: personalizables con --sc-icon-size / --sc-icon-stroke / --sc-icon-color
+   o con .sc-icon / .sc-icon-<nombre> desde el Custom CSS */
+.sc-icon {
+  width: var(--sc-icon-size, 1.15em);
+  height: var(--sc-icon-size, 1.15em);
+  stroke-width: var(--sc-icon-stroke, 2);
+  color: var(--sc-icon-color, currentColor);
+  display: inline-block;
+  vertical-align: -0.2em;
+  flex-shrink: 0;
+}
+.sc-icon.sc-lead {
+  margin-right: 0.3em;
+}
+.btn .sc-icon.sc-lead,
+.sc-label .sc-icon {
+  margin-right: 0;
+}
 .btn {
   @apply inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition active:scale-[.97] disabled:opacity-50;
 }

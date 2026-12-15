@@ -5,7 +5,18 @@ import { clientsClaim } from "workbox-core";
 
 declare const self: ServiceWorkerGlobalScope;
 
-self.skipWaiting();
+// Actualizaciones sin cortes: la versión nueva espera hasta que la app la active en un momento
+// seguro (mensaje SKIP_WAITING desde lib/updates.ts) o se activa sola si no hay ventanas visibles.
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    self.clients.matchAll({ type: "window" }).then((wins) => {
+      if (!wins.some((w) => (w as WindowClient).visibilityState === "visible")) return self.skipWaiting();
+    }),
+  );
+});
+self.addEventListener("message", (event) => {
+  if (event.data?.type === "SKIP_WAITING") self.skipWaiting();
+});
 clientsClaim();
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
@@ -13,7 +24,7 @@ precacheAndRoute(self.__WB_MANIFEST);
 registerRoute(new NavigationRoute(createHandlerBoundToURL("/index.html"), { denylist: [/^\/api\//, /^\/ws/, /^\/uploads\//] }));
 
 self.addEventListener("push", (event) => {
-  let data: { title?: string; body?: string; tag?: string; url?: string; room?: string; icon?: string } = {};
+  let data: { title?: string; body?: string; tag?: string; url?: string; room?: string; icon?: string; test?: boolean } = {};
   try {
     data = event.data?.json() ?? {};
   } catch {
@@ -23,7 +34,7 @@ self.addEventListener("push", (event) => {
     (async () => {
       // no notificar si la app está visible y enfocada
       const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      if (wins.some((w) => (w as WindowClient).focused)) return;
+      if (!data.test && wins.some((w) => (w as WindowClient).focused)) return;
       const icon = data.icon && /^(https:\/\/|\/uploads\/)/.test(data.icon) ? data.icon : "/icons/icon-192.png";
       await self.registration.showNotification(data.title || "SquadCore", {
         body: data.body || "",

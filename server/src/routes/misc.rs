@@ -101,11 +101,16 @@ pub async fn unsubscribe(State(state): State<AppState>, a: AuthUser, Json(req): 
 }
 
 pub async fn test_push(State(state): State<AppState>, a: AuthUser) -> Json<Value> {
-    state
+    // "test": el service worker la muestra aunque la app esté abierta y enfocada
+    let (sent, devices) = state
         .push
-        .notify(&state.store, &a.user.id, &json!({ "title": "SquadCore", "body": "🔔 Notificaciones funcionando", "url": "/" }))
+        .notify(
+            &state.store,
+            &a.user.id,
+            &json!({ "title": "SquadCore", "body": "🔔 ¡Listo! Así te avisaremos cuando te escriban", "url": "/", "tag": "sc-test", "test": true }),
+        )
         .await;
-    Json(json!({ "ok": true }))
+    Json(json!({ "ok": sent > 0, "sent": sent, "devices": devices }))
 }
 
 /// Info para la página de descargas (solo usuarios autenticados).

@@ -1,6 +1,7 @@
 // Puente entre el cifrado E2EE y el estado de la app: todo se descifra al llegar
 // (carga, WebSocket) y todo se cifra antes de salir del dispositivo.
-import { decryptFileUrl, decryptMessage, decryptReminder, encryptFile, encryptMessage, encryptReminder, newMessageId, type Enc, type EncAttachment, type MsgPayload } from "../crypto/messages";
+import { decryptFileBytes, decryptFileUrl, decryptMessage, decryptReminder, encryptFile, encryptMessage, encryptReminder, newMessageId, type Enc, type EncAttachment, type MsgPayload } from "../crypto/messages";
+import { fetchP2P, fetchVerified, getLocal, hashOf, putLocal, type P2PStatus } from "./p2p";
 import { b64 } from "../crypto/core";
 import { currentKey, ensureRoomKey, identity } from "../crypto/keyring";
 import { api, mediaUrl } from "./api";
@@ -28,7 +29,7 @@ export async function openMessage(m: Message, users: Users): Promise<Message> {
     if (r.data) {
       out.raw = r.data.text;
       out.text = r.data.text ? renderRich(r.data.text) : "";
-      out.attachments = (r.data.att || []).map((a) => ({ url: a.url, kind: a.kind, width: a.w, height: a.h, enc: { k: a.k, n: a.n, mime: a.mime } }));
+      out.attachments = (r.data.att || []).map((a) => ({ url: a.url, kind: a.kind, width: a.w, height: a.h, enc: { k: a.k, n: a.n, mime: a.mime, h: a.fh } }));
       if (out.reply_to && r.data.reply) out.reply_to = { ...out.reply_to, excerpt: r.data.reply.excerpt };
     } else {
       out.text = "";
@@ -59,14 +60,24 @@ export async function openPreview(room: Room, users: Users): Promise<string> {
   return (lm.bot ? "🤖 " : "") + t.slice(0, 80);
 }
 
-async function encryptAttachments(files: File[]): Promise<EncAttachment[]> {
+/**
+ * Cifra los adjuntos y los deja en este dispositivo para servirlos P2P. Solo se suben (cifrados) al
+ * servidor si el destinatario no está conectado ahora (para que le lleguen después).
+ */
+async function encryptAttachments(files: File[], p2pOnly: boolean): Promise<EncAttachment[]> {
   const out: EncAttachment[] = [];
   for (const f of files.slice(0, 6)) {
     const { blob, meta } = await encryptFile(f);
-    const fd = new FormData();
-    fd.append("file", blob, "blob.sce");
-    const { url } = await api<{ url: string }>("/api/upload/encrypted", { method: "POST", form: fd });
-    out.push({ url, ...meta });
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const h = await hashOf(bytes);
+    await putLocal(h, bytes);
+    let url = `p2p:${h}`;
+    if (!p2pOnly) {
+      const fd = new FormData();
+      fd.append("file", blob, "blob.sce");
+      url = (await api<{ url: string }>("/api/upload/encrypted", { method: "POST", form: fd })).url;
+    }
+    out.push({ url, ...meta, fh: h });
   }
   return out;
 }
@@ -76,13 +87,15 @@ export interface SendOpts {
   replyTo?: Message | null;
   files?: File[];
   bot?: boolean;
+  /** el destinatario está conectado: los adjuntos viajan solo P2P (sin copia en el servidor) */
+  p2pOnly?: boolean;
 }
 
 /** Cifra y envía un mensaje. Nunca envía texto en claro. */
 export async function sendMessage(roomId: string, o: SendOpts, users: Users): Promise<Message> {
   if (!identity()) throw new Error("🔒 Desbloquea tu cifrado para enviar mensajes");
   const { epoch, key } = await ensureRoomKey(roomId);
-  const att = o.files?.length ? await encryptAttachments(o.files) : undefined;
+  const att = o.files?.length ? await encryptAttachments(o.files, !!o.p2pOnly) : undefined;
   const payload: MsgPayload = {
     v: 1,
     text: o.text,
@@ -104,17 +117,43 @@ export async function editMessage(m: Message, text: string, users: Users): Promi
   const { epoch, key } = currentKey(m.room_id) ?? (await ensureRoomKey(m.room_id));
   const att = m.attachments
     .filter((a) => a.enc)
-    .map((a) => ({ url: a.url, kind: a.kind, w: a.width ?? undefined, h: a.height ?? undefined, k: a.enc!.k, n: a.enc!.n, mime: a.enc!.mime }));
+    .map((a) => ({ url: a.url, kind: a.kind, w: a.width ?? undefined, h: a.height ?? undefined, k: a.enc!.k, n: a.enc!.n, mime: a.enc!.mime, ...(a.enc!.h ? { fh: a.enc!.h } : {}) }));
   const payload: MsgPayload = { v: 1, text, att: att.length ? att : undefined, reply: m.reply_to ? { id: m.reply_to.id, excerpt: m.reply_to.excerpt } : undefined, ts: Date.now() };
   const enc = await encryptMessage(m.room_id, m.id, epoch, key, payload);
   const res = await api<Message>(`/api/rooms/${m.room_id}/messages/${m.id}`, { method: "PATCH", body: { enc } });
   return openMessage(res, users);
 }
 
-/** URL mostrable de un adjunto (descifra los E2EE a un blob: local). */
-export function attachmentSrc(a: Attachment): Promise<string> {
+const srcCache = new Map<string, Promise<string>>();
+
+/**
+ * URL mostrable de un adjunto (descifra los E2EE a un blob: local).
+ * Orden: copia local → P2P desde quien lo tenga (si hay alguien) → servidor (si hay copia) .
+ */
+export function attachmentSrc(a: Attachment, roomId?: string, peerOnline = false, onStatus?: (s: P2PStatus) => void): Promise<string> {
   if (!a.enc) return Promise.resolve(mediaUrl(a.url));
-  return decryptFileUrl(mediaUrl(a.url), { url: a.url, kind: a.kind, k: a.enc.k, n: a.enc.n, mime: a.enc.mime });
+  const enc = a.enc;
+  if (!enc.h || !roomId) return decryptFileUrl(mediaUrl(a.url), { url: a.url, kind: a.kind, k: enc.k, n: enc.n, mime: enc.mime });
+  const key = `${enc.h}#${enc.n}`;
+  let p = srcCache.get(key);
+  if (!p) {
+    p = (async () => {
+      const onServer = !a.url.startsWith("p2p:");
+      let bytes = await getLocal(enc.h!);
+      if (!bytes && (!onServer || peerOnline)) {
+        try {
+          bytes = await fetchP2P(roomId, enc.h!, onStatus);
+        } catch (e) {
+          if (!onServer) throw e;
+        }
+      }
+      if (!bytes) bytes = await fetchVerified(a.url, enc.h); // copia de respaldo en el servidor (y queda en caché local)
+      return decryptFileBytes(bytes, enc);
+    })();
+    p.catch(() => srcCache.delete(key));
+    srcCache.set(key, p);
+  }
+  return p;
 }
 
 // ---------------- recordatorios ----------------

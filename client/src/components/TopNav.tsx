@@ -2,7 +2,8 @@ import { useMemo } from "react";
 import { openRoom, setState, setView, useApp } from "../lib/store";
 import { roomIcon, roomTitle } from "../lib/util";
 import { Avatar } from "./Avatar";
-import { NAV } from "./Sidebar";
+import { NAV } from "./Sidebar";
+import { Icon } from "./Icon";
 
 /** Barra superior horizontal (layout `sidebarPosition: "top"` del JSON). */
 export default function TopNav() {
@@ -27,7 +28,7 @@ export default function TopNav() {
       <div className="flex shrink-0 gap-0.5">
         {NAV.filter((n) => !n.admin || role === "admin").map((n) => (
           <button key={n.view} title={n.label} onClick={() => setView(n.view)} className={`rounded-lg px-2 py-1 text-lg ${view === n.view ? "bg-accent/20" : "hover:bg-panel2"}`}>
-            {n.icon}
+            <Icon name={n.icon} />
           </button>
         ))}
       </div>

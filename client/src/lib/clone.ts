@@ -5,13 +5,15 @@
 // - Antes de responder lee los últimos 15 mensajes descifrados del chat.
 // - Motor híbrido: con una API key gratuita opcional (Groq / Google Gemini) usa un LLM con tus
 //   últimos 25 mensajes de ESE chat como ejemplos; sin key (o si falla) usa el motor local
-//   (recuperación de pares + intención + n-gramas).
+//   (twin-engine.ts: memoria de pares + rasgos dispersos + Naive Bayes de actos, aprendizaje continuo;
+//   si no sabe qué responderías, CALLA en vez de inventar).
 // - Nunca responde "no estoy / te respondo luego": continúa la conversación en primera persona.
 // - Transparencia: sus mensajes SIEMPRE llevan la etiqueta 🤖 (el servidor lo exige) y, si alguien
 //   le pregunta en serio si es un bot, no lo niega.
 // - El perfil (y la API key) se guardan cifrados con tu llave personal E2EE.
 import { openPersonal, sealPersonal } from "../crypto/messages";
 import { api } from "./api";
+import { TwinEngine, type Pair, type Reply } from "./twin-engine";
 
 // ---------------- modelo ----------------
 
@@ -29,7 +31,7 @@ interface Style {
   laughs: Record<string, number>; // jaja, jsjs, xd…
   chain: Record<string, Record<string, number>>;
   samples: string[]; // mis últimos mensajes en este chat (few-shot)
-  pairs: [string, string][]; // [lo que me escribieron, lo que respondí]
+  pairs: [string, string][]; // (legado v1/v2: se migra al motor)
 }
 
 export type Provider = "local" | "groq" | "gemini";
@@ -49,6 +51,8 @@ interface ProfileV2 {
   global: Style;
   peers: Record<string, Style>;
   settings: CloneSettings;
+  /** memoria del motor local: (me escribieron → respondí) */
+  pairs?: Pair[];
 }
 
 const newStyle = (): Style => ({
@@ -82,6 +86,7 @@ const STOP = new Set(
 );
 
 let profile: ProfileV2 = empty();
+const engine = new TwinEngine();
 let loaded = false;
 let saveTimer: number | undefined;
 
@@ -100,36 +105,12 @@ function prune(m: Record<string, number>, max: number) {
   if (e.length <= max) return m;
   return Object.fromEntries(e.sort((a, b) => b[1] - a[1]).slice(0, Math.floor((max * 3) / 4)));
 }
-function weighted(m: Record<string, number> | undefined): string | undefined {
-  if (!m) return;
-  const total = Object.values(m).reduce((a, b) => a + b, 0);
-  let r = Math.random() * total;
-  for (const [k, v] of Object.entries(m)) {
-    if (r < v) return k;
-    r -= v;
-  }
-}
-const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)]!;
 const top = (m: Record<string, number>, n: number, min = 1) =>
   Object.entries(m)
     .filter(([, c]) => c >= min)
     .sort((a, b) => b[1] - a[1])
     .slice(0, n)
     .map(([k]) => k);
-const content = (t: string) =>
-  tokenize(t)
-    .map((x) => x.toLowerCase())
-    .filter((x) => !STOP.has(x) && x.length > 2);
-
-function similarity(a: string, b: string) {
-  const A = new Set(content(a));
-  const B = new Set(content(b));
-  if (!A.size || !B.size) return 0;
-  let inter = 0;
-  for (const x of A) if (B.has(x)) inter++;
-  return inter / Math.sqrt(A.size * B.size);
-}
-
 /** Clave del perfil: DM → id del amigo; sala → "room:<id>". */
 export function peerKey(room: { id: string; kind: string; members: string[] }, meId: string) {
   return room.kind === "dm" ? room.members.find((m) => m !== meId) || room.id : `room:${room.id}`;
@@ -138,7 +119,16 @@ export function peerKey(room: { id: string; kind: string; members: string[] }, m
 // ---------------- persistencia ----------------
 
 function migrate(raw: any): ProfileV2 {
-  if (raw?.v === 2) return { ...empty(), ...raw, settings: { ...defaultSettings(), ...(raw.settings || {}) } };
+  if (raw?.v === 2) {
+    const p: ProfileV2 = { ...empty(), ...raw, settings: { ...defaultSettings(), ...(raw.settings || {}) } };
+    if (!Array.isArray(p.pairs)) {
+      // pares del formato anterior → memoria del motor
+      const now = Math.floor(Date.now() / 60_000);
+      p.pairs = Object.entries(p.peers).flatMap(([peer, st]) => (st.pairs || []).map(([q, a]) => ({ q, a, p: peer, t: now, n: 1 })));
+    }
+    for (const st of Object.values(p.peers)) st.pairs = [];
+    return p;
+  }
   const p = empty();
   if (raw && typeof raw === "object" && Array.isArray(raw.samples)) {
     // perfil v1 (global): se conservan las muestras como estilo general
@@ -150,36 +140,57 @@ function migrate(raw: any): ProfileV2 {
 export async function loadClone() {
   try {
     const r = await api<{ blob: { n: string; c: string } | null }>("/api/me/clone");
-    profile = migrate(r.blob && (await openPersonal<unknown>("clone", r.blob)));
+    profile = migrate(await unpack(r.blob && (await openPersonal<unknown>("clone", r.blob))));
   } catch {
     profile = empty();
   }
+  engine.load(profile.pairs || []);
+  profile.pairs = undefined;
   loaded = true;
 }
 
-function fit() {
-  // el servidor acepta hasta ~300 KB cifrados: recortar los perfiles menos usados si crece
-  let json = JSON.stringify(profile);
-  if (json.length < 200_000) return;
+const ZIP = typeof CompressionStream !== "undefined";
+const LIMIT = ZIP ? 900_000 : 200_000; // JSON sin comprimir (comprimido + cifrado cabe en los 300 KB del servidor)
+
+/** Perfil serializable con la memoria del motor, recortado para caber. */
+function snapshot(): ProfileV2 {
+  const out: ProfileV2 = { ...profile, pairs: engine.pairs };
+  let json = JSON.stringify(out);
+  if (json.length < LIMIT) return out;
   const peers = Object.entries(profile.peers).sort((a, b) => b[1].n - a[1].n);
-  for (const [, s] of peers) {
-    s.samples = s.samples.slice(-20);
-    s.pairs = s.pairs.slice(-30);
-    s.chain = Object.fromEntries(Object.entries(s.chain).slice(0, 200));
+  for (const [, st] of peers) {
+    st.samples = st.samples.slice(-20);
+    st.chain = Object.fromEntries(Object.entries(st.chain).slice(0, 200));
   }
-  json = JSON.stringify(profile);
-  while (json.length > 200_000 && peers.length > 10) {
+  json = JSON.stringify(out);
+  while (json.length > LIMIT && peers.length > 10) {
     delete profile.peers[peers.pop()![0]];
-    json = JSON.stringify(profile);
+    json = JSON.stringify(out);
   }
+  if (json.length > LIMIT) out.pairs = engine.pairs.slice(-Math.floor((engine.pairs.length * LIMIT) / json.length));
+  return out;
+}
+
+async function pack(obj: unknown): Promise<unknown> {
+  if (!ZIP) return obj;
+  const stream = new Blob([JSON.stringify(obj)]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+  const buf = new Uint8Array(await new Response(stream).arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return { v: 2, z: btoa(bin) }; // v:2 visible: una versión vieja conserva "z" intacto en vez de borrar el perfil
+}
+async function unpack(obj: any): Promise<unknown> {
+  if (!obj || typeof obj.z !== "string") return obj;
+  const bytes = Uint8Array.from(atob(obj.z), (c) => c.charCodeAt(0));
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return JSON.parse(await new Response(stream).text());
 }
 
 function scheduleSave(ms = 15_000) {
   window.clearTimeout(saveTimer);
   saveTimer = window.setTimeout(async () => {
     try {
-      fit();
-      await api("/api/me/clone", { method: "PUT", body: await sealPersonal("clone", profile) });
+      await api("/api/me/clone", { method: "PUT", body: await sealPersonal("clone", await pack(snapshot())) });
     } catch {
       /* reintenta en el próximo aprendizaje */
     }
@@ -188,7 +199,7 @@ function scheduleSave(ms = 15_000) {
 
 // ---------------- aprendizaje ----------------
 
-function learnInto(s: Style, text: string, prompt?: string) {
+function learnInto(s: Style, text: string) {
   const t = text.trim();
   const toks = tokenize(t);
   if (!toks.length) return;
@@ -224,32 +235,33 @@ function learnInto(s: Style, text: string, prompt?: string) {
   }
   s.samples.push(t.slice(0, 280));
   if (s.samples.length > 40) s.samples.splice(0, s.samples.length - 40);
-  if (prompt && prompt.trim()) {
-    s.pairs.push([prompt.trim().slice(0, 200), t.slice(0, 200)]);
-    if (s.pairs.length > 60) s.pairs.splice(0, s.pairs.length - 60);
-  }
 }
 
 /**
  * Aprende de un mensaje TUYO (texto plano ya descifrado) en el chat `peer`.
- * `prompt` = lo último que te escribieron antes (para aprender cómo respondes).
+ * `prompt` = lo último que te escribieron antes (para aprender cómo respondes); `ctx` = el mensaje
+ * anterior a ese (contexto).
  */
-export function learn(text: string, peer?: string, prompt?: string) {
+export function learn(text: string, peer?: string, prompt?: string, ctx?: string) {
   const t = text.trim();
   if (!loaded || !t || t.length > 2000 || t.startsWith("/")) return;
   learnInto(profile.global, t);
-  if (peer) learnInto((profile.peers[peer] ||= newStyle()), t, prompt);
+  if (peer) {
+    learnInto((profile.peers[peer] ||= newStyle()), t);
+    if (prompt) engine.learn(prompt, t, peer, Date.now(), ctx);
+  }
   scheduleSave();
 }
 
 /** Aprendizaje masivo desde el historial (botón "📚 Aprender de mis chats"). */
-export function learnBatch(items: { text: string; peer: string; prompt?: string }[]) {
+export function learnBatch(items: { text: string; peer: string; prompt?: string; ctx?: string; ts?: number }[]) {
   if (!loaded) return;
   for (const it of items) {
     const t = it.text.trim();
     if (!t || t.length > 2000) continue;
     learnInto(profile.global, t);
-    learnInto((profile.peers[it.peer] ||= newStyle()), t, it.prompt);
+    learnInto((profile.peers[it.peer] ||= newStyle()), t);
+    if (it.prompt) engine.learn(it.prompt, t, it.peer, it.ts ?? Date.now(), it.ctx);
   }
   scheduleSave(1000);
 }
@@ -275,7 +287,7 @@ export function peerStats(peer: string) {
     emojis: top(s.emojis, 6),
     laughs: top(s.laughs, 3),
     lowercase: s.lower,
-    pairs: s.pairs.length,
+    pairs: engine.stats(peer).pairs,
   };
 }
 
@@ -295,7 +307,8 @@ export function stats() {
     top_words: [],
     lowercase_ratio: g.lower,
     peers: Object.keys(profile.peers).length,
-    ready: g.n >= 8,
+    pairs: engine.size,
+    ready: engine.size >= 15,
   };
 }
 
@@ -303,6 +316,7 @@ export async function resetClone() {
   const keep = profile.settings;
   profile = empty();
   profile.settings = keep;
+  engine.load([]);
   await api("/api/me/clone", { method: "DELETE" });
   scheduleSave(500);
 }
@@ -341,94 +355,22 @@ export function intentOf(t: string): Intent {
   return "other";
 }
 
-const TEMPLATES: Record<Intent, string[]> = {
-  botcheck: ["jaja sí, soy mi Auto-Clon 🤖 respondo con mi estilo mientras tanto", "sí, te está escribiendo mi clon 🤖 pero sigo el hilo"],
-  greeting: ["{o} qué más", "{o} todo bien?", "{o} cómo va todo", "{o}! qué cuentas"],
-  thanks: ["de nada", "nada que agradecer", "con gusto", "a la orden"],
-  laugh: ["{l}", "{l} literal", "{l} no puede ser"],
-  farewell: ["dale, hablamos", "listo, nos vemos", "va, cuídate"],
-  plan: ["suena bien, cuadremos bien la hora", "me gusta, cómo lo hacemos?", "puede ser, quiénes van?", "va, dime los detalles"],
-  when: ["qué tal más tarde?", "mañana te sirve?", "cuando te quede bien a ti", "en la noche puede ser"],
-  where: ["donde siempre?", "dime tú dónde te queda mejor", "puede ser por tu zona"],
-  why: ["pues porque sí jaja", "larga historia", "no sé, se dio así"],
-  how: ["pues normal, como siempre", "ahí vamos viendo", "fácil, te explico ahorita bien"],
-  what: ["buena pregunta", "mmm déjame pensarlo", "lo que tú digas está bien"],
-  yesno: ["sí, de una", "mmm creo que sí", "obvio", "puede ser", "no creo la verdad"],
-  media: ["{l} qué es eso", "uff buenísimo", "jaja de dónde sacas eso"],
-  feeling: ["bien, aquí en lo mío", "todo bien, y tú?", "bien bien, y tú qué tal?"],
-  other: ["ya veo", "uff sí", "tal cual", "jaja sí", "eso digo yo"],
-};
-
 function styleFor(peer: string): Style {
   const p = profile.peers[peer];
   return p && p.n >= 5 ? p : profile.global;
 }
 
-/** Aplica el estilo del chat: minúsculas, puntuación, emojis y risas habituales. */
-function humanize(text: string, s: Style, intent: Intent): string {
-  let out = text.trim();
-  const opener = top(s.openers, 6, 2).find((o) => !STOP.has(o) && [...o].length <= 12 && !LAUGH.test(o)) || "ey";
-  const laugh = top(s.laughs, 1)[0] || "jaja";
-  out = out.replace("{o}", opener).replace("{l}", laugh);
-  const n = Math.max(1, s.n);
-  if (s.lower > 0.85) out = out.toLowerCase();
-  else if (s.lower < 0.6) out = out.charAt(0).toUpperCase() + out.slice(1);
-  out = out.replace(/[.!]+$/, "");
-  const r = Math.random();
-  if (intent !== "botcheck" && !out.endsWith("?")) {
-    if (r < s.endBang / n) out += "!";
-    else if (r < (s.endBang + s.endDots) / n) out += "...";
-    else if (r < (s.endBang + s.endDots + s.endDot) / n) out += ".";
+/**
+ * Motor local (twin-engine): tu respuesta a algo parecido, o un patrón tuyo para ese tipo de
+ * mensaje. null = no sabe qué responderías → el gemelo no responde.
+ */
+export function localReply(ctx: Ctx): Reply | null {
+  if (intentOf(ctx.incoming) === "botcheck") {
+    // honestidad: si preguntan en serio, lo admite (en tu estilo)
+    return { text: styleFor(ctx.peer).lower > 0.85 ? "jaja sí, te está escribiendo mi gemelo 🤖" : "Jaja sí, te está escribiendo mi gemelo 🤖", conf: 1, via: "memoria", act: "info" };
   }
-  const emo = top(s.emojis, 5);
-  const rate = Math.min(0.85, Object.values(s.emojis).reduce((a, b) => a + b, 0) / n);
-  if (emo.length && Math.random() < rate) out += " " + pick(emo);
-  return out;
-}
-
-function markov(s: Style, seed: string, target: number): string {
-  const words = [seed];
-  let cur = seed;
-  for (let i = 0; i < target * 2; i++) {
-    const next = weighted(s.chain[cur]);
-    if (!next) break;
-    if (next === "<end>") {
-      if (words.length >= Math.min(target, 3)) break;
-      continue;
-    }
-    words.push(next);
-    cur = next;
-    if (words.length >= target + 2) break;
-  }
-  return words.join(" ");
-}
-
-/** Motor local: recuperación de pares aprendidos → plantilla por intención → n-gramas. */
-export function localReply(ctx: Ctx): string {
-  const s = styleFor(ctx.peer);
-  const intent = intentOf(ctx.incoming);
-  if (intent === "botcheck") return humanize(pick(TEMPLATES.botcheck), s, intent);
-  // 1) ¿ya respondiste algo parecido en este chat (o en general)?
-  const pools = [profile.peers[ctx.peer]?.pairs || [], profile.global.pairs];
-  let best: [number, string] | null = null;
-  for (const pool of pools)
-    for (const [q, a] of pool) {
-      const sc = similarity(q, ctx.incoming) + (intentOf(q) === intent && intent !== "other" ? 0.35 : 0);
-      if (sc > 0.55 && (!best || sc > best[0])) best = [sc, a];
-    }
-  if (best && Math.random() < 0.8) return best[1];
-  // 2) plantilla por intención, en tu estilo
-  if (intent !== "other" || Math.random() < 0.5) {
-    let base = pick(TEMPLATES[intent]);
-    // 3) a veces se alarga con tu propia cadena de palabras sobre el tema
-    const kw = content(ctx.incoming).find((w) => s.chain[w]);
-    const avg = s.n ? s.words / s.n : 6;
-    if (kw && avg > 6 && Math.random() < 0.45) base += ", " + markov(s, kw, Math.round(avg / 2));
-    return humanize(base, s, intent);
-  }
-  const avg = Math.min(18, Math.max(3, s.n ? s.words / s.n : 5));
-  const seed = content(ctx.incoming).find((w) => s.chain[w]) || weighted(s.openers) || "jaja";
-  return humanize(markov(s, seed, Math.round(avg)), s, intent);
+  const prev = ctx.history.length >= 2 ? ctx.history[ctx.history.length - 2]!.text : undefined;
+  return engine.reply(ctx.incoming, ctx.peer, { ctx: prev });
 }
 
 function systemPrompt(ctx: Ctx): string {
@@ -454,7 +396,10 @@ function systemPrompt(ctx: Ctx): string {
 function examples(ctx: Ctx): string {
   const s = profile.peers[ctx.peer];
   const mine = (s?.samples || profile.global.samples).slice(-25);
-  const pairs = (s?.pairs || []).slice(-8);
+  const pairs = engine.pairs
+    .filter((p) => p.p === ctx.peer)
+    .slice(-8)
+    .map((p) => [p.q, p.a] as [string, string]);
   return [
     mine.length ? `Ejemplos reales de cómo escribe ${ctx.me.name} en este chat:\n${mine.map((m) => `- ${m}`).join("\n")}` : "",
     pairs.length ? `Cómo suele responder:\n${pairs.map(([q, a]) => `Le dicen: ${q}\nResponde: ${a}`).join("\n")}` : "",
@@ -525,7 +470,7 @@ function clean(text: string, ctx: Ctx): string {
 }
 
 /** Genera la respuesta del gemelo para `ctx` (LLM si hay key; si no o si falla, motor local). */
-export async function generateReply(ctx: Ctx): Promise<{ text: string; engine: "llm" | "local" }> {
+export async function generateReply(ctx: Ctx): Promise<{ text: string; engine: "llm" | "local"; conf?: number; via?: string; from?: string }> {
   if (profile.settings.provider !== "local" && profile.settings.apiKey) {
     try {
       const t = clean(await llmReply(ctx), ctx);
@@ -534,9 +479,9 @@ export async function generateReply(ctx: Ctx): Promise<{ text: string; engine: "
       /* fallback local */
     }
   }
-  let t = localReply(ctx);
-  for (let i = 0; i < 3 && AWAY.test(t); i++) t = localReply(ctx);
-  return { text: t, engine: "local" };
+  const r = localReply(ctx);
+  if (!r || AWAY.test(r.text)) return { text: "", engine: "local" }; // no sabe → calla
+  return { text: r.text, engine: "local", conf: r.conf, via: r.via, from: r.from };
 }
 
 /** Comprueba la API key con una petición mínima. */

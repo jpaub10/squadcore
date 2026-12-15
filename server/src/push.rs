@@ -69,9 +69,12 @@ impl Push {
         Ok(format!("{input}.{}", URL_SAFE_NO_PAD.encode(sig.to_bytes())))
     }
 
-    pub async fn notify(&self, store: &Store, user_id: &str, payload: &Value) {
+    /// Envía a todos los dispositivos suscritos del usuario. Devuelve (aceptados, total).
+    pub async fn notify(&self, store: &Store, user_id: &str, payload: &Value) -> (usize, usize) {
         let subs: Vec<_> = store.push_subs.iter().filter(|s| s.user_id == user_id).map(|s| s.clone()).collect();
         let body = payload.to_string();
+        let total = subs.len();
+        let mut ok = 0;
         for sub in subs {
             match self.send_one(&sub.endpoint, &sub.p256dh, &sub.auth, body.as_bytes()).await {
                 Ok(404) | Ok(410) => {
@@ -79,10 +82,11 @@ impl Push {
                     let _ = store.remove(PUSH_SUBS, &sub.id).await;
                 }
                 Ok(s) if s >= 400 => tracing::debug!("web push respondió {s}"),
-                Ok(_) => {}
+                Ok(_) => ok += 1,
                 Err(e) => tracing::debug!("web push falló: {e:#}"),
             }
         }
+        (ok, total)
     }
 
     async fn send_one(&self, endpoint: &str, p256dh: &str, auth: &str, payload: &[u8]) -> anyhow::Result<u16> {

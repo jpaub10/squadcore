@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, isTauri } from "../lib/api";
-import { Panel, Section } from "./Panel";
+import { Panel, Section } from "./Panel";
+import { Icon } from "./Icon";
 
 interface Asset {
   name: string;
@@ -59,7 +60,7 @@ export default function Downloads() {
     <Section title={`🤖 Android${mine === "android" ? "  · tu dispositivo" : ""}`}>
       <div className="flex flex-wrap items-center gap-2">
         <a className="btn btn-accent px-4 py-2.5 text-base" href={`https://github.com/${repo}/releases/latest/download/SquadCore-Android.apk`} rel="noreferrer">
-          📱 Descargar para Android (.apk){apk ? <span className="opacity-80"> · {mb(apk.size)}</span> : null}
+          <Icon name="phone" className="sc-lead" /> Descargar para Android (.apk){apk ? <span className="opacity-80"> · {mb(apk.size)}</span> : null}
         </a>
         <a className="btn btn-ghost" href={releasesPage} target="_blank" rel="noreferrer">
           Ver todas las versiones ↗

@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { errMsg, loadFriends, loadRooms, loadUsers, openRoom, toast, useApp } from "../lib/store";
 import type { Room } from "../lib/types";
 import { Avatar } from "./Avatar";
+import { Icon, withIcon } from "./Icon";
 
 export type ConnMode = "me" | "partners" | "custom" | "open";
 
@@ -113,7 +114,7 @@ export function ConnectionPicker(props: {
             {props.groups.map((g) => (
               <label key={g.id} className={`flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-xs ${v.groups.includes(g.id) ? "border-accent bg-accent/15" : "border-line"}`}>
                 <input type="checkbox" checked={v.groups.includes(g.id)} onChange={() => set({ groups: toggle(v.groups, g.id) })} />
-                {g.private ? "🔒" : "#"}
+                {withIcon(g.private ? "🔒" : "#")}
                 {g.name}
               </label>
             ))}
@@ -208,7 +209,7 @@ export function GroupEditor({ room, onClose }: { room?: Room; onClose: () => voi
         <input className="input" placeholder="Tema (opcional)" value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={120} disabled={!canEdit} />
         <div>
           <div className="mb-1 flex justify-between text-xs text-mute">
-            <span>✅ Incluidos ({members.length}) — el resto queda excluido y ni siquiera ve el grupo</span>
+            <span><Icon name="check" className="sc-lead" /> Incluidos ({members.length}) — el resto queda excluido y ni siquiera ve el grupo</span>
           </div>
           <div className="max-h-64 space-y-1 overflow-y-auto">
             {candidates.map((u) => {
@@ -230,7 +231,7 @@ export function GroupEditor({ room, onClose }: { room?: Room; onClose: () => voi
           </div>
           {!isAdmin && <p className="mt-1 text-[11px] text-mute">Solo puedes incluir a tus conexiones (amigos).</p>}
         </div>
-        <p className="text-[11px] text-mute">🔑 Cifrado E2EE: la llave del grupo solo se envuelve para los incluidos; si quitas a alguien, rota automáticamente.</p>
+        <p className="text-[11px] text-mute"><Icon name="key" className="sc-lead" /> Cifrado E2EE: la llave del grupo solo se envuelve para los incluidos; si quitas a alguien, rota automáticamente.</p>
         <div className="flex flex-wrap justify-end gap-2">
           {room?.private && (
             <button className="btn btn-danger mr-auto" onClick={leave}>
@@ -356,7 +357,7 @@ export function AdminMatrix() {
               <tr key={a.id} className="border-t border-line">
                 <th className="sticky left-0 z-10 bg-panel px-2 py-1 text-left font-normal whitespace-nowrap">
                   <button className="mr-1" title={a.restricted ? "Restringido: clic para abrir" : "Abierto: clic para restringir"} onClick={() => a.role !== "admin" && restrict(a)}>
-                    {a.role === "admin" ? "👑" : a.restricted ? "🔒" : "🌐"}
+                    {withIcon(a.role === "admin" ? "👑" : a.restricted ? "🔒" : "🌐")}
                   </button>
                   {a.name}
                   {a.status === "pending" && <span className="ml-1 text-[10px] text-yellow-400">pendiente</span>}
@@ -380,13 +381,13 @@ export function AdminMatrix() {
         <div className="mb-1 flex items-center justify-between">
           <b className="text-sm">Grupos</b>
           <button className="btn btn-ghost px-2 text-xs" onClick={() => setBridge({ name: "", members: [] })}>
-            🌉 Nuevo grupo puente (sin mí)
+            <Icon name="bridge" className="sc-lead" /> Nuevo grupo puente (sin mí)
           </button>
         </div>
         <ul className="space-y-1 text-sm">
           {data.groups.map((g) => (
             <li key={g.id} className="flex flex-wrap items-center gap-2 rounded bg-panel2 px-2 py-1">
-              <span>{g.private ? "🔒" : "#"}</span>
+              <span>{withIcon(g.private ? "🔒" : "#")}</span>
               <span className="font-medium">{g.icon} {g.name}</span>
               <span className="flex-1 truncate text-xs text-mute">
                 {g.private ? g.members.map((m) => people.find((p) => p.id === m)?.name || "?").join(", ") : "todo el squad no restringido" + (g.members.length ? ` + ${g.members.length} restringidos` : "")}

@@ -2,12 +2,14 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
+import pkg from "./package.json" with { type: "json" };
 
 const host = process.env.TAURI_DEV_HOST;
 const backend = process.env.SQUADCORE_BACKEND || "http://localhost:8080";
 
 export default defineConfig({
   clearScreen: false,
+  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   plugins: [
     react(),
     tailwindcss(),
@@ -15,7 +17,7 @@ export default defineConfig({
       strategies: "injectManifest",
       srcDir: "src",
       filename: "sw.ts",
-      registerType: "autoUpdate",
+      registerType: "prompt", // lib/updates.ts aplica la versión nueva en un momento seguro
       injectRegister: false,
       injectManifest: { globPatterns: ["**/*.{js,css,html,svg,png,ico,webmanifest}"] },
       manifest: {

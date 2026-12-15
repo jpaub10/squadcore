@@ -4,7 +4,8 @@ import { errMsg, loadRooms, loadUsers, setView, toast, useApp } from "../lib/sto
 import { copy, fmtRelative } from "../lib/util";
 import { Avatar } from "./Avatar";
 import { Panel, Section } from "./Panel";
-import { AdminMatrix, ConnectionPicker, defaultConn, toLinks, type ConnValue } from "./Connections";
+import { AdminMatrix, ConnectionPicker, defaultConn, toLinks, type ConnValue } from "./Connections";
+import { Icon } from "./Icon";
 
 interface AdminUser {
   id: string;
@@ -90,7 +91,7 @@ export default function Admin() {
       wide
       actions={
         <button className="btn btn-ghost" onClick={() => setView("downloads")}>
-          📲 Descargas
+          <Icon name="apps" className="sc-lead" /> Descargas
         </button>
       }
     >
@@ -158,7 +159,7 @@ export default function Admin() {
                   >
                     {u.status === "active" ? "activo" : u.status === "pending" ? "pendiente" : "suspendido"}
                   </span>
-                  {u.clone_enabled && <span className="text-[10px]">🤖</span>}
+                  {u.clone_enabled && <span className="text-[10px]"><Icon name="bot" /></span>}
                 </div>
                 <div className="truncate text-xs text-mute">
                   {u.status !== "pending" && `@${u.handle} · `}
@@ -170,7 +171,7 @@ export default function Admin() {
                 <div className="flex flex-wrap gap-1">
                   {u.status === "pending" && (
                     <button className="btn btn-accent px-2 text-xs" onClick={() => invite(u)}>
-                      🔗 Nuevo link
+                      <Icon name="link" className="sc-lead" /> Nuevo link
                     </button>
                   )}
                   <button
@@ -181,13 +182,13 @@ export default function Admin() {
                       if (n !== null) run(() => api(`/api/admin/users/${u.id}`, { method: "PATCH", body: { display_name: n, note: no ?? u.admin_note } }), "Usuario actualizado");
                     }}
                   >
-                    ✏️ Editar
+                    <Icon name="edit" className="sc-lead" /> Editar
                   </button>
                   <button className="btn btn-ghost px-2 text-xs" onClick={() => invite(u, true)}>
                     ♻️ Resetear acceso
                   </button>
                   <button className="btn btn-ghost px-2 text-xs" onClick={() => run(() => api(`/api/admin/users/${u.id}/revoke-sessions`, { method: "POST" }), "Sesiones revocadas")}>
-                    🚪 Cerrar sesiones
+                    <Icon name="logout" className="sc-lead" /> Cerrar sesiones
                   </button>
                   <button
                     className={`btn px-2 text-xs ${u.status === "suspended" ? "btn-accent" : "btn-danger"}`}
@@ -204,7 +205,7 @@ export default function Admin() {
                       run(() => api(`/api/admin/users/${u.id}`, { method: "DELETE" }), "Usuario eliminado")
                     }
                   >
-                    🗑️
+                    <Icon name="trash" />
                   </button>
                 </div>
               )}

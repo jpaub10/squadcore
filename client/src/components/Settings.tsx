@@ -13,6 +13,7 @@ import { identity } from "../crypto/keyring";
 import { regenerateKeys, vaultFor } from "../crypto/session";
 import { Avatar } from "./Avatar";
 import { Panel, Section } from "./Panel";
+import { Icon } from "./Icon";
 
 const THEMES: { id: ThemeId; name: string; colors: string[] }[] = [
   { id: "wa-night", name: "WhatsApp Nocturno", colors: ["#0b141a", "#005c4b", "#00a884"] },
@@ -267,7 +268,7 @@ export default function Settings() {
               await logout();
             }}
           >
-            🚪 Cerrar sesión en todos los dispositivos
+            <Icon name="logout" className="sc-lead" /> Cerrar sesión en todos los dispositivos
           </button>
           <button className="btn btn-danger" onClick={logout}>
             Cerrar sesión
@@ -295,11 +296,11 @@ function E2EEPanel({ uid, handle }: { uid: string; handle: string }) {
           <code className="mt-1 block rounded bg-panel2 p-2 font-mono text-xs break-all">{fingerprint(b64(id.xPk), b64(id.edPk))}</code>
         </div>
       ) : (
-        <p className="text-yellow-400">⚠️ Este dispositivo no tiene tus llaves desbloqueadas.</p>
+        <p className="text-yellow-400"><Icon name="warning" className="sc-lead" /> Este dispositivo no tiene tus llaves desbloqueadas.</p>
       )}
       {!show ? (
         <button className="btn btn-ghost" onClick={() => setShow(true)}>
-          🔑 Regenerar llaves E2EE
+          <Icon name="key" className="sc-lead" /> Regenerar llaves E2EE
         </button>
       ) : (
         <form

@@ -7,6 +7,7 @@
 pub fn run() {
   tauri::Builder::default()
     .plugin(tauri_plugin_notification::init())
+    .plugin(tauri_plugin_opener::init())
     .setup(|app| {
       if cfg!(debug_assertions) {
         app.handle().plugin(
@@ -16,7 +17,11 @@ pub fn run() {
         )?;
       }
       #[cfg(desktop)]
-      desktop::tray(app)?;
+      {
+        desktop::tray(app)?;
+        app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+        app.handle().plugin(tauri_plugin_process::init())?;
+      }
       Ok(())
     })
     .on_window_event(|_window, _event| {

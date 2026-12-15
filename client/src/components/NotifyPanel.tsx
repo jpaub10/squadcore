@@ -1,8 +1,9 @@
 // 🔔 Ajustes de notificaciones: permiso del dispositivo, push web y modo detallado/discreto.
 import { useEffect, useState } from "react";
 import { isTauri } from "../lib/api";
-import { notifyPermission, requestNotify } from "../lib/notify";
+import { activateNotify, notifyPermission, testNotify } from "../lib/notify";
 import { errMsg, toast, updatePrefs, useApp } from "../lib/store";
+import { Icon } from "./Icon";
 
 const MODES: ["detailed" | "discreet" | "off", string, string][] = [
   ["detailed", "📝 Detallado", "Nombre + texto del mensaje (descifrado en tu dispositivo)"],
@@ -21,12 +22,12 @@ export function NotifyPanel({ push, togglePush }: { push: string; togglePush: ()
   const muted = (prefs.muted || []).filter((id) => rooms[id]);
   const active = isTauri ? perm === "granted" : push === "on" || perm === "granted";
 
+  const vapid = useApp((s) => s.vapid);
   async function activate() {
     try {
-      if (!isTauri && push !== "unsupported" && push !== "on") await togglePush();
-      const ok = await requestNotify();
+      const r = await activateNotify(vapid);
       setPerm(await notifyPermission());
-      toast(ok ? "🔔 Notificaciones activadas en este dispositivo" : "No se concedió el permiso de notificaciones");
+      toast(r.ok ? `🔔 ${r.msg}` : r.msg);
     } catch (e) {
       toast(errMsg(e));
     }
@@ -40,7 +41,12 @@ export function NotifyPanel({ push, togglePush }: { push: string; togglePush: ()
         </span>
         {!active && perm !== "denied" && (
           <button className="btn btn-accent" onClick={activate}>
-            🔔 Activar Notificaciones
+            <Icon name="bell" className="sc-lead" /> Activar Notificaciones
+          </button>
+        )}
+        {active && (
+          <button className="btn btn-ghost text-xs" onClick={() => testNotify().then((m) => toast(`🔔 ${m}`)).catch((e) => toast(errMsg(e)))}>
+            Enviar notificación de prueba
           </button>
         )}
         {!isTauri && push === "on" && (

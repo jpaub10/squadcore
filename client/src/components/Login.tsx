@@ -4,7 +4,8 @@ import { afterLogin, errMsg } from "../lib/store";
 import { authKey } from "../crypto/identity";
 import { VaultMismatch, unlockWithPassword } from "../crypto/session";
 import { RegenerateKeys } from "./Unlock";
-import type { Role, User } from "../lib/types";
+import type { Role, User } from "../lib/types";
+import { Icon } from "./Icon";
 
 export function Logo({ size = 56 }: { size?: number }) {
   return <img src="/icons/icon.svg" width={size} height={size} alt="SquadCore" className="rounded-2xl" />;
@@ -114,7 +115,7 @@ export default function Login() {
         <button className="btn btn-accent w-full py-2.5" disabled={busy}>
           {busy ? status || "Entrando…" : "Entrar"}
         </button>
-        <p className="text-center text-[11px] text-mute">🔒 Mensajes cifrados de extremo a extremo (X25519 · Ed25519 · AES-256-GCM)</p>
+        <p className="text-center text-[11px] text-mute"><Icon name="lock" className="sc-lead" /> Mensajes cifrados de extremo a extremo (X25519 · Ed25519 · AES-256-GCM)</p>
         <p className="text-center text-xs text-mute">¿No tienes cuenta? Pide un link de invitación al admin.</p>
       </form>
     </div>

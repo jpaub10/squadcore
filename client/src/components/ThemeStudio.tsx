@@ -18,6 +18,7 @@ import {
 import CodeEditor from "./CodeEditor";
 import { appTemplate, currentVars, downloadText, pickCssFile, wallTemplate } from "../lib/css-templates";
 import { Panel, Section } from "./Panel";
+import { Icon, withIcon } from "./Icon";
 
 const CSS_TEMPLATES: Record<string, string> = {
   "✨ Neón glow": `/* Burbujas con brillo neón animado */
@@ -198,13 +199,13 @@ export default function ThemeStudio() {
       wide
       actions={
         <button className="btn btn-ghost" onClick={() => setView("settings")}>
-          ⚙️ Ajustes
+          <Icon name="settings" className="sc-lead" /> Ajustes
         </button>
       }
     >
       {isSafeMode() && (
         <div className="card flex items-center gap-2 border-yellow-500/50 p-3 text-sm">
-          🛟 Modo seguro activo: tu CSS/JSON está desactivado.
+          <Icon name="lifebuoy" className="sc-lead" /> Modo seguro activo: tu CSS/JSON está desactivado.
           <button className="btn btn-ghost ml-auto" onClick={toggleSafeMode}>
             Reactivar
           </button>
@@ -215,7 +216,7 @@ export default function ThemeStudio() {
           <div className="flex flex-wrap items-center gap-1.5">
             {(["css", "json", "help"] as const).map((t) => (
               <button key={t} className={`btn ${tab === t ? "btn-accent" : "btn-ghost"}`} onClick={() => setTab(t)}>
-                {t === "css" ? "🎨 Custom CSS" : t === "json" ? "🧩 squadcore-theme.json" : "📖 Referencia"}
+                {withIcon(t === "css" ? "🎨 Custom CSS" : t === "json" ? "🧩 squadcore-theme.json" : "📖 Referencia")}
               </button>
             ))}
             <label className="ml-auto flex items-center gap-2 text-sm">
@@ -227,21 +228,21 @@ export default function ThemeStudio() {
             <>
               <div className="flex flex-wrap gap-1.5">
                 <button className="btn btn-ghost text-xs" onClick={() => downloadText("squadcore-app-template.css", appTemplate(currentVars()))} title="Archivo .css comentado con todas las variables y selectores reales">
-                  📥 Descargar Plantilla CSS Base
+                  <Icon name="download" className="sc-lead" /> Descargar Plantilla CSS Base
                 </button>
                 <button className="btn btn-ghost text-xs" onClick={() => downloadText("squadcore-wall-template.css", wallTemplate())}>
-                  📥 Plantilla CSS del Muro
+                  <Icon name="download" className="sc-lead" /> Plantilla CSS del Muro
                 </button>
                 <button className="btn btn-ghost text-xs" onClick={importCss}>
-                  📤 Subir / Importar .css
+                  <Icon name="upload" className="sc-lead" /> Subir / Importar .css
                 </button>
                 {css.trim() && (
                   <button className="btn btn-ghost text-xs" onClick={() => downloadText("mi-squadcore.css", css)}>
-                    💾 Descargar mi CSS
+                    <Icon name="save" className="sc-lead" /> Descargar mi CSS
                   </button>
                 )}
                 <button className="btn btn-ghost text-xs" onClick={resetCss}>
-                  🔄 Restaurar CSS por defecto
+                  <Icon name="sync" className="sc-lead" /> Restaurar CSS por defecto
                 </button>
               </div>
               <CodeEditor lang="css" value={css} onChange={setCss} placeholder="/* Escribe cualquier CSS: @keyframes, backdrop-filter, clip-path, cursores, scrollbars… */" />
@@ -258,7 +259,7 @@ export default function ThemeStudio() {
             <>
               <CodeEditor lang="json" value={json} onChange={setJson} placeholder="{ }" />
               <button className="btn btn-ghost text-xs" onClick={() => setJson(JSON.stringify({ ...THEME_TEMPLATE, author: me.display_name }, null, 2))}>
-                📄 Insertar plantilla completa (layout + overrides)
+                <Icon name="file" className="sc-lead" /> Insertar plantilla completa (layout + overrides)
               </button>
             </>
           )}
@@ -267,7 +268,7 @@ export default function ThemeStudio() {
           {errors.length > 0 ? (
             <div className="space-y-1 rounded-lg bg-red-500/10 p-3 text-sm text-red-400">
               {errors.map((e, i) => (
-                <div key={i}>⚠️ {e}</div>
+                <div key={i}><Icon name="warning" className="sc-lead" /> {e}</div>
               ))}
             </div>
           ) : (
@@ -276,10 +277,10 @@ export default function ThemeStudio() {
 
           <div className="flex flex-wrap gap-2">
             <button className="btn btn-accent" onClick={apply} disabled={busy || localErrors.length > 0}>
-              {busy ? "Guardando…" : "⚡ Aplicar al instante"}
+              {withIcon(busy ? "Guardando…" : "⚡ Aplicar al instante")}
             </button>
             <button className="btn btn-ghost" onClick={restore} disabled={!hasBackup}>
-              ↺ Restaurar respaldo
+              <Icon name="undo" className="sc-lead" /> Restaurar respaldo
             </button>
             {dirty && (
               <button
@@ -317,10 +318,10 @@ export default function ThemeStudio() {
           <Section title="📦 Compartir">
             <div className="flex flex-wrap gap-2">
               <button className="btn btn-ghost" onClick={download}>
-                📤 Exportar mi tema
+                <Icon name="upload" className="sc-lead" /> Exportar mi tema
               </button>
               <button className="btn btn-ghost" onClick={() => fileRef.current?.click()}>
-                📥 Importar .squadtheme.json
+                <Icon name="download" className="sc-lead" /> Importar .squadtheme.json
               </button>
               <input
                 ref={fileRef}
@@ -337,7 +338,7 @@ export default function ThemeStudio() {
             <div className="mt-3">
               {friendThemes === null ? (
                 <button className="btn btn-ghost w-full" onClick={loadFriendThemes}>
-                  🎨 Ver temas que comparte el squad
+                  <Icon name="palette" className="sc-lead" /> Ver temas que comparte el squad
                 </button>
               ) : friendThemes.length === 0 ? (
                 <p className="text-sm text-mute">Nadie ha compartido su tema todavía.</p>
@@ -345,7 +346,7 @@ export default function ThemeStudio() {
                 <div className="space-y-1">
                   {friendThemes.map((f) => (
                     <button key={f.id} className="btn btn-ghost w-full justify-between" onClick={() => cloneFrom(f.id, f.name)}>
-                      <span>🎨 Tema de {f.name}</span>
+                      <span><Icon name="palette" className="sc-lead" /> Tema de {f.name}</span>
                       <span className="text-xs text-mute">probar</span>
                     </button>
                   ))}
@@ -377,7 +378,7 @@ function Preview({ bubble }: { bubble: string }) {
             <span className="sc-time opacity-50">[21:04]</span> <span className="text-accent2">&lt;lil_t&gt;</span> ¿jugamos hoy? 🎮
           </div>
           <div className="sc-msg font-mono">
-            <span className="sc-time opacity-50">[21:05]</span> <span className="text-accent">&lt;yo&gt;</span> va, a las 10 🔥 <span className="sc-lock">🔒</span>
+            <span className="sc-time opacity-50">[21:05]</span> <span className="text-accent">&lt;yo&gt;</span> va, a las 10 🔥 <span className="sc-lock"><Icon name="lock" /></span>
           </div>
         </>
       ) : (

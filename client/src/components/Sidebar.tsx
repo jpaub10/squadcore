@@ -5,22 +5,23 @@ import type { Room, SectionId } from "../lib/types";
 import { copy, fmtTime, roomIcon, roomTitle } from "../lib/util";
 import { Avatar } from "./Avatar";
 import { GroupEditor } from "./Connections";
+import { Icon, withIcon, type IconName } from "./Icon";
 
 const SECTION_LABEL: Record<SectionId, string> = {
   groups: "Salas del squad",
   dms: "Mensajes directos",
   self: "Yo a Yo",
-  archived: "📦 Archivados",
+  archived: "Archivados",
 };
 
-export const NAV: { view: View; icon: string; label: string; admin?: boolean }[] = [
-  { view: "chat", icon: "💬", label: "Chats" },
-  { view: "friends", icon: "👥", label: "Amigos" },
-  { view: "wall", icon: "🖼️", label: "Mi muro" },
-  { view: "calendar", icon: "📅", label: "Calendario" },
-  { view: "downloads", icon: "📲", label: "Apps" },
-  { view: "settings", icon: "⚙️", label: "Ajustes" },
-  { view: "admin", icon: "🛡️", label: "Admin", admin: true },
+export const NAV: { view: View; icon: IconName; label: string; admin?: boolean }[] = [
+  { view: "chat", icon: "chat", label: "Chats" },
+  { view: "friends", icon: "friends", label: "Amigos" },
+  { view: "wall", icon: "wall", label: "Mi muro" },
+  { view: "calendar", icon: "calendar", label: "Calendario" },
+  { view: "downloads", icon: "apps", label: "Apps" },
+  { view: "settings", icon: "settings", label: "Ajustes" },
+  { view: "admin", icon: "admin", label: "Admin", admin: true },
 ];
 
 export default function Sidebar() {
@@ -141,14 +142,14 @@ export default function Sidebar() {
             className={`relative flex-1 rounded-md py-1.5 text-lg transition hover:bg-panel2 ${view === n.view ? "bg-panel2" : ""}`}
             title={n.label}
           >
-            {n.icon}
+            <Icon name={n.icon} />
             {n.view === "friends" && pendingFriends > 0 && <span className="absolute top-0.5 right-1 h-2 w-2 rounded-full bg-accent2" />}
           </button>
         ))}
       </nav>
 
       <div className="px-3 py-2">
-        <input className="input" placeholder="🔎 Buscar chats…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="input" placeholder="Buscar chats…" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
 
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto pb-2">
@@ -163,10 +164,10 @@ export default function Sidebar() {
                 </button>
                 <span className="flex gap-0.5 opacity-0 transition group-hover:opacity-100">
                   <button disabled={si === 0} onClick={() => moveSection(sec, -1)} className="px-1 hover:text-fg disabled:opacity-30" title="Subir sección">
-                    ↑
+                    <Icon name="up" />
                   </button>
                   <button disabled={si === prefs.sections.length - 1} onClick={() => moveSection(sec, 1)} className="px-1 hover:text-fg disabled:opacity-30" title="Bajar sección">
-                    ↓
+                    <Icon name="down" />
                   </button>
                 </span>
                 {sec === "groups" && (
@@ -217,7 +218,7 @@ export default function Sidebar() {
             onClick={() => (n.view === "wall" ? setState({ view: "wall", wallUser: me.id, mobileMain: true }) : setView(n.view))}
             className="relative flex flex-1 flex-col items-center py-2 text-xl"
           >
-            {n.icon}
+            <Icon name={n.icon} />
             <span className="text-[10px] text-mute">{n.label}</span>
             {n.view === "friends" && pendingFriends > 0 && <span className="absolute top-1 right-1/4 h-2 w-2 rounded-full bg-accent2" />}
           </button>
@@ -301,7 +302,7 @@ function RoomList(props: {
               </div>
               <div className="flex items-center gap-1">
                 <span className={`truncate text-xs ${typers.length ? "text-accent" : "text-mute"}`}>
-                  {typers.length ? "escribiendo…" : r.last_preview || r.topic || " "}
+                  {typers.length ? "escribiendo…" : withIcon(r.last_preview || r.topic || " ")}
                 </span>
                 {r.unread > 0 && (
                   <span className="ml-auto shrink-0 rounded-full bg-accent px-1.5 text-[10px] font-bold text-onaccent">{r.unread > 99 ? "99+" : r.unread}</span>
@@ -310,13 +311,13 @@ function RoomList(props: {
             </div>
             <span className="absolute top-1 right-1 hidden gap-0.5 rounded bg-panel px-0.5 text-xs shadow group-hover:flex">
               <button disabled={i === 0} onClick={(e) => (e.stopPropagation(), props.onMove(section, r.id, -1))} className="px-1 disabled:opacity-30" title="Subir">
-                ↑
+                <Icon name="up" />
               </button>
               <button disabled={i === rooms.length - 1} onClick={(e) => (e.stopPropagation(), props.onMove(section, r.id, 1))} className="px-1 disabled:opacity-30" title="Bajar">
-                ↓
+                <Icon name="down" />
               </button>
               <button onClick={(e) => (e.stopPropagation(), props.onArchive(r.id))} className="px-1" title={props.archived ? "Desarchivar" : "Archivar"}>
-                {props.archived ? "📤" : "📦"}
+                <Icon name={props.archived ? "upload" : "package"} />
               </button>
             </span>
           </li>

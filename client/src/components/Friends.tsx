@@ -5,6 +5,7 @@ import { copy } from "../lib/util";
 import { Avatar } from "./Avatar";
 import { Panel, Section } from "./Panel";
 import { ConnectionPicker, defaultConn, type ConnValue } from "./Connections";
+import { Icon } from "./Icon";
 
 export default function Friends() {
   const me = useApp((s) => s.me)!;
@@ -86,7 +87,7 @@ export default function Friends() {
             />
           )}
         </form>
-        {me.restricted && <p className="mt-2 text-xs text-yellow-400">🔒 Tu cuenta tiene descubrimiento restringido: solo puedes conectar con quien te asigne el admin.</p>}
+        {me.restricted && <p className="mt-2 text-xs text-yellow-400"><Icon name="lock" className="sc-lead" /> Tu cuenta tiene descubrimiento restringido: solo puedes conectar con quien te asigne el admin.</p>}
       </Section>
 
       {friends.incoming.length > 0 && (
@@ -131,7 +132,7 @@ export default function Friends() {
                   💬
                 </button>
                 <button className="btn btn-ghost px-2" onClick={() => openWall(id)} title="Ver muro">
-                  🖼️
+                  <Icon name="wall" />
                 </button>
                 <button className="btn btn-ghost px-2" onClick={() => unfriend(id)} title="Quitar">
                   ✕
@@ -153,7 +154,7 @@ export default function Friends() {
                   <div className="text-xs text-mute">@{u.handle}</div>
                 </div>
                 <button className="btn btn-ghost px-2" onClick={() => openWall(u.id)}>
-                  🖼️
+                  <Icon name="wall" />
                 </button>
                 {outgoing.has(u.id) ? (
                   <span className="text-xs text-mute">pendiente…</span>

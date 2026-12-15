@@ -16,6 +16,9 @@ import Unlock from "./components/Unlock";
 import ThemeStudio from "./components/ThemeStudio";
 import TopNav from "./components/TopNav";
 import { Logo } from "./components/Login";
+import { Icon } from "./components/Icon";
+import { UpdateBanner } from "./components/UpdateBanner";
+import { NotifyPrompt } from "./components/NotifyPrompt";
 
 function useThemeEngine() {
   const prefs = useApp((s) => s.prefs);
@@ -162,7 +165,7 @@ export default function App() {
           onClick={() => setDrawer(!drawer)}
           title="Chats"
         >
-          💬
+          <Icon name="chat" />
         </button>
       )}
       <main className={`sc-main main-area ${mobileMain ? "flex" : "hidden"} min-h-0 min-w-0 flex-1 flex-col md:flex`}>
@@ -170,6 +173,8 @@ export default function App() {
       </main>
       {palette && <Palette />}
       <Toast />
+      <UpdateBanner />
+      <NotifyPrompt />
     </div>
   );
 }

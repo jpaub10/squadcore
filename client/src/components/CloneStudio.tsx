@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { DEFAULT_MODEL, generateReply, knownPeers, peerKey, peerStats, resetClone, saveSettings, settings, stats, testProvider, type Ctx, type Provider } from "../lib/clone";
 import { cloneContext, errMsg, learnFromHistory, toast, useApp } from "../lib/store";
 import { roomTitle } from "../lib/util";
+import { Icon, withIcon } from "./Icon";
 
 export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: boolean; onToggle: (v: boolean) => void; ghost: boolean; onGhost: (v: boolean) => void }) {
   const me = useApp((s) => s.me)!;
@@ -56,7 +57,14 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
     const t0 = performance.now();
     try {
       const r = await generateReply(ctx);
-      setSim((s) => ({ ...s, a: r.text, engine: `${r.engine === "llm" ? cfg.provider : "motor local"} · ${Math.round(performance.now() - t0)} ms`, busy: false }));
+      const ms = Math.round(performance.now() - t0);
+      const how =
+        r.engine === "llm"
+          ? cfg.provider
+          : r.text
+            ? `motor local · ${r.via === "memoria" ? "de memoria" : "por patrón"} · confianza ${Math.round((r.conf || 0) * 100)}%${r.from ? ` · aprendido de “${r.from.slice(0, 50)}”` : ""}`
+            : `motor local · aún no sabe qué responderías a esto (${st.pairs} pares aprendidos) → el gemelo no contesta`;
+      setSim((s) => ({ ...s, a: r.text || "∅ (no responde)", engine: `${how} · ${ms} ms`, busy: false }));
     } catch (e) {
       setSim((s) => ({ ...s, a: errMsg(e), busy: false }));
     }
@@ -79,7 +87,7 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
       <div className="grid gap-2 sm:grid-cols-4">
         {[
           ["Mensajes aprendidos", `${st.messages_learned}${st.ready ? " ✅" : ""}`],
-          ["Chats con perfil propio", String(st.peers)],
+          ["Pares aprendidos", `${st.pairs}${st.pairs < 15 ? " (mín. 15)" : ""}`],
           ["Palabras / mensaje", st.avg_words.toFixed(1)],
           ["Emojis", st.emojis.join(" ") || "—"],
         ].map(([k, v]) => (
@@ -91,7 +99,7 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
       </div>
       <div className="flex flex-wrap gap-2">
         <button className="btn btn-accent" disabled={!!learning} onClick={learn}>
-          {learning || "📚 Aprender de mis chats"}
+          {withIcon(learning || "📚 Aprender de mis chats")}
         </button>
         <label className="flex items-center gap-2 text-xs">
           <input type="checkbox" checked={cfg.groups} onChange={(e) => update({ groups: e.target.checked })} />
@@ -100,13 +108,13 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
       </div>
 
       <div className="space-y-2 rounded-lg border border-line p-3">
-        <b>🏷️ Etiqueta</b>
+        <b><Icon name="tag" className="sc-lead" /> Etiqueta</b>
         <div className="flex flex-wrap gap-2">
           <button className={`btn px-3 text-xs ${!ghost ? "btn-accent" : "btn-ghost"}`} onClick={() => onGhost(false)}>
-            🤖 Etiqueta discreta en cada mensaje
+            <Icon name="bot" className="sc-lead" /> Etiqueta discreta en cada mensaje
           </button>
           <button className={`btn px-3 text-xs ${ghost ? "btn-accent" : "btn-ghost"}`} onClick={() => onGhost(true)}>
-            👻 Modo fantasma discreto
+            <Icon name="ghost" className="sc-lead" /> Modo fantasma discreto
           </button>
         </div>
         <p className="text-[11px] text-mute">
@@ -117,7 +125,7 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
       </div>
 
       <div className="space-y-2 rounded-lg border border-line p-3">
-        <b>⚙️ Motor</b>
+        <b><Icon name="settings" className="sc-lead" /> Motor</b>
         <div className="flex flex-wrap gap-2">
           {(
             [
@@ -163,7 +171,7 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
       </div>
 
       <div className="space-y-2 rounded-lg border border-line p-3">
-        <b>👥 Memoria por interlocutor</b>
+        <b><Icon name="users" className="sc-lead" /> Memoria por interlocutor</b>
         <p className="text-[11px] text-mute">Lo que aprendió de cómo escribes en cada chat + una nota opcional de relación/tono (p. ej. “es mi hermano, nos tratamos de loco, mucho sarcasmo”).</p>
         <div className="max-h-72 space-y-2 overflow-y-auto">
           {peers.map((p) => (
@@ -192,7 +200,7 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
       </div>
 
       <div className="space-y-2 rounded-lg border border-line p-3">
-        <b>🧪 Simulador de prueba en vivo</b>
+        <b><Icon name="lab" className="sc-lead" /> Simulador de prueba en vivo</b>
         <p className="text-[11px] text-mute">Escribe como si fueras tu amigo en ese chat: verás qué respondería tu gemelo (no se envía nada).</p>
         <div className="flex flex-wrap gap-2">
           <select className="input w-auto text-xs" value={sim.room} onChange={(e) => setSim({ ...sim, room: e.target.value })}>
@@ -209,7 +217,7 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
         </div>
         {sim.a && (
           <div className="rounded-lg bg-mine p-2">
-            <span className="mr-1 text-[10px] opacity-60">🤖</span>
+            <span className="mr-1 text-[10px] opacity-60"><Icon name="bot" /></span>
             {sim.a}
             <div className="mt-1 text-[10px] text-mute">{sim.engine}</div>
           </div>

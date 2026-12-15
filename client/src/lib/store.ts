@@ -340,14 +340,22 @@ export function updatePrefs(patch: Partial<Prefs>) {
 
 /** Envía (cifrado E2EE) un mensaje desde este dispositivo. */
 export async function sendChat(roomId: string, text: string, replyTo: Message | null, files: File[] = []) {
-  const m = await sendMessage(roomId, { text, replyTo, files }, getState().users);
+  const r0 = getState().rooms[roomId];
+  const me0 = getState().me;
+  // DM con el otro conectado ahora → los adjuntos viajan solo P2P (sin copia en el servidor)
+  const other = r0?.kind === "dm" ? r0.members.find((u) => u !== me0?.id) : undefined;
+  const p2pOnly = !!other && !!getState().users[other]?.online;
+  const m = await sendMessage(roomId, { text, replyTo, files, p2pOnly }, getState().users);
   upsertMessage(m);
   const room = getState().rooms[roomId];
   const me = getState().me;
   if (room && me && room.kind !== "self" && text) {
     // aprende cómo respondes EN ESTE CHAT: tu mensaje + lo último que te escribieron antes
-    const prev = [...(getState().messages[roomId] || [])].reverse().find((x) => x.id !== m.id && x.author_id !== me.id && !x.bot && x.raw);
-    cloneLearn(plainText(text), peerKey(room, me.id), prev && Date.now() - prev.ts < 30 * 60_000 ? plainText(prev.raw || "") : undefined);
+    const list = getState().messages[roomId] || [];
+    const prev = [...list].reverse().find((x) => x.id !== m.id && x.author_id !== me.id && !x.bot && x.raw);
+    const fresh = prev && Date.now() - prev.ts < 30 * 60_000;
+    const before = fresh ? list[list.indexOf(prev) - 1] : undefined;
+    cloneLearn(plainText(text), peerKey(room, me.id), fresh ? plainText(prev.raw || "") : undefined, before?.raw ? plainText(before.raw) : undefined);
   }
   return m;
 }
@@ -372,14 +380,27 @@ export async function learnFromHistory(onProgress?: (done: number, total: number
       if (!res.has_more) break;
     }
     all.sort((a, b) => a.ts - b.ts);
-    const items: { text: string; peer: string; prompt?: string }[] = [];
+    const items: { text: string; peer: string; prompt?: string; ctx?: string; ts?: number }[] = [];
     let lastOther: Message | undefined;
+    let beforeOther: Message | undefined;
+    let prevMsg: Message | undefined;
     for (const m of all) {
       if (!m.raw || m.deleted) continue;
       if (m.author_id === me.id && !m.bot) {
-        items.push({ text: plainText(m.raw), peer: peerKey(r, me.id), prompt: lastOther && m.ts - lastOther.ts < 30 * 60_000 ? plainText(lastOther.raw || "") : undefined });
+        const fresh = lastOther && m.ts - lastOther.ts < 30 * 60_000;
+        items.push({
+          text: plainText(m.raw),
+          peer: peerKey(r, me.id),
+          prompt: fresh ? plainText(lastOther!.raw || "") : undefined,
+          ctx: fresh && beforeOther?.raw ? plainText(beforeOther.raw) : undefined,
+          ts: m.ts,
+        });
         lastOther = undefined;
-      } else if (m.author_id !== me.id) lastOther = m;
+      } else if (m.author_id !== me.id && !m.bot) {
+        beforeOther = prevMsg;
+        lastOther = m;
+      }
+      prevMsg = m;
     }
     learnBatch(items);
     learned += items.length;
@@ -445,10 +466,15 @@ function maybeCloneReply(m: Message) {
   if (!ctx) return void cloneBusy.delete(room.id);
   // retardo humano: 2.5–6 s "escribiendo…"
   const delay = 2500 + Math.random() * 3500;
-  const typing = window.setTimeout(() => socket.send({ type: "typing", room: room.id, active: true }), 700);
+  const t0 = Date.now();
+  let typing: number | undefined;
   (async () => {
     try {
-      const [{ text }] = await Promise.all([generateReply(ctx), new Promise((r) => window.setTimeout(r, delay))]);
+      // primero decide (el motor local es instantáneo): si no sabe qué responderías, ni siquiera "escribe"
+      const { text } = await generateReply(ctx);
+      if (!text) return;
+      typing = window.setTimeout(() => socket.send({ type: "typing", room: room.id, active: true }), Math.max(0, 700 - (Date.now() - t0)));
+      await new Promise((r) => window.setTimeout(r, Math.max(0, delay - (Date.now() - t0))));
       // si mientras tanto respondiste tú (o llegó otro mensaje tuyo), no enviar
       const latest = (getState().messages[room.id] || []).at(-1);
       if (latest && latest.author_id === me.id && latest.id !== m.id) return;
@@ -458,8 +484,10 @@ function maybeCloneReply(m: Message) {
     } catch {
       /* otro dispositivo tuyo ya respondió (409) o la sala rotó */
     } finally {
-      window.clearTimeout(typing);
-      socket.send({ type: "typing", room: room.id, active: false });
+      if (typing !== undefined) {
+        window.clearTimeout(typing);
+        socket.send({ type: "typing", room: room.id, active: false });
+      }
       cloneBusy.delete(room.id);
     }
   })();

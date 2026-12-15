@@ -24,6 +24,8 @@ export interface EncAttachment {
   k: string;
   n: string;
   mime: string;
+  /** SHA-256 del archivo CIFRADO (id para la transferencia P2P y verificación de integridad) */
+  fh?: string;
 }
 
 export interface MsgPayload {
@@ -145,6 +147,15 @@ async function imageSize(file: Blob): Promise<{ w: number; h: number }> {
 }
 
 const fileCache = new Map<string, Promise<string>>();
+
+/** Descifra y valida un adjunto ya descargado (formato SCE1) → blob: URL. */
+export async function decryptFileBytes(buf: Uint8Array, a: Pick<EncAttachment, "k" | "mime">): Promise<string> {
+  if (buf.length < 4 + 12 + 16 || td.decode(buf.subarray(0, 4)) !== "SCE1") throw new Error("archivo inválido");
+  const plain = await open(unb64(a.k), buf.subarray(4, 16), buf.subarray(16), "sc-file-v1");
+  const t = sniffImage(plain);
+  if (!t || t.mime !== a.mime) throw new Error("el contenido no coincide con el tipo declarado");
+  return URL.createObjectURL(new Blob([plain], { type: t.mime }));
+}
 
 /** Descarga, descifra y valida un adjunto; devuelve un blob: URL para <img>. */
 export function decryptFileUrl(src: string, a: EncAttachment): Promise<string> {

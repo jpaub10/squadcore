@@ -7,7 +7,8 @@ import { fmtRelative } from "../lib/util";
 import { Avatar } from "./Avatar";
 import CodeEditor from "./CodeEditor";
 import { downloadText, pickCssFile, wallTemplate } from "../lib/css-templates";
-import { safeUrl as safeHttpsUrl, scopeWallCss } from "../lib/css-sanitize";
+import { safeUrl as safeHttpsUrl, scopeWallCss } from "../lib/css-sanitize";
+import { Icon, withIcon } from "./Icon";
 import {
   GRADIENT_PRESETS,
   NEUTRAL,
@@ -205,18 +206,18 @@ function WallPage({ uid, editable }: { uid: string; editable: boolean }) {
         </div>
         {!editable && (
           <button className="btn btn-accent" onClick={() => openDm(owner.id)}>
-            💬 Mensaje
+            <Icon name="chat" className="sc-lead" /> Mensaje
           </button>
         )}
         {editable && !edit && (
           <button className="btn btn-accent" onClick={() => setEdit(true)}>
-            ✏️ Editar collage
+            <Icon name="edit" className="sc-lead" /> Editar collage
           </button>
         )}
         {editable && edit && (
           <>
             <button className="btn btn-accent" disabled={!dirty} onClick={save}>
-              💾 Guardar
+              <Icon name="save" className="sc-lead" /> Guardar
             </button>
             <button
               className="btn btn-ghost"
@@ -403,7 +404,7 @@ function Item(props: {
         <div className="flex h-full flex-col justify-center rounded border-2 border-[#3c3] bg-[#111] px-3 font-mono text-[#3f3] shadow-[0_0_12px_#3c38]" style={{ color }}>
           <div className="text-[10px] opacity-70">▶ NOW PLAYING</div>
           <div className="marquee text-sm">
-            <span>{it.content || "🎵 …"}</span>
+            <span>{withIcon(it.content || "🎵 …")}</span>
           </div>
         </div>
       );
@@ -589,7 +590,7 @@ function Toolbar(props: {
             </>
           )}
           <button className="btn btn-danger ml-auto px-2" onClick={() => props.remove(s.id)}>
-            🗑️
+            <Icon name="trash" />
           </button>
           {(s.kind === "text" || s.kind === "marquee" || s.kind === "song" || s.kind === "mood") && (
             <textarea
@@ -626,10 +627,10 @@ function Toolbar(props: {
                 🎞️ GIF
               </button>
               <button className="btn btn-ghost" onClick={() => props.addMedia("image")}>
-                📷 Foto
+                <Icon name="camera" className="sc-lead" /> Foto
               </button>
               <button className="btn btn-ghost" onClick={() => props.addMedia("sticker")}>
-                ⭐ Sticker
+                <Icon name="star" className="sc-lead" /> Sticker
               </button>
               <button className="btn btn-ghost" onClick={() => props.addItem("text", "escribe algo ✨")}>
                 🔤 Texto
@@ -638,7 +639,7 @@ function Toolbar(props: {
                 〰️ Marquesina
               </button>
               <button className="btn btn-ghost" onClick={() => props.addItem("song", "Artista – Canción")}>
-                🎵 Canción
+                <Icon name="music" className="sc-lead" /> Canción
               </button>
               <button className="btn btn-ghost" onClick={() => props.addItem("mood")}>
                 😶 Mood
@@ -650,7 +651,7 @@ function Toolbar(props: {
                 👯 Top Amigos
               </button>
               <button className="btn btn-ghost" onClick={() => props.addItem("guestbook")}>
-                📖 Guestbook
+                <Icon name="book" className="sc-lead" /> Guestbook
               </button>
             </div>
           )}
@@ -778,10 +779,10 @@ function WallCssEditor({ wall, setWall }: { wall: Wall; setWall: (w: Wall) => vo
 [data-kind="sticker"] { animation: flota 3s ease-in-out infinite; }
 .sc-wall-canvas { filter: saturate(1.4); cursor: url("https://res.cloudinary.com/…/cursor.png"), auto; }`}
       />
-      {err ? <p className="text-xs text-red-400">⚠️ {err}</p> : <p className="text-xs text-mute">✓ Encapsulado en tu muro · vista previa en vivo · se guarda con 💾</p>}
+      {err ? <p className="text-xs text-red-400"><Icon name="warning" className="sc-lead" /> {err}</p> : <p className="text-xs text-mute">✓ Encapsulado en tu muro · vista previa en vivo · se guarda con 💾</p>}
       <div className="flex flex-wrap gap-1.5">
         <button type="button" className="btn btn-ghost px-2 text-xs" onClick={() => downloadText("squadcore-wall-template.css", wallTemplate())}>
-          📥 Plantilla CSS del Muro
+          <Icon name="download" className="sc-lead" /> Plantilla CSS del Muro
         </button>
         <button
           type="button"
@@ -798,15 +799,15 @@ function WallCssEditor({ wall, setWall }: { wall: Wall; setWall: (w: Wall) => vo
             }
           }}
         >
-          📤 Importar .css
+          <Icon name="upload" className="sc-lead" /> Importar .css
         </button>
         {draft.trim() && (
           <button type="button" className="btn btn-ghost px-2 text-xs" onClick={() => downloadText("mi-muro.css", draft)}>
-            💾 Descargar
+            <Icon name="save" className="sc-lead" /> Descargar
           </button>
         )}
         <button type="button" className="btn btn-ghost px-2 text-xs" onClick={() => confirm("¿Quitar el CSS de tu muro?") && setDraft("")}>
-          🔄 Restaurar por defecto
+          <Icon name="sync" className="sc-lead" /> Restaurar por defecto
         </button>
       </div>
     </div>
@@ -892,7 +893,7 @@ function BackgroundPanel({ bg, set }: { bg: WallBg; set: (b: WallBg) => void }) 
         <div className="flex items-center justify-between">
           <h4 className="text-xs font-semibold tracking-wide text-mute uppercase">1 · Base</h4>
           <button className="text-xs text-mute hover:text-fg" onClick={() => set({ ...NEUTRAL })}>
-            ↺ Lienzo neutro
+            <Icon name="undo" className="sc-lead" /> Lienzo neutro
           </button>
         </div>
         <Seg<WallBg["kind"]>
@@ -963,7 +964,7 @@ function BackgroundPanel({ bg, set }: { bg: WallBg; set: (b: WallBg) => void }) 
         <h4 className="text-xs font-semibold tracking-wide text-mute uppercase">2 · Imagen o GIF</h4>
         <div className="flex flex-wrap items-center gap-1.5">
           <button className="btn btn-ghost px-2 py-1 text-xs" onClick={uploadImage}>
-            📤 Subir JPG/PNG/WebP/GIF
+            <Icon name="upload" className="sc-lead" /> Subir JPG/PNG/WebP/GIF
           </button>
           <input className="input min-w-0 flex-1 px-2 py-1 text-xs" placeholder="o pega una URL https://…" value={url} onChange={(e) => setUrl(e.target.value)} />
           <button

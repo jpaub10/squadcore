@@ -4,7 +4,8 @@ import { errMsg, loadReminders, openRoom, toast, useApp } from "../lib/store";
 import type { Reminder } from "../lib/types";
 import { roomTitle } from "../lib/util";
 import { sealReminder } from "../lib/e2ee";
-import { Panel, Section } from "./Panel";
+import { Panel, Section } from "./Panel";
+import { Icon, withIcon } from "./Icon";
 
 const LEADS = [
   [0, "En el momento"],
@@ -234,7 +235,7 @@ export default function Calendar() {
                   <select className="input mt-1" value={form.room_id} onChange={(e) => setForm({ ...form, room_id: e.target.value })}>
                     {roomList.map((r) => (
                       <option key={r.id} value={r.id}>
-                        {r.kind === "self" ? "📝 Yo a Yo: " : r.kind === "dm" ? "💬 " : ""}
+                        {withIcon(r.kind === "self" ? "📝 Yo a Yo: " : r.kind === "dm" ? "💬 " : "")}
                         {roomTitle(r, users, me.id)}
                       </option>
                     ))}
@@ -317,7 +318,7 @@ function ReminderRow({ r, roomName, onAct, onEdit }: { r: Reminder; roomName: st
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <div className={`font-medium ${r.done ? "line-through" : ""}`}>
-            {r.sec === "e2ee" && <span title="🔒 E2EE Verificado">🔒 </span>}
+            {withIcon(r.sec === "e2ee" && <span title="🔒 E2EE Verificado"><Icon name="lock" /></span>)}
             {r.title}
           </div>
           <div className="text-xs text-mute">
@@ -332,18 +333,18 @@ function ReminderRow({ r, roomName, onAct, onEdit }: { r: Reminder; roomName: st
       </div>
       <div className="mt-1.5 flex flex-wrap gap-1">
         <button className="btn btn-accent px-2 py-0.5 text-xs" onClick={() => onAct(r, "complete")}>
-          {r.done ? "↺ Reabrir" : "✓ Completado"}
+          {withIcon(r.done ? "↺ Reabrir" : "✓ Completado")}
         </button>
         {!r.done && (
           <button className="btn btn-ghost px-2 py-0.5 text-xs" onClick={() => onAct(r, "snooze")}>
-            ⏰ Posponer 10m
+            <Icon name="alarm" className="sc-lead" /> Posponer 10m
           </button>
         )}
         <button className="btn btn-ghost px-2 py-0.5 text-xs" onClick={() => onEdit(r)}>
-          ✏️
+          <Icon name="edit" />
         </button>
         <button className="btn btn-ghost px-2 py-0.5 text-xs" onClick={() => onAct(r, "delete")}>
-          🗑️
+          <Icon name="trash" />
         </button>
       </div>
     </li>

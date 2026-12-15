@@ -8,6 +8,10 @@
   "permissions": [
     "core:default",
     "notification:default",
-    "core:window:allow-set-title"
+    "core:window:allow-set-title",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "https://github.com/jpaub10/squadcore/*" }, { "url": "https://squadcore.onrender.com/*" }]
+    }
   ]
 }
