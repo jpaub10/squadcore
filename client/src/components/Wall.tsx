@@ -6,19 +6,39 @@ import type { GuestbookEntry, User, Wall, WallItem } from "../lib/types";
 import { fmtRelative } from "../lib/util";
 import { Avatar } from "./Avatar";
 import CodeEditor from "./CodeEditor";
-import { scopeWallCss } from "../lib/css-sanitize";
+import { safeUrl as safeHttpsUrl, scopeWallCss } from "../lib/css-sanitize";
+import {
+  GRADIENT_PRESETS,
+  NEUTRAL,
+  PALETTE,
+  baseStyle,
+  grainStyle,
+  imageStyle,
+  isDarkBase,
+  normalizeBg,
+  overlayStyle,
+  patternStyle,
+  safeColor,
+  type Fit,
+  type GradKind,
+  type Pattern,
+  type WallBg,
+} from "../lib/wall-bg";
 
 const W = 1000;
-const FRAMES = ["none", "polaroid", "pixel", "neon", "tape", "glitter", "window95"];
-const FONTS = ["", "comic", "pixel", "gothic", "typewriter", "script", "impact", "mono"];
-const GRADIENTS = [
-  "linear-gradient(135deg, #1b1035 0%, #3a0ca3 50%, #f72585 100%)",
-  "linear-gradient(180deg, #000000 0%, #0f3b0f 100%)",
-  "linear-gradient(135deg, #ff9a9e 0%, #fecfef 50%, #a1c4fd 100%)",
-  "linear-gradient(90deg, #00f0ff 0%, #ff2bd6 100%)",
-  "linear-gradient(180deg, #0f2027 0%, #203a43 50%, #2c5364 100%)",
-  "radial-gradient(circle, #ffe259 0%, #ffa751 100%)",
+const GRID = 20;
+const FRAMES: [string, string][] = [
+  ["none", "Sin marco"],
+  ["glass", "Glass suave"],
+  ["thin", "Borde fino"],
+  ["polaroid", "Polaroid"],
+  ["window95", "Retro Win95"],
+  ["neon", "Neón"],
+  ["tape", "Cinta adhesiva"],
+  ["pixel", "Pixel"],
+  ["glitter", "Glitter"],
 ];
+const FONTS = ["", "comic", "pixel", "gothic", "typewriter", "script", "impact", "mono"];
 
 interface WallData {
   wall: Wall;
@@ -29,16 +49,6 @@ interface WallData {
 
 function safeUrl(u: string) {
   return /^(https?:\/\/|\/uploads\/)[^\s"'()<>\\]+$/.test(u) ? u : "";
-}
-
-function bgStyle(w: Wall): React.CSSProperties {
-  const v = w.background.value;
-  if (w.background.kind === "gif") {
-    const u = safeUrl(v);
-    return u ? { backgroundImage: `url("${mediaUrl(u)}")`, backgroundRepeat: "repeat" } : {};
-  }
-  const c = safeCss(v);
-  return w.background.kind === "gradient" ? { backgroundImage: c } : { background: c };
 }
 
 export default function WallView() {
@@ -57,13 +67,15 @@ function WallPage({ uid, editable }: { uid: string; editable: boolean }) {
   const [sel, setSel] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [scale, setScale] = useState(1);
+  const [snap, setSnapState] = useState(localStorage.getItem("sc_wall_snap") !== "0");
+  const setSnap = (v: boolean) => (setSnapState(v), localStorage.setItem("sc_wall_snap", v ? "1" : "0"));
   const outer = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     api<WallData>(`/api/walls/${uid}`)
       .then((d) => {
         setData(d);
-        setWall(d.wall);
+        setWall({ ...d.wall, background: normalizeBg(d.wall.background) });
       })
       .catch((e) => toast(errMsg(e)));
   }, [uid]);
@@ -77,6 +89,7 @@ function WallPage({ uid, editable }: { uid: string; editable: boolean }) {
   }, [data]);
 
   const height = useMemo(() => Math.max(820, ...(wall?.items || []).map((i) => i.y + i.h + 120)), [wall]);
+  const dark = useMemo(() => (wall ? isDarkBase(wall.background) : true), [wall]);
 
   if (!data || !wall)
     return (
@@ -95,6 +108,7 @@ function WallPage({ uid, editable }: { uid: string; editable: boolean }) {
   function addItem(kind: WallItem["kind"], content = "", extra: Partial<WallItem> = {}) {
     const maxZ = Math.max(0, ...wall!.items.map((i) => i.z));
     const sizes: Record<string, [number, number]> = {
+      identity: [380, 170],
       text: [320, 90],
       marquee: [500, 44],
       song: [300, 80],
@@ -109,17 +123,18 @@ function WallPage({ uid, editable }: { uid: string; editable: boolean }) {
     const [w, h] = sizes[kind] || [200, 200];
     const scroller = outer.current?.parentElement;
     const y = Math.max(40, ((scroller?.scrollTop || 0) + 80) / scale);
+    const sn = (v: number) => (snap ? Math.round(v / GRID) * GRID : Math.round(v));
     const it: WallItem = {
       id: crypto.randomUUID().slice(0, 12),
       kind,
-      x: 80 + Math.random() * 300,
-      y,
+      x: sn(80 + Math.random() * 300),
+      y: sn(y),
       w,
       h,
-      rot: Math.round(Math.random() * 10 - 5),
+      rot: 0,
       z: maxZ + 1,
-      frame: kind === "image" ? "polaroid" : "",
-      font: kind === "text" ? "comic" : "",
+      frame: kind === "image" ? "polaroid" : kind === "identity" || kind === "guestbook" || kind === "text" ? "thin" : "",
+      font: "",
       color: "",
       bg: "",
       content,
@@ -163,7 +178,7 @@ function WallPage({ uid, editable }: { uid: string; editable: boolean }) {
         method: "PUT",
         body: { background: wall!.background, items: wall!.items, song: wall!.song, top_friends: wall!.top_friends, css: wall!.css || "" },
       });
-      setWall(saved);
+      setWall({ ...saved, background: normalizeBg(saved.background) });
       setDirty(false);
       const d = await api<WallData>(`/api/walls/${uid}`);
       setData(d);
@@ -184,7 +199,7 @@ function WallPage({ uid, editable }: { uid: string; editable: boolean }) {
         <div className="min-w-0 flex-1">
           <div className="truncate font-semibold">Muro de {owner.display_name}</div>
           <div className="truncate text-xs text-mute">
-            {owner.mood ? `mood: ${owner.mood}` : owner.bio} · 👁 {wall.visits} visitas
+            {[owner.mood ? `mood: ${owner.mood}` : owner.bio, `👁 ${wall.visits} visitas`].filter(Boolean).join(" · ")}
           </div>
         </div>
         {!editable && (
@@ -206,7 +221,7 @@ function WallPage({ uid, editable }: { uid: string; editable: boolean }) {
               className="btn btn-ghost"
               onClick={() => {
                 if (dirty && !confirm("¿Descartar cambios?")) return;
-                setWall(data.wall);
+                setWall({ ...data.wall, background: normalizeBg(data.wall.background) });
                 setDirty(false);
                 setEdit(false);
                 setSel(null);
@@ -226,15 +241,26 @@ function WallPage({ uid, editable }: { uid: string; editable: boolean }) {
           patch={patchItem}
           addItem={addItem}
           addMedia={addMedia}
+          snap={snap}
+          setSnap={setSnap}
+          clear={() => {
+            if (!confirm("¿Dejar el muro como un lienzo en blanco? (fondo neutro, sin elementos ni CSS; las firmas del guestbook se conservan)")) return;
+            setWall({ ...wall, items: [], background: { ...NEUTRAL }, css: "" });
+            setSel(null);
+            setDirty(true);
+          }}
           friends={friends}
           users={users}
           remove={(id) => (setWall({ ...wall, items: wall.items.filter((i) => i.id !== id) }), setSel(null), setDirty(true))}
         />
       )}
 
+      <div className="relative min-h-0 flex-1 overflow-hidden" style={{ ["--wall-ink" as string]: dark ? "#e8e8ea" : "#1b1c1f" }}>
+      {/* fondo "fijo": las capas quedan quietas detrás mientras el lienzo se desplaza */}
+      {wall.background.fit === "fixed" && <BgLayers bg={wall.background} dark={dark} />}
       <div
         id={`profile-wall-${owner.id.replace(/[^A-Za-z0-9_-]/g, "")}`}
-        className="sc-wall scroll-thin min-h-0 flex-1 overflow-auto"
+        className={`sc-wall scroll-thin absolute inset-0 overflow-auto ${dark ? "wall-dark" : "wall-light"} ${wall.background.image ? "wall-has-image" : ""}`}
         // contain + isolation: el CSS del muro (incluso position:fixed) no puede salir de este recuadro
         style={{ contain: "paint", isolation: "isolate", transform: "translateZ(0)" }}
         onPointerDown={(e) => e.target === e.currentTarget && setSel(null)}
@@ -242,9 +268,11 @@ function WallPage({ uid, editable }: { uid: string; editable: boolean }) {
         <div ref={outer} className="relative w-full" style={{ height: height * scale }}>
           <div
             className="sc-wall-canvas absolute top-0 left-0 overflow-hidden"
-            style={{ width: W, height, transform: `scale(${scale})`, transformOrigin: "0 0", ...bgStyle(wall) }}
+            style={{ width: W, height, transform: `scale(${scale})`, transformOrigin: "0 0" }}
             onPointerDown={(e) => e.target === e.currentTarget && setSel(null)}
           >
+            {wall.background.fit !== "fixed" && <BgLayers bg={wall.background} dark={dark} />}
+            {edit && <div aria-hidden className="wall-guides pointer-events-none absolute inset-0" />}
             {[...wall.items]
               .sort((a, b) => a.z - b.z)
               .map((it) => (
@@ -252,6 +280,7 @@ function WallPage({ uid, editable }: { uid: string; editable: boolean }) {
                   key={it.id}
                   it={it}
                   scale={scale}
+                  snap={snap}
                   edit={edit}
                   selected={sel === it.id}
                   onSelect={() => setSel(it.id)}
@@ -264,11 +293,32 @@ function WallPage({ uid, editable }: { uid: string; editable: boolean }) {
           </div>
         </div>
         {!wall.items.some((i) => i.kind === "guestbook") && (
-          <div className="mx-auto max-w-xl p-4">
-            <Guestbook data={data} refresh={async () => setData(await api<WallData>(`/api/walls/${uid}`))} />
+          <div className="relative mx-auto max-w-xl p-4">
+            <div className="wall-card frame-thin rounded-2xl p-4">
+              <Guestbook data={data} refresh={async () => setData(await api<WallData>(`/api/walls/${uid}`))} />
+            </div>
           </div>
         )}
       </div>
+      </div>
+    </div>
+  );
+}
+
+/** Capas del fondo: base → imagen/GIF (encuadre + filtros) → oscurecer/aclarar → trama → ruido → CRT. */
+function BgLayers({ bg, dark }: { bg: WallBg; dark: boolean }) {
+  const img = imageStyle(bg);
+  const ov = overlayStyle(bg);
+  const pat = patternStyle(bg, dark);
+  const grain = grainStyle(bg);
+  return (
+    <div aria-hidden className="sc-wall-bg pointer-events-none absolute inset-0 overflow-hidden">
+      <div className="absolute inset-0" style={baseStyle(bg)} />
+      {img && <div className="sc-wall-bg-image absolute" style={img} />}
+      {ov && <div className="absolute inset-0" style={ov} />}
+      {pat && <div className="absolute inset-0" style={pat} />}
+      {grain && <div className="absolute inset-0" style={grain} />}
+      {bg.crt && <div className="wall-crt absolute inset-0" />}
     </div>
   );
 }
@@ -276,6 +326,7 @@ function WallPage({ uid, editable }: { uid: string; editable: boolean }) {
 function Item(props: {
   it: WallItem;
   scale: number;
+  snap: boolean;
   edit: boolean;
   selected: boolean;
   onSelect: () => void;
@@ -284,7 +335,8 @@ function Item(props: {
   wall: Wall;
   refresh: () => void;
 }) {
-  const { it, edit, selected, scale } = props;
+  const { it, edit, selected, scale, snap } = props;
+  const sn = (v: number) => (snap ? Math.round(v / GRID) * GRID : Math.round(v));
   const drag = useRef<{ mode: "move" | "resize" | "rotate"; sx: number; sy: number; x: number; y: number; w: number; h: number; cx: number; cy: number } | null>(null);
 
   function start(mode: "move" | "resize" | "rotate", e: React.PointerEvent) {
@@ -301,14 +353,16 @@ function Item(props: {
     if (!d) return;
     const dx = (e.clientX - d.sx) / scale;
     const dy = (e.clientY - d.sy) / scale;
-    if (d.mode === "move") props.patch({ x: Math.round(d.x + dx), y: Math.round(Math.max(0, d.y + dy)) });
+    if (d.mode === "move") props.patch({ x: sn(d.x + dx), y: sn(Math.max(0, d.y + dy)) });
     else if (d.mode === "resize") {
       const keep = (it.kind === "image" || it.kind === "gif" || it.kind === "sticker") && !e.shiftKey;
-      const w = Math.max(40, d.w + dx);
-      props.patch({ w: Math.round(w), h: Math.round(keep ? (w * d.h) / d.w : Math.max(30, d.h + dy)) });
+      const w = Math.max(40, sn(d.w + dx));
+      props.patch({ w, h: keep ? Math.round((w * d.h) / d.w) : Math.max(40, sn(d.h + dy)) });
     } else {
-      const ang = (Math.atan2(e.clientY - d.cy, e.clientX - d.cx) * 180) / Math.PI + 90;
-      props.patch({ rot: Math.round(e.shiftKey ? ang : Math.round(ang / 5) * 5) });
+      let ang = (Math.atan2(e.clientY - d.cy, e.clientX - d.cx) * 180) / Math.PI + 90;
+      if (ang > 180) ang -= 360;
+      const r = e.shiftKey ? ang : Math.round(ang / 5) * 5;
+      props.patch({ rot: Math.round(Math.max(-45, Math.min(45, r))) });
     }
   }
   function end() {
@@ -333,7 +387,7 @@ function Item(props: {
       break;
     case "text":
       inner = (
-        <div className={`msg-html h-full w-full overflow-hidden p-2 break-words whitespace-pre-wrap ${font}`} style={{ color, background: bg, fontSize: it.size || 18 }} dangerouslySetInnerHTML={clean(it.content)} />
+        <div className={`msg-html h-full w-full overflow-hidden p-3 break-words whitespace-pre-wrap ${font}`} style={{ color: color || "var(--wall-ink)", background: bg, fontSize: it.size || 18 }} dangerouslySetInnerHTML={clean(it.content)} />
       );
       break;
     case "marquee":
@@ -392,19 +446,40 @@ function Item(props: {
       break;
     case "guestbook":
       inner = (
-        <div className="h-full overflow-auto rounded border-2 border-dashed border-[#f0c] bg-[#fff8fc] p-2 text-black" onPointerDown={(e) => !edit && e.stopPropagation()}>
+        <div className="wall-card h-full overflow-auto p-3" onPointerDown={(e) => !edit && e.stopPropagation()}>
           <Guestbook data={props.data} refresh={props.refresh} compact />
         </div>
       );
       break;
+    case "identity": {
+      const o = props.data.owner;
+      inner = (
+        <div className="wall-card flex h-full items-center gap-4 p-4">
+          <Avatar user={o} size={Math.min(84, Math.max(44, it.h - 60))} />
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="truncate text-xl font-semibold tracking-tight">{o.display_name}</div>
+            <div className="truncate text-xs opacity-60">
+              @{o.handle} · {o.friend_code}
+            </div>
+            {o.mood && <div className="truncate text-sm opacity-80">{o.mood}</div>}
+            {o.bio && <div className="line-clamp-2 text-xs opacity-70">{o.bio}</div>}
+            <div className="pt-1 text-[11px] opacity-50">👁 {props.wall.visits} visitas</div>
+          </div>
+        </div>
+      );
+      break;
+    }
   }
+
+  const media = it.kind === "image" || it.kind === "gif" || it.kind === "sticker";
+  if (!media && frame) inner = <div className={`relative h-full w-full ${frame}`}>{inner}</div>;
 
   return (
     <div
       data-item
       data-kind={it.kind}
       className={`sc-wall-item absolute ${edit ? "cursor-move touch-none" : ""}`}
-      style={{ left: it.x, top: it.y, width: it.w, height: it.h, transform: `rotate(${it.rot}deg)`, zIndex: it.z, outline: selected ? "2px dashed #0ff" : undefined }}
+      style={{ left: it.x, top: it.y, width: it.w, height: it.h, transform: `rotate(${it.rot}deg)`, zIndex: it.z, outline: selected ? "2px dashed var(--sc-accent)" : undefined, outlineOffset: 4 }}
       onPointerDown={(e) => start("move", e)}
       onPointerMove={move}
       onPointerUp={end}
@@ -443,6 +518,9 @@ function Toolbar(props: {
   addItem: (k: WallItem["kind"], content?: string) => void;
   addMedia: (k: "gif" | "image" | "sticker") => void;
   remove: (id: string) => void;
+  snap: boolean;
+  setSnap: (v: boolean) => void;
+  clear: () => void;
   friends: string[];
   users: Record<string, User>;
 }) {
@@ -451,25 +529,8 @@ function Toolbar(props: {
   const maxZ = Math.max(0, ...wall.items.map((i) => i.z));
   const minZ = Math.min(0, ...wall.items.map((i) => i.z));
 
-  async function bgGif() {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = "image/gif,image/png,image/jpeg,image/webp";
-    input.onchange = async () => {
-      const f = input.files?.[0];
-      if (!f) return;
-      try {
-        const a = await upload(f, "walls");
-        setWall({ ...wall, background: { kind: "gif", value: a.url } });
-      } catch (e) {
-        toast(errMsg(e));
-      }
-    };
-    input.click();
-  }
-
   return (
-    <div className="space-y-2 border-b border-line bg-panel px-3 py-2 text-sm">
+    <div className="scroll-thin max-h-[48vh] space-y-2 overflow-y-auto border-b border-line bg-panel px-3 py-2 text-sm">
       {s ? (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-xs font-bold text-mute uppercase">{s.kind}</span>
@@ -487,17 +548,24 @@ function Toolbar(props: {
           </button>
           <label className="flex items-center gap-1 text-xs">
             ⟳
-            <input type="number" className="input w-16 px-1 py-1" value={s.rot} onChange={(e) => patch(s.id, { rot: Number(e.target.value) || 0 })} />°
+            <input
+              type="range"
+              min={-45}
+              max={45}
+              value={s.rot}
+              onChange={(e) => patch(s.id, { rot: Number(e.target.value) })}
+              onDoubleClick={() => patch(s.id, { rot: 0 })}
+              title="Doble clic: 0°"
+            />
+            <span className="w-8 tabular-nums">{s.rot}°</span>
           </label>
-          {(s.kind === "image" || s.kind === "gif" || s.kind === "sticker") && (
-            <select className="input w-auto py-1" value={s.frame || "none"} onChange={(e) => patch(s.id, { frame: e.target.value })}>
-              {FRAMES.map((f) => (
-                <option key={f} value={f}>
-                  marco: {f}
-                </option>
-              ))}
-            </select>
-          )}
+          <select className="input w-auto py-1" value={s.frame || "none"} onChange={(e) => patch(s.id, { frame: e.target.value })}>
+            {FRAMES.map(([f, label]) => (
+              <option key={f} value={f}>
+                Marco: {label}
+              </option>
+            ))}
+          </select>
           {(s.kind === "text" || s.kind === "marquee" || s.kind === "mood") && (
             <>
               <select className="input w-auto py-1" value={s.font} onChange={(e) => patch(s.id, { font: e.target.value })}>
@@ -534,16 +602,25 @@ function Toolbar(props: {
         </div>
       ) : (
         <>
-          <div className="flex gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             {(["add", "bg", "friends", "css"] as const).map((t) => (
               <button key={t} className={`btn px-2 py-1 text-xs ${tab === t ? "btn-accent" : "btn-ghost"}`} onClick={() => setTab(t)}>
-                {{ add: "➕ Añadir", bg: "🎨 Fondo", friends: "⭐ Top Amigos", css: "⚡ CSS del muro" }[t]}
+                {{ add: "➕ Añadir", bg: "🎨 Fondo del Muro", friends: "⭐ Top Amigos", css: "⚡ CSS del muro" }[t]}
               </button>
             ))}
-            <span className="ml-auto self-center text-xs text-mute">Toca un elemento para moverlo, rotarlo o cambiar su capa</span>
+            <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-xs">
+              <input type="checkbox" checked={props.snap} onChange={(e) => props.setSnap(e.target.checked)} /> Ajustar a cuadrícula
+            </label>
+            <button className="btn btn-ghost px-2 py-1 text-xs" onClick={props.clear}>
+              🧹 Limpiar Muro
+            </button>
           </div>
+          <p className="text-[11px] text-mute">Toca un elemento para moverlo, redimensionarlo (esquina), rotarlo (⟳) o cambiar su capa y marco.</p>
           {tab === "add" && (
             <div className="flex flex-wrap gap-1.5">
+              <button className="btn btn-ghost" onClick={() => props.addItem("identity")}>
+                🪪 Identidad
+              </button>
               <button className="btn btn-ghost" onClick={() => props.addMedia("gif")}>
                 🎞️ GIF
               </button>
@@ -576,20 +653,7 @@ function Toolbar(props: {
               </button>
             </div>
           )}
-          {tab === "bg" && (
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-1 text-xs">
-                Color
-                <input type="color" value={wall.background.kind === "color" ? wall.background.value || "#000000" : "#000000"} onChange={(e) => setWall({ ...wall, background: { kind: "color", value: e.target.value } })} />
-              </label>
-              {GRADIENTS.map((g) => (
-                <button key={g} className="h-8 w-12 rounded border border-line" style={{ backgroundImage: g }} onClick={() => setWall({ ...wall, background: { kind: "gradient", value: g } })} />
-              ))}
-              <button className="btn btn-ghost" onClick={bgGif}>
-                🎞️ GIF repetido
-              </button>
-            </div>
-          )}
+          {tab === "bg" && <BackgroundPanel bg={wall.background} set={(bg) => setWall({ ...wall, background: bg })} />}
           {tab === "css" && <WallCssEditor wall={wall} setWall={setWall} />}
           {tab === "friends" && (
             <div className="flex flex-wrap gap-2">
@@ -640,18 +704,20 @@ function Guestbook({ data, refresh, compact }: { data: WallData; refresh: () => 
   }
 
   return (
-    <div className={compact ? "text-sm" : "card p-4"}>
-      <div className="mb-2 font-bold" style={compact ? { fontFamily: "Comic Sans MS, cursive", color: "#c0c" } : undefined}>
-        📖 Guestbook ({data.guestbook.length})
+    <div className={compact ? "text-sm" : ""}>
+      <div className="mb-2 flex items-center gap-2 font-semibold tracking-tight">
+        <span>✍️ Firmas</span>
+        <span className="rounded-full bg-[var(--wall-line)] px-2 text-[11px] font-normal opacity-70">{data.guestbook.length}</span>
       </div>
-      <form onSubmit={sign} className="mb-2 flex gap-1">
-        <input className="min-w-0 flex-1 rounded border border-[#c9c] bg-white px-2 py-1 text-black" placeholder="Firma mi muro ✍️" value={text} onChange={(e) => setText(e.target.value)} maxLength={600} />
-        <button className="rounded bg-[#f0c] px-2 font-bold text-white">firmar</button>
+      <form onSubmit={sign} className="mb-3 flex gap-1.5">
+        <input className="wall-input min-w-0 flex-1" placeholder="Deja tu firma…" value={text} onChange={(e) => setText(e.target.value)} maxLength={600} />
+        <button className="btn btn-accent px-3 py-1 text-xs">Firmar</button>
       </form>
-      <ul className="space-y-1.5">
+      <ul className="space-y-2">
+        {data.guestbook.length === 0 && <li className="text-xs opacity-50">Aún no hay firmas. ¡Sé el primero!</li>}
         {data.guestbook.map((g) => (
-          <li key={g.id} className="rounded border border-[#ecd] bg-white/80 p-1.5 text-black">
-            <div className="flex items-center gap-1 text-[11px] text-[#808]">
+          <li key={g.id} className="rounded-lg border border-[var(--wall-line)] p-2">
+            <div className="flex items-center gap-1 text-[11px] opacity-70">
               <b className="cursor-pointer hover:underline" onClick={() => openWall(g.author_id)}>
                 {users[g.author_id]?.display_name || "alguien"}
               </b>
@@ -712,6 +778,235 @@ function WallCssEditor({ wall, setWall }: { wall: Wall; setWall: (w: Wall) => vo
 .sc-wall-canvas { filter: saturate(1.4); cursor: url("https://res.cloudinary.com/…/cursor.png"), auto; }`}
       />
       {err ? <p className="text-xs text-red-400">⚠️ {err}</p> : <p className="text-xs text-mute">✓ Encapsulado en tu muro · vista previa en vivo · se guarda con 💾</p>}
+    </div>
+  );
+}
+
+// ---------------- 🎨 Fondo del Muro ----------------
+
+function Seg<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return (
+    <div className="inline-flex flex-wrap rounded-lg border border-line p-0.5">
+      {options.map(([v, label]) => (
+        <button key={v} type="button" className={`rounded-md px-2 py-1 text-xs ${value === v ? "bg-accent text-onaccent" : "hover:bg-panel2"}`} onClick={() => onChange(v)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Slider({ label, value, min, max, step = 1, unit = "", onChange }: { label: string; value: number; min: number; max: number; step?: number; unit?: string; onChange: (v: number) => void }) {
+  return (
+    <label className="flex items-center gap-2 text-xs">
+      <span className="w-24 shrink-0 text-mute">{label}</span>
+      <input type="range" className="min-w-0 flex-1" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} />
+      <span className="w-12 text-right tabular-nums">
+        {value}
+        {unit}
+      </span>
+    </label>
+  );
+}
+
+function ColorField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const hex = /^#[0-9a-f]{6}$/i.test(value) ? value : "#121316";
+  return (
+    <span className="inline-flex items-center gap-1">
+      <input type="color" className="h-7 w-9 cursor-pointer rounded border border-line bg-transparent" value={hex} onChange={(e) => onChange(e.target.value)} />
+      <input
+        className="input w-28 px-1.5 py-1 font-mono text-xs"
+        value={draft}
+        placeholder="#hex / hsl()"
+        onChange={(e) => {
+          setDraft(e.target.value);
+          if (safeColor(e.target.value)) onChange(e.target.value.trim());
+        }}
+      />
+    </span>
+  );
+}
+
+function BackgroundPanel({ bg, set }: { bg: WallBg; set: (b: WallBg) => void }) {
+  const patch = (p: Partial<WallBg>) => set({ ...bg, ...p });
+  const grad = bg.gradient || GRADIENT_PRESETS[0]!.g;
+  const setGrad = (g: Partial<typeof grad>) => patch({ kind: "gradient", gradient: { ...grad, ...g } });
+  const [url, setUrl] = useState("");
+  const overlay = bg.overlay || 0;
+
+  async function uploadImage() {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/gif,image/png,image/jpeg,image/webp";
+    input.onchange = async () => {
+      const f = input.files?.[0];
+      if (!f) return;
+      try {
+        toast("Subiendo fondo…");
+        const a = await upload(f, "walls");
+        patch({ image: a.url, fit: a.kind === "gif" && bg.fit === "cover" ? "cover" : bg.fit || "cover" });
+        toast("🖼️ Fondo listo (recuerda 💾 Guardar)");
+      } catch (e) {
+        toast(errMsg(e));
+      }
+    };
+    input.click();
+  }
+
+  return (
+    <div className="grid gap-3 lg:grid-cols-2">
+      <section className="space-y-2 rounded-xl border border-line p-3">
+        <div className="flex items-center justify-between">
+          <h4 className="text-xs font-semibold tracking-wide text-mute uppercase">1 · Base</h4>
+          <button className="text-xs text-mute hover:text-fg" onClick={() => set({ ...NEUTRAL })}>
+            ↺ Lienzo neutro
+          </button>
+        </div>
+        <Seg<WallBg["kind"]>
+          value={bg.kind}
+          onChange={(k) => patch(k === "gradient" ? { kind: k, gradient: grad } : { kind: k, color: bg.color || "#1c1d21" })}
+          options={[
+            ["neutral", "Neutro"],
+            ["color", "Color"],
+            ["gradient", "Degradado"],
+          ]}
+        />
+        {bg.kind === "color" && (
+          <div className="space-y-2">
+            <ColorField value={bg.color || "#1c1d21"} onChange={(c) => patch({ color: c })} />
+            {PALETTE.map((p) => (
+              <div key={p.name} className="flex items-center gap-1">
+                <span className="w-16 text-[10px] text-mute">{p.name}</span>
+                {p.colors.map((c) => (
+                  <button key={c} title={c} className={`h-5 w-5 rounded border ${bg.color === c ? "border-accent ring-2 ring-accent" : "border-line"}`} style={{ background: c }} onClick={() => patch({ color: c })} />
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+        {bg.kind === "gradient" && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-1.5">
+              {GRADIENT_PRESETS.map((p) => (
+                <button key={p.name} className="flex flex-col items-center gap-0.5 text-[10px] text-mute" onClick={() => patch({ kind: "gradient", gradient: p.g })}>
+                  <span className="h-8 w-14 rounded-md border border-line" style={baseStyle({ ...NEUTRAL, kind: "gradient", gradient: p.g })} />
+                  {p.name}
+                </button>
+              ))}
+            </div>
+            <Seg<GradKind>
+              value={grad.kind}
+              onChange={(k) => setGrad({ kind: k })}
+              options={[
+                ["linear", "Lineal"],
+                ["radial", "Radial"],
+                ["mesh", "Mesh"],
+              ]}
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              {grad.stops.map((c, i) => (
+                <span key={i} className="inline-flex items-center gap-0.5">
+                  <ColorField value={c} onChange={(v) => setGrad({ stops: grad.stops.map((x, j) => (j === i ? v : x)) })} />
+                  {grad.stops.length > 2 && (
+                    <button className="text-xs text-mute" title="Quitar parada" onClick={() => setGrad({ stops: grad.stops.filter((_, j) => j !== i) })}>
+                      ✕
+                    </button>
+                  )}
+                </span>
+              ))}
+              {grad.stops.length < 3 && (
+                <button className="btn btn-ghost px-2 py-1 text-xs" onClick={() => setGrad({ stops: [...grad.stops, "#2a2b30"] })}>
+                  + parada
+                </button>
+              )}
+            </div>
+            {grad.kind !== "radial" && <Slider label="Ángulo" value={grad.angle} min={0} max={360} unit="°" onChange={(v) => setGrad({ angle: v })} />}
+          </div>
+        )}
+        {bg.kind === "neutral" && <p className="text-xs text-mute">Superficie sobria que sigue tu tema (oscuro o claro). La cuadrícula guía solo se ve mientras editas.</p>}
+      </section>
+
+      <section className="space-y-2 rounded-xl border border-line p-3">
+        <h4 className="text-xs font-semibold tracking-wide text-mute uppercase">2 · Imagen o GIF</h4>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button className="btn btn-ghost px-2 py-1 text-xs" onClick={uploadImage}>
+            📤 Subir JPG/PNG/WebP/GIF
+          </button>
+          <input className="input min-w-0 flex-1 px-2 py-1 text-xs" placeholder="o pega una URL https://…" value={url} onChange={(e) => setUrl(e.target.value)} />
+          <button
+            className="btn btn-ghost px-2 py-1 text-xs"
+            onClick={() => {
+              const u = safeHttpsUrl(url);
+              if (!u || !u.startsWith("https://")) return toast("Solo URLs https://");
+              patch({ image: u });
+              setUrl("");
+            }}
+          >
+            Usar
+          </button>
+          {bg.image && (
+            <button className="btn btn-ghost px-2 py-1 text-xs" onClick={() => patch({ image: "" })}>
+              Quitar
+            </button>
+          )}
+        </div>
+        {bg.image ? (
+          <>
+            <Seg<Fit>
+              value={bg.fit || "cover"}
+              onChange={(f) => patch({ fit: f })}
+              options={[
+                ["cover", "Cubrir"],
+                ["contain", "Ajustar completa"],
+                ["tile", "Mosaico"],
+                ["fixed", "Fijo"],
+              ]}
+            />
+            {bg.fit === "tile" && <Slider label="Tamaño mosaico" value={bg.tile || 160} min={32} max={400} unit="px" onChange={(v) => patch({ tile: v })} />}
+          </>
+        ) : (
+          <p className="text-xs text-mute">Sin imagen: se ve solo la base. Los GIF animados también funcionan como fondo.</p>
+        )}
+      </section>
+
+      <section className="space-y-2 rounded-xl border border-line p-3">
+        <h4 className="text-xs font-semibold tracking-wide text-mute uppercase">3 · Atmósfera</h4>
+        <div className="flex items-center gap-2">
+          <Seg<"dark" | "light">
+            value={overlay < 0 ? "light" : "dark"}
+            onChange={(m) => patch({ overlay: m === "light" ? -Math.abs(overlay) : Math.abs(overlay) })}
+            options={[
+              ["dark", "Oscurecer"],
+              ["light", "Aclarar"],
+            ]}
+          />
+        </div>
+        <Slider label="Intensidad" value={Math.round(Math.abs(overlay) * 100)} min={0} max={85} unit="%" onChange={(v) => patch({ overlay: (overlay < 0 ? -v : v) / 100 })} />
+        <Slider label="Desenfoque" value={bg.blur || 0} min={0} max={20} unit="px" onChange={(v) => patch({ blur: v })} />
+        <Slider label="Saturación" value={bg.saturate || 100} min={50} max={180} unit="%" onChange={(v) => patch({ saturate: v })} />
+        <Slider label="Ruido analógico" value={Math.round((bg.grain || 0) * 100)} min={0} max={50} unit="%" onChange={(v) => patch({ grain: v / 100 })} />
+        <label className="flex items-center gap-2 text-xs">
+          <input type="checkbox" checked={!!bg.crt} onChange={(e) => patch({ crt: e.target.checked })} /> Efecto CRT (scanlines + viñeta)
+        </label>
+      </section>
+
+      <section className="space-y-2 rounded-xl border border-line p-3">
+        <h4 className="text-xs font-semibold tracking-wide text-mute uppercase">4 · Trama superpuesta</h4>
+        <select className="input w-auto py-1 text-xs" value={bg.pattern || "none"} onChange={(e) => patch({ pattern: e.target.value as Pattern, pattern_opacity: bg.pattern_opacity || 0.3 })}>
+          <option value="none">Ninguna</option>
+          <option value="dots">Puntos</option>
+          <option value="grid">Cuadrícula técnica</option>
+          <option value="diagonal">Líneas diagonales</option>
+          <option value="noise">Ruido analógico</option>
+          <option value="scanlines">Scanlines</option>
+        </select>
+        {bg.pattern && bg.pattern !== "none" && (
+          <Slider label="Opacidad" value={Math.round((bg.pattern_opacity || 0) * 100)} min={0} max={100} unit="%" onChange={(v) => patch({ pattern_opacity: v / 100 })} />
+        )}
+        <p className="text-[11px] text-mute">Los cambios se ven en vivo en el muro. Pulsa 💾 Guardar para publicarlos.</p>
+      </section>
     </div>
   );
 }

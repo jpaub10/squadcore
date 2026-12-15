@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "SquadCore",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "identifier": "com.squadcore.app",
   "build": {
     "frontendDist": "../dist",
@@ -23,7 +23,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' ipc: http://ipc.localhost; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; media-src 'self' https: blob:; connect-src 'self' ipc: http://ipc.localhost https: wss: http: ws:; font-src 'self' data:"
+      "csp": "default-src 'self' ipc: http://ipc.localhost; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; media-src 'self' https: blob:; connect-src 'self' ipc: http://ipc.localhost https: wss:; font-src 'self' data: https://fonts.gstatic.com; object-src 'none'"
     }
   },
   "bundle": {

@@ -1,3 +1,4 @@
+import type { WallBg } from "./wall-bg";
 export type Role = "admin" | "member";
 export type Status = "pending" | "active" | "suspended";
 
@@ -113,7 +114,7 @@ export interface Reminder {
 
 export interface WallItem {
   id: string;
-  kind: "gif" | "image" | "text" | "song" | "mood" | "counter" | "topfriends" | "guestbook" | "sticker" | "marquee";
+  kind: "gif" | "image" | "text" | "song" | "mood" | "counter" | "topfriends" | "guestbook" | "sticker" | "marquee" | "identity";
   x: number;
   y: number;
   w: number;
@@ -130,7 +131,7 @@ export interface WallItem {
 
 export interface Wall {
   user_id: string;
-  background: { kind: "color" | "gradient" | "gif"; value: string };
+  background: WallBg;
   items: WallItem[];
   visits: number;
   song: string;

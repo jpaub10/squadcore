@@ -361,11 +361,56 @@ pub struct WallItem {
     pub size: f64,
 }
 
+/// Fondo del muro por capas: base (neutro | color | degradado) + imagen/GIF opcional
+/// + filtros de atmósfera + trama superpuesta. Compatible con muros antiguos (kind/value).
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct WallBackground {
-    /// color | gradient | gif
+    /// neutral | color | gradient  (los muros antiguos con "gif" se migran a `image`)
     pub kind: String,
+    /// formato antiguo (CSS de color/degradado); solo se conserva para muros previos
+    #[serde(default)]
     pub value: String,
+    #[serde(default)]
+    pub color: String,
+    #[serde(default)]
+    pub gradient: Option<WallGradient>,
+    /// imagen o GIF (https:// o /uploads/)
+    #[serde(default)]
+    pub image: String,
+    /// cover | contain | tile | fixed
+    #[serde(default)]
+    pub fit: String,
+    /// tamaño del mosaico en px (32–400)
+    #[serde(default)]
+    pub tile: f64,
+    /// -0.85..0.85: positivo oscurece, negativo aclara
+    #[serde(default)]
+    pub overlay: f64,
+    /// desenfoque en px (0–20)
+    #[serde(default)]
+    pub blur: f64,
+    /// saturación en % (50–180; 0 = 100)
+    #[serde(default)]
+    pub saturate: f64,
+    /// ruido analógico 0–0.5
+    #[serde(default)]
+    pub grain: f64,
+    #[serde(default)]
+    pub crt: bool,
+    /// none | dots | grid | diagonal | noise | scanlines
+    #[serde(default)]
+    pub pattern: String,
+    #[serde(default)]
+    pub pattern_opacity: f64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct WallGradient {
+    /// linear | radial | mesh
+    pub kind: String,
+    #[serde(default)]
+    pub angle: f64,
+    pub stops: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]

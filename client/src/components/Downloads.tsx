@@ -52,10 +52,40 @@ export default function Downloads() {
   }, []);
 
   const releasesPage = repo ? `https://github.com/${repo}/releases/latest` : "";
-  const ordered = [...PLATFORMS].sort((a, b) => (a.id === mine ? -1 : b.id === mine ? 1 : 0));
+  // Android tiene tarjeta propia con enlace directo (no depende de la API de GitHub ni de su límite de peticiones)
+  const ordered = [...PLATFORMS].filter((p) => p.id !== "android").sort((a, b) => (a.id === mine ? -1 : b.id === mine ? 1 : 0));
+  const apk = rel?.assets.find((a) => a.name === "SquadCore-Android.apk");
+  const android = repo && (
+    <Section title={`🤖 Android${mine === "android" ? "  · tu dispositivo" : ""}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <a className="btn btn-accent px-4 py-2.5 text-base" href={`https://github.com/${repo}/releases/latest/download/SquadCore-Android.apk`} rel="noreferrer">
+          📱 Descargar para Android (.apk){apk ? <span className="opacity-80"> · {mb(apk.size)}</span> : null}
+        </a>
+        <a className="btn btn-ghost" href={releasesPage} target="_blank" rel="noreferrer">
+          Ver todas las versiones ↗
+        </a>
+      </div>
+      <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm">
+        <li>
+          Toca <b>Descargar</b> y abre <b>SquadCore-Android.apk</b> desde las notificaciones o “Descargas”.
+        </li>
+        <li>
+          Si Android lo pide, permite <b>“Instalar apps desconocidas”</b> para tu navegador o gestor de archivos.
+        </li>
+        <li>
+          Pulsa <b>Instalar</b> y abre SquadCore. Android 7.0 o superior.
+        </li>
+      </ol>
+      <p className="mt-2 text-xs text-mute">
+        Firmada con la llave oficial del squad: las siguientes versiones se instalan encima sin perder tu sesión. Si Play Protect avisa, toca “Más detalles” → “Instalar de
+        todas formas” (no está en Play Store porque publicar allí cuesta dinero).
+      </p>
+    </Section>
+  );
 
   return (
     <Panel title="📲 Descargar Apps (PC & Móvil)">
+      {mine === "android" && android}
       {rel && (
         <p className="text-sm text-mute">
           Versión <b className="text-fg">{rel.tag_name}</b> · publicada {new Date(rel.published_at).toLocaleDateString()}
@@ -92,6 +122,8 @@ export default function Downloads() {
             </Section>
           );
         })}
+
+      {mine !== "android" && android}
 
       <Section title={`🍏 iPhone / iPad${mine === "ios" ? "  · tu dispositivo" : ""}`}>
         <ol className="list-decimal space-y-1 pl-5 text-sm">

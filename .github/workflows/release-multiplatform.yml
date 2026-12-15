@@ -159,13 +159,18 @@ jobs:
       - name: Generar proyecto Android
         working-directory: client
         run: |
-          npx tauri android init --ci
+          # determinista y sin prompts: solo se genera si no existe
+          [ -d src-tauri/gen/android ] || npx tauri android init --ci
           # iconos propios de SquadCore
           cp -r src-tauri/icons/android/* src-tauri/gen/android/app/src/main/res/
+          # actividad propia: aplica insets de barras del sistema + teclado (edge-to-edge de Android 15+)
+          MA=$(find src-tauri/gen/android -name MainActivity.kt | head -1)
+          echo "MainActivity: $MA"
+          cp src-tauri/android/MainActivity.kt "$MA"
 
-      - name: Compilar APK (arm64 + armv7)
+      - name: Compilar APK (arm64 + armv7 + x86_64)
         working-directory: client
-        run: npx tauri android build --apk --target aarch64 --target armv7
+        run: npx tauri android build --apk --target aarch64 --target armv7 --target x86_64
 
       - name: Firmar APK
         env:
@@ -196,3 +201,44 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: gh release upload "$TAG" SquadCore-Android.apk --clobber
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: SquadCore-Android.apk
+          retention-days: 7
+
+  # Instala el APK en un emulador Android 15 (edge-to-edge obligatorio), lo abre y saca capturas.
+  # No bloquea el Release: sirve para verificar que la app arranca y que nada queda tapado.
+  android-smoke:
+    name: Android · prueba en emulador
+    needs: android
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+
+      - name: Habilitar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash scripts/android-smoke.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-screenshots
+          path: shots/

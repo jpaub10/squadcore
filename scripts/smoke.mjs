@@ -180,6 +180,35 @@ async function main() {
 
   const wall = await call(`/api/walls/${userId}`, { token: admin });
   ok("muro collage visible + contador de visitas", wall.status === 200 && wall.data.wall.visits >= 1);
+  const kinds = (wall.data.wall.items || []).map((i) => i.kind).sort().join(",");
+  ok("muro nuevo = lienzo neutro (identidad + firmas)", wall.data.wall.background.kind === "neutral" && kinds === "guestbook,identity", `${wall.data.wall.background.kind} ${kinds}`);
+  const evilBg = await call("/api/walls/me", {
+    token: user,
+    method: "PUT",
+    body: {
+      items: wall.data.wall.items,
+      background: {
+        kind: "gradient",
+        color: "red;background:url(javascript:alert(1))",
+        gradient: { kind: "mesh", angle: 720, stops: ["#121316", "expression(alert(1))", "hsl(260, 30%, 20%)"] },
+        image: "https://res.cloudinary.com/demo/image/upload/sample.gif",
+        fit: "tile",
+        tile: 9000,
+        overlay: 0.4,
+        blur: 3,
+        saturate: 140,
+        pattern: "scanlines",
+        pattern_opacity: 0.3,
+      },
+    },
+  });
+  const sb = evilBg.data?.background || {};
+  ok(
+    "fondo del muro: capas válidas guardadas y valores maliciosos descartados",
+    evilBg.status === 200 && sb.color === "" && sb.gradient?.stops?.length === 2 && sb.gradient.angle === 360 && sb.tile === 400 && sb.fit === "tile" && sb.image.startsWith("https://") && sb.pattern === "scanlines",
+    JSON.stringify(sb),
+  );
+  ok("fondo del muro: http:// en claro rechazado", (await call("/api/walls/me", { token: user, method: "PUT", body: { items: [], background: { kind: "neutral", image: "http://evil.example/a.gif" } } })).data?.background?.image === "");
   const sign = await call(`/api/walls/${userId}/guestbook`, { token: admin, body: { text: "<b onclick=x>firmado</b> ✨" } });
   ok("guestbook firmado y saneado", sign.status === 200 && !evil.test(sign.data.text), sign.data?.text);
 

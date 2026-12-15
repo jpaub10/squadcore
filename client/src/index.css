@@ -294,3 +294,56 @@ body {
 .hl-prop { color: #d2a8ff; }
 .hl-kw { color: #ffa657; }
 .hl-pun { color: #8b949e; }
+
+/* ───────────── 🖼️ Muro: lienzo neutro moldeable ───────────── */
+:root {
+  /* superficie neutra con un toque mínimo del acento del tema (baja saturación) */
+  --wall-neutral: color-mix(in oklab, #121316 95%, var(--sc-accent));
+}
+[data-theme="paper"] { --wall-neutral: color-mix(in oklab, #f4f4f5 96%, var(--sc-accent)); }
+.sc-wall { color: var(--wall-ink); }
+.wall-dark { --wall-line: rgba(255, 255, 255, 0.08); --wall-card: rgba(255, 255, 255, 0.035); }
+.wall-light { --wall-line: rgba(0, 0, 0, 0.09); --wall-card: rgba(255, 255, 255, 0.6); }
+/* con imagen/GIF de fondo, las tarjetas se vuelven "vidrio esmerilado" para que el texto se lea siempre */
+.wall-has-image.wall-dark { --wall-card: rgba(14, 15, 18, 0.74); --wall-line: rgba(255, 255, 255, 0.12); }
+.wall-has-image.wall-light { --wall-card: rgba(255, 255, 255, 0.8); }
+.wall-has-image .wall-card { backdrop-filter: blur(12px) saturate(1.1); -webkit-backdrop-filter: blur(12px) saturate(1.1); }
+
+/* cuadrícula guía (solo en modo edición) */
+.wall-guides {
+  z-index: 0;
+  background-image: radial-gradient(circle, var(--wall-ink) 1px, transparent 1.3px);
+  background-size: 20px 20px;
+  opacity: 0.06;
+}
+
+.wall-card {
+  height: 100%; width: 100%; border-radius: 14px; color: var(--wall-ink);
+  background: var(--wall-card);
+  font-family: var(--sc-font, system-ui), system-ui, sans-serif;
+}
+.wall-input {
+  border-radius: 8px; border: 1px solid var(--wall-line); background: transparent; color: inherit;
+  padding: 4px 10px; outline: none;
+}
+.wall-input:focus { border-color: var(--sc-accent); }
+
+.frame-thin { border: 1px solid var(--wall-line, rgba(255, 255, 255, 0.08)); border-radius: 14px; box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.45); }
+.frame-glass {
+  border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 16px;
+  background: rgba(255, 255, 255, 0.07);
+  backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  box-shadow: 0 12px 32px -10px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+.frame-thin > img, .frame-glass > img { border-radius: inherit; }
+.frame-window95 > .wall-card, .frame-polaroid > .wall-card { border-radius: 0; color: #111; background: transparent; }
+
+/* CRT: scanlines + viñeta + parpadeo leve */
+.wall-crt {
+  background:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.28) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.55) 100%);
+  animation: crt-flicker 4s steps(2) infinite;
+}
+@keyframes crt-flicker { 50% { opacity: 0.92; } }
+@media (prefers-reduced-motion: reduce) { .wall-crt { animation: none; } }
