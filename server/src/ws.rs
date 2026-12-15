@@ -143,7 +143,13 @@ async fn run(socket: WebSocket, state: AppState, user: User, session: Session) {
             tokio::select! {
                 m = rx.recv() => match m {
                     Some(Out::Text(s)) => if sink.send(WsMsg::Text(s.into())).await.is_err() { break },
-                    Some(Out::Close) | None => { let _ = sink.send(WsMsg::Close(None)).await; break },
+                    Some(Out::Close) | None => {
+                        // código explícito: algunos proxies (Render/Cloudflare) no reenvían Close vacíos
+                        let frame = axum::extract::ws::CloseFrame { code: 4001, reason: "session revoked".into() };
+                        let _ = sink.send(WsMsg::Close(Some(frame))).await;
+                        let _ = sink.flush().await;
+                        break;
+                    }
                 },
                 _ = ping.tick() => if sink.send(WsMsg::Ping(Vec::new().into())).await.is_err() { break },
             }
@@ -155,7 +161,15 @@ async fn run(socket: WebSocket, state: AppState, user: User, session: Session) {
         // para soltar el socket sin esperar a que el cliente responda (proxies como Render).
         let msg = tokio::select! {
             m = stream.next() => match m { Some(Ok(m)) => m, _ => break },
-            _ = &mut writer => break,
+            _ = &mut writer => {
+                // margen breve para que el cliente complete el handshake de cierre
+                let _ = tokio::time::timeout(Duration::from_secs(3), async {
+                    while let Some(Ok(m)) = stream.next().await {
+                        if matches!(m, WsMsg::Close(_)) { break }
+                    }
+                }).await;
+                break;
+            }
         };
         let text = match msg {
             WsMsg::Text(t) => t.to_string(),
