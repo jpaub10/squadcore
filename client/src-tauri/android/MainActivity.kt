@@ -3,6 +3,7 @@ package com.squadcore.app
 import android.graphics.Color
 import android.os.Bundle
 import android.view.View
+import android.webkit.WebView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -30,5 +31,11 @@ class MainActivity : TauriActivity() {
       WindowInsetsCompat.CONSUMED
     }
     ViewCompat.requestApplyInsets(root)
+  }
+
+  /** Auto-actualización del APK (ver ScUpdater.kt): expuesta a la web como `window.SCAndroid`. */
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    webView.addJavascriptInterface(ScUpdater(this, webView), "SCAndroid")
   }
 }

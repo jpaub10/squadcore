@@ -2,6 +2,13 @@
 
 Chat privado multiplataforma (WhatsApp × Discord) para un grupo cerrado. 100% en planes gratuitos.
 
+> 📜 **¿Qué hay de nuevo?** Lee el [registro de cambios (CHANGELOG.md)](CHANGELOG.md) — explicado sin
+> tecnicismos, versión por versión. También aparece dentro de la app (Descargas → Novedades) y en las
+> notas de cada [versión publicada](https://github.com/jpaub10/squadcore/releases).
+>
+> 📲 **Descargar:** [última versión](https://github.com/jpaub10/squadcore/releases/latest) · las apps se
+> actualizan solas (en Android basta con activar una vez la casilla "Permitir de esta fuente").
+
 | Capa | Tecnología |
 |---|---|
 | Backend | Rust · Axum 0.8 · Tokio · WebSockets nativos |

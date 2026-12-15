@@ -40,6 +40,7 @@ export default defineConfig({
     }),
   ],
   server: {
+    fs: { allow: [".."] }, // CHANGELOG.md vive en la raíz del repo
     port: 5173,
     strictPort: true,
     host: host || false,

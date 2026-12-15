@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { api, isTauri } from "../lib/api";
 import { Panel, Section } from "./Panel";
 import { Icon } from "./Icon";
+import { ChangelogList } from "./Changelog";
+import { autoUpdateState, enableAutoInstall } from "../lib/updates";
 
 interface Asset {
   name: string;
@@ -86,6 +88,7 @@ export default function Downloads() {
 
   return (
     <Panel title="📲 Descargar Apps (PC & Móvil)">
+      {isTauri && mine === "android" && <AutoUpdateCard />}
       {mine === "android" && android}
       {rel && (
         <p className="text-sm text-mute">
@@ -142,6 +145,10 @@ export default function Downloads() {
         <p className="mt-2 text-xs text-mute">Apple no permite instalar apps fuera de la App Store sin pagar su programa de desarrollador; la PWA es la vía gratuita y recibe notificaciones (iOS 16.4+).</p>
       </Section>
 
+      <Section title={`✨ Novedades · estás en v${__APP_VERSION__}`}>
+        <ChangelogList limit={3} />
+      </Section>
+
       {!isTauri && (
         <Section title="🌐 Sin instalar nada">
           <p className="text-sm text-mute">
@@ -150,5 +157,35 @@ export default function Downloads() {
         </Section>
       )}
     </Panel>
+  );
+}
+
+/** Android: estado de las actualizaciones automáticas (una casilla, una sola vez). */
+function AutoUpdateCard() {
+  const [st, setSt] = useState(autoUpdateState());
+  useEffect(() => {
+    const f = () => document.visibilityState === "visible" && setSt(autoUpdateState());
+    document.addEventListener("visibilitychange", f);
+    return () => document.removeEventListener("visibilitychange", f);
+  }, []);
+  if (st === "unsupported") return null;
+  return (
+    <Section title="🔄 Actualizaciones automáticas">
+      {st === "on" ? (
+        <p className="text-sm">
+          <Icon name="check" className="sc-lead text-accent" />
+          Activadas: SquadCore descarga las versiones nuevas sola y se instala cuando sales de la app. Te avisará con una notificación.
+        </p>
+      ) : (
+        <>
+          <p className="text-sm">
+            Activa <b>una sola vez</b> la casilla <b>“Permitir de esta fuente”</b> y SquadCore se actualizará sin que tengas que descargar nada.
+          </p>
+          <button className="btn btn-accent mt-2" onClick={enableAutoInstall}>
+            Activar actualizaciones automáticas
+          </button>
+        </>
+      )}
+    </Section>
   );
 }

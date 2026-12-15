@@ -4,7 +4,8 @@
 //   nada y sin borrador escrito. Tras recargar, un aviso dice "Actualizado a vX".
 // - Escritorio (Tauri): tauri-plugin-updater contra latest.json de GitHub Releases (firmado). Se
 //   descarga sola; se instala al arrancar o cuando la ventana está en la bandeja / sin foco.
-// - Android: no se puede instalar un APK sin que el usuario lo confirme → aviso con un toque.
+// - Android: con la casilla "Permitir de esta fuente" activada una vez, se descarga e instala sola
+//   (Android 12+ sin confirmar). APKs anteriores a 1.5.0: aviso con un toque.
 import { isTauri } from "./api";
 
 const REPO = "jpaub10/squadcore";
@@ -13,7 +14,13 @@ let lastInput = Date.now();
 for (const ev of ["pointerdown", "keydown", "touchstart"]) window.addEventListener(ev, () => (lastInput = Date.now()), { passive: true });
 
 // ---- aviso en la interfaz (Android / errores) ----
-export type UpdateNotice = { version: string; url?: string; kind: "android" | "restart" | "done" } | null;
+export type UpdateNotice = {
+  version: string;
+  url?: string;
+  kind: "android" | "android-perm" | "android-dl" | "android-ready" | "restart" | "done";
+  pct?: number;
+  silent?: boolean;
+} | null;
 let notice: UpdateNotice = null;
 const listeners = new Set<(n: UpdateNotice) => void>();
 export function onUpdateNotice(fn: (n: UpdateNotice) => void) {
@@ -26,7 +33,10 @@ function setNotice(n: UpdateNotice) {
   listeners.forEach((f) => f(n));
 }
 export function dismissNotice() {
-  if (notice?.kind === "android") localStorage.setItem("sc_upd_dismissed", notice.version);
+  if (notice?.kind === "android" || notice?.kind === "android-perm") {
+    if (notice.version) localStorage.setItem("sc_upd_dismissed", "v" + notice.version);
+    localStorage.setItem("sc_autoupd_asked", "1");
+  }
   setNotice(null);
 }
 
@@ -124,8 +134,53 @@ export async function applyRestart() {
 }
 
 // ---------------- Android ----------------
+// ---------------- Android ----------------
+// Con el APK ≥ 1.5.0 la app trae un puente nativo (window.SCAndroid, ver ScUpdater.kt):
+//  1) el usuario activa UNA vez la casilla "Permitir de esta fuente" (la app abre esa pantalla);
+//  2) cada versión nueva se descarga sola en segundo plano y se verifica;
+//  3) Android 12+: se instala sola al dejar la app en segundo plano (sin confirmar); al terminar
+//     llega la notificación "SquadCore se actualizó". Android < 12: un toque en el diálogo de Android.
+// Sin el puente (APK antiguo) → aviso con enlace al APK, como antes.
+type ScAndroid = {
+  silent(): boolean;
+  canInstall(): boolean;
+  openInstallSettings(): void;
+  download(url: string): boolean;
+  install(): boolean;
+  ready(): string;
+};
+const bridge = (): ScAndroid | undefined => (window as any).SCAndroid;
+
+/** Abre la pantalla de Android con la casilla "Permitir de esta fuente". */
+export function enableAutoInstall() {
+  localStorage.setItem("sc_autoupd_asked", "1");
+  bridge()?.openInstallSettings();
+}
+/** Instala ya la versión descargada (la app se cierra y vuelve actualizada). */
+export function installNow() {
+  bridge()?.install();
+}
+/** ¿Este APK puede auto-actualizarse y ya tiene la casilla activada? */
+export function autoUpdateState(): "on" | "off" | "unsupported" {
+  const A = bridge();
+  if (!A) return "unsupported";
+  return A.canInstall() ? "on" : "off";
+}
+
 async function initAndroid() {
+  const A = bridge();
+  let pending: { version: string; url: string } | null = null;
+  let readyVer = "";
+  let installing = false;
+  let lastCheck = 0;
+
+  const onReady = (v: string) => {
+    readyVer = v;
+    setNotice({ kind: "android-ready", version: v, silent: !!A?.silent() });
+  };
+
   const check = async () => {
+    lastCheck = Date.now();
     try {
       const { getVersion } = await import("@tauri-apps/api/app");
       const current = await getVersion();
@@ -135,14 +190,59 @@ async function initAndroid() {
       const latest = String(rel.tag_name || "");
       const apk = (rel.assets || []).find((a: any) => /\.apk$/i.test(a.name));
       if (!latest || !apk || !newer(latest, current)) return;
-      if (localStorage.getItem("sc_upd_dismissed") === latest) return;
-      setNotice({ version: latest.replace(/^v/, ""), url: apk.browser_download_url, kind: "android" });
+      const version = latest.replace(/^v/, "");
+      if (!A) {
+        if (localStorage.getItem("sc_upd_dismissed") !== latest) setNotice({ version, url: apk.browser_download_url, kind: "android" });
+        return;
+      }
+      pending = { version, url: apk.browser_download_url };
+      if (!A.canInstall()) {
+        if (localStorage.getItem("sc_upd_dismissed") !== latest) setNotice({ version, kind: "android-perm" });
+        return;
+      }
+      const have = A.ready();
+      if (have && !newer(version, have)) return onReady(have);
+      if (A.download(pending.url)) setNotice({ kind: "android-dl", version, pct: 0 });
     } catch {
       /* sin conexión */
     }
   };
+
+  if (A) {
+    window.addEventListener("sc-android", (e: Event) => {
+      const d = (e as CustomEvent).detail || {};
+      if (d.type === "progress" && pending) {
+        if (!notice || notice.kind === "android-dl") setNotice({ kind: "android-dl", version: pending.version, pct: Number(d.pct) || 0 });
+      } else if (d.type === "ready") onReady(String(d.version || pending?.version || ""));
+      else if (d.type === "error" && pending) {
+        installing = false;
+        // plan B: descargar a mano desde GitHub
+        setNotice({ version: pending.version, url: pending.url, kind: "android" });
+      }
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") {
+        // Android 12+: instalar al salir de la app (nadie pierde lo que estaba escribiendo)
+        if (readyVer && !installing && A.silent() && A.canInstall()) {
+          installing = true;
+          A.install();
+        }
+      } else if (notice?.kind === "android-perm" && A.canInstall()) {
+        // volvió de Ajustes con la casilla activada
+        setNotice(null);
+        void check();
+      }
+    });
+    // pedir la casilla una vez aunque todavía no haya versión nueva
+    window.setTimeout(() => {
+      if (!A.canInstall() && !localStorage.getItem("sc_autoupd_asked") && !notice) setNotice({ version: "", kind: "android-perm" });
+    }, 12_000);
+  }
   window.setTimeout(check, 6_000);
-  window.setInterval(check, 6 * 3_600_000);
+  window.setInterval(check, 3 * 3_600_000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && Date.now() - lastCheck > 30 * 60_000) void check();
+  });
 }
 
 export async function openUpdate(url: string) {

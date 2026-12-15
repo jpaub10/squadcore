@@ -19,6 +19,7 @@ import { Logo } from "./components/Login";
 import { Icon } from "./components/Icon";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { NotifyPrompt } from "./components/NotifyPrompt";
+import { ChangelogModal } from "./components/Changelog";
 
 function useThemeEngine() {
   const prefs = useApp((s) => s.prefs);
@@ -175,6 +176,7 @@ export default function App() {
       <Toast />
       <UpdateBanner />
       <NotifyPrompt />
+      <ChangelogModal />
     </div>
   );
 }

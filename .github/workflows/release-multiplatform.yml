@@ -29,13 +29,18 @@ jobs:
     outputs:
       release_id: ${{ steps.rel.outputs.id }}
     steps:
+      - uses: actions/checkout@v4
+
       - name: Crear (o reutilizar) el Release
         id: rel
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          NOTES="$(cat <<'EOF'
+          # Novedades de esta versión, tomadas del CHANGELOG.md (lo mismo que se ve dentro de la app)
+          CHANGES=$(awk -v t="## $TAG" 'index($0, t)==1 {on=1; next} on && /^## /{exit} on' CHANGELOG.md | sed '/^<!--/,/-->/d')
+          [ -n "$(echo "$CHANGES" | tr -d '[:space:]')" ] || CHANGES="Consulta el [registro de cambios](https://github.com/$GH_REPO/blob/main/CHANGELOG.md)."
+          INSTALL="$(cat <<'EOF'
           ## 📲 Instalación
           | Plataforma | Archivo |
           |---|---|
@@ -45,9 +50,18 @@ jobs:
           | 🐧 Linux | `*.AppImage` (`chmod +x`) o `*.deb` |
           | 🍏 iPhone | Abre la web en Safari → Compartir → *Añadir a pantalla de inicio* |
 
+          Las apps se actualizan solas: web y escritorio automáticamente; en Android, activando una vez
+          la casilla **"Permitir de esta fuente"** que la app te muestra (APK 1.5.0 o superior).
+
           El acceso sigue siendo solo por invitación del admin.
           EOF
           )"
+          NOTES="## ✨ Novedades
+          $CHANGES
+
+          $INSTALL
+
+          📜 [Historial completo de cambios](https://github.com/$GH_REPO/blob/main/CHANGELOG.md)"
           # ¿ya existe (re-ejecución)? — la lista sí incluye borradores
           id=$(gh api "repos/$GH_REPO/releases?per_page=50" -q ".[] | select(.tag_name == \"$TAG\") | .id" | head -1)
           if [ -z "$id" ]; then
@@ -57,6 +71,8 @@ jobs:
               -f name="SquadCore $TAG" -f body="$NOTES" -F draft=true -q .id)
           fi
           if [ -z "$id" ]; then echo "::error::No se obtuvo el id del release"; exit 1; fi
+          # mantener las notas al día también al re-ejecutar
+          gh api -X PATCH "repos/$GH_REPO/releases/$id" -f body="$NOTES" > /dev/null
           echo "Release $TAG → id $id"
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
@@ -181,9 +197,15 @@ jobs:
           MA=$(find src-tauri/gen/android -name MainActivity.kt | head -1)
           echo "MainActivity: $MA"
           cp src-tauri/android/MainActivity.kt "$MA"
+          # auto-actualización del APK (casilla "Permitir de esta fuente" + PackageInstaller)
+          cp src-tauri/android/ScUpdater.kt "$(dirname "$MA")/ScUpdater.kt"
           # notificaciones (Android 13+ pide permiso en tiempo de ejecución)
           MF=src-tauri/gen/android/app/src/main/AndroidManifest.xml
           grep -q POST_NOTIFICATIONS "$MF" || sed -i 's#<application#<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <application#' "$MF"
+          # instalar sus propias actualizaciones (Android 12+: sin confirmar)
+          grep -q REQUEST_INSTALL_PACKAGES "$MF" || sed -i 's#<application#<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />\n    <application#' "$MF"
+          grep -q ScInstallReceiver "$MF" || sed -i 's#</application>#    <receiver android:name=".ScInstallReceiver" android:exported="false" />\n        <receiver android:name=".ScUpdatedReceiver" android:exported="true">\n            <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>\n        </receiver>\n    </application>#' "$MF"
+          grep -n "uses-permission\|receiver" "$MF"
           grep -n "uses-permission" "$MF"
 
       - name: Compilar APK (arm64 + armv7 + x86_64)
