@@ -1,0 +1,25 @@
+# secretos — NUNCA subir
+.env
+.env.*
+!.env.example
+secrets/
+serviceAccountKey*.json
+*-firebase-adminsdk-*.json
+
+# datos locales de desarrollo
+server/data/
+data/
+
+# builds
+server/target/
+client/node_modules/
+client/dist/
+client/src-tauri/target/
+client/src-tauri/gen/
+
+# varios
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

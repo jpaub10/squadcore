@@ -1,0 +1,122 @@
+pub mod admin;
+pub mod auth;
+pub mod misc;
+pub mod reminders;
+pub mod rooms;
+pub mod users;
+pub mod walls;
+
+use crate::{state::AppState, ws};
+use axum::{
+    extract::DefaultBodyLimit,
+    routing::{delete, get, patch, post, put},
+    Router,
+};
+use std::{sync::Arc, time::Duration};
+use tower_governor::{governor::GovernorConfigBuilder, key_extractor::SmartIpKeyExtractor, GovernorLayer};
+
+macro_rules! limiter {
+    ($ms:expr, $burst:expr) => {{
+        let conf = Arc::new(
+            GovernorConfigBuilder::default()
+                .per_millisecond($ms)
+                .burst_size($burst)
+                .key_extractor(SmartIpKeyExtractor)
+                .finish()
+                .expect("governor config"),
+        );
+        let limiter = conf.limiter().clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(120));
+            limiter.retain_recent();
+        });
+        GovernorLayer { config: conf }
+    }};
+}
+
+pub fn api(state: AppState) -> Router {
+    // Login: ráfaga de 5, luego 1 intento cada 6 s por IP
+    let login = Router::new()
+        .route("/api/auth/login", post(auth::login))
+        .route("/api/invites/{token}/accept", post(auth::invite_accept))
+        .route("/api/invites/{token}", get(auth::invite_info))
+        .layer(limiter!(6000, 5));
+
+    // Subidas: ráfaga de 10, 1 cada 3 s
+    let uploads = Router::new()
+        .route("/api/upload", post(misc::upload))
+        .layer(DefaultBodyLimit::max(state.cfg.max_upload_mb * 1024 * 1024 + 64 * 1024))
+        .layer(limiter!(3000, 10));
+
+    // Creación de invitaciones/cuentas (admin): ráfaga 10, 1 cada 2 s
+    let invites = Router::new()
+        .route("/api/admin/users", post(admin::create_user))
+        .route("/api/admin/users/{id}/invite", post(admin::reinvite))
+        .route("/api/admin/users/{id}/reset", post(admin::reset_access))
+        .layer(limiter!(2000, 10));
+
+    // Resto de la API: límite general generoso (ráfaga 120, 20/s)
+    let general = Router::new()
+        .route("/api/health", get(misc::health))
+        .route("/api/app-info", get(misc::app_info))
+        .route("/api/auth/logout", post(auth::logout))
+        .route("/api/auth/me", get(auth::me))
+        .route("/api/auth/password", post(auth::change_password))
+        .route("/api/auth/sessions", get(auth::my_sessions))
+        .route("/api/auth/sessions/revoke-others", post(auth::logout_others))
+        // admin
+        .route("/api/admin/users", get(admin::list_users))
+        .route("/api/admin/users/{id}", patch(admin::edit_user).delete(admin::delete_user))
+        .route("/api/admin/users/{id}/revoke-sessions", post(admin::revoke_sessions))
+        .route("/api/admin/invites", get(admin::list_invites))
+        .route("/api/admin/invites/{id}", delete(admin::revoke_invite))
+        .route("/api/admin/rooms", post(admin::create_group))
+        .route("/api/admin/rooms/{id}", delete(admin::delete_group))
+        .route("/api/admin/stats", get(admin::stats))
+        // usuarios
+        .route("/api/users", get(users::list))
+        .route("/api/me", patch(users::update_me))
+        .route("/api/me/prefs", put(users::save_prefs))
+        .route("/api/me/clone", get(users::clone_stats).delete(users::clone_reset))
+        .route("/api/me/clone/preview", post(users::clone_preview))
+        .route("/api/friends", get(users::friends))
+        .route("/api/friends/request", post(users::request_friend))
+        .route("/api/friends/requests/{id}", post(users::respond_friend))
+        .route("/api/friends/{id}", delete(users::remove_friend))
+        // salas y mensajes
+        .route("/api/rooms", get(rooms::list))
+        .route("/api/rooms/dm", post(rooms::open_dm))
+        .route("/api/rooms/self", post(rooms::create_self))
+        .route("/api/rooms/{id}", patch(rooms::edit_room).delete(rooms::delete_self))
+        .route("/api/rooms/{id}/messages", get(rooms::messages).post(rooms::send))
+        .route("/api/rooms/{id}/search", get(rooms::search))
+        .route("/api/rooms/{id}/read", post(rooms::mark_read))
+        .route("/api/rooms/{room}/messages/{msg}", patch(rooms::edit_message).delete(rooms::delete_message))
+        .route("/api/rooms/{room}/messages/{msg}/react", post(rooms::react))
+        // muro collage + guestbook
+        .route("/api/walls/me", put(walls::save_wall))
+        .route("/api/walls/{uid}", get(walls::get_wall))
+        .route("/api/walls/{uid}/guestbook", post(walls::sign_guestbook))
+        .route("/api/walls/{uid}/guestbook/{eid}", delete(walls::delete_entry))
+        // recordatorios
+        .route("/api/reminders", get(reminders::list).post(reminders::create))
+        .route("/api/reminders/{id}", put(reminders::update).delete(reminders::delete))
+        .route("/api/reminders/{id}/complete", post(reminders::complete))
+        .route("/api/reminders/{id}/snooze", post(reminders::snooze))
+        // push
+        .route("/api/push/vapid", get(misc::vapid))
+        .route("/api/push/subscribe", post(misc::subscribe))
+        .route("/api/push/unsubscribe", post(misc::unsubscribe))
+        .route("/api/push/test", post(misc::test_push))
+        .layer(DefaultBodyLimit::max(512 * 1024))
+        .layer(limiter!(50, 120));
+
+    Router::new()
+        .merge(login)
+        .merge(uploads)
+        .merge(invites)
+        .merge(general)
+        .route("/ws", get(ws::ws_handler))
+        .route("/robots.txt", get(misc::robots))
+        .with_state(state)
+}

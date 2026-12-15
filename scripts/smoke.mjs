@@ -1,0 +1,196 @@
+// Pruebas de humo end-to-end de SquadCore.
+// Uso: node scripts/smoke.mjs [baseUrl]    (lee ADMIN_USERNAME/ADMIN_PASSWORD de .env)
+// Crea un usuario temporal, prueba el flujo completo y lo elimina al final.
+import { readFileSync } from "node:fs";
+
+const BASE = (process.argv[2] || "http://localhost:8080").replace(/\/$/, "");
+const env = Object.fromEntries(
+  (() => {
+    try {
+      return readFileSync(new URL("../.env", import.meta.url), "utf8")
+        .split(/\r?\n/)
+        .filter((l) => /^[A-Z_]+=/.test(l))
+        .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1).trim().replace(/^(['"])(.*)\1$/, "$2")]);
+    } catch {
+      return [];
+    }
+  })(),
+);
+const ADMIN_USER = process.env.ADMIN_USERNAME || env.ADMIN_USERNAME;
+const ADMIN_PASS = process.env.ADMIN_PASSWORD || env.ADMIN_PASSWORD;
+
+let passed = 0;
+let failed = 0;
+const ok = (name, cond, extra = "") => {
+  if (cond) {
+    passed++;
+    console.log(`  ✅ ${name}`);
+  } else {
+    failed++;
+    console.log(`  ❌ ${name} ${extra}`);
+  }
+};
+
+async function call(path, { token, method, body, form } = {}) {
+  const headers = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const res = await fetch(BASE + path, {
+    method: method || (body !== undefined || form ? "POST" : "GET"),
+    headers,
+    body: form || (body !== undefined ? JSON.stringify(body) : undefined),
+  });
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {}
+  return { status: res.status, data, headers: res.headers };
+}
+
+function openWs(token) {
+  return new Promise((resolve, reject) => {
+    const url = BASE.replace(/^http/, "ws") + "/ws?token=" + encodeURIComponent(token);
+    const ws = new WebSocket(url);
+    const events = [];
+    const waiters = [];
+    ws.onmessage = (e) => {
+      const ev = JSON.parse(e.data);
+      events.push(ev);
+      for (const w of [...waiters]) if (w.pred(ev)) (waiters.splice(waiters.indexOf(w), 1), w.res(ev));
+    };
+    ws.onerror = (e) => reject(e);
+    ws.onopen = () =>
+      resolve({
+        ws,
+        events,
+        closed: new Promise((r) => ws.addEventListener("close", () => r(true))),
+        wait: (pred, ms = 5000) =>
+          new Promise((res, rej) => {
+            const hit = events.find(pred);
+            if (hit) return res(hit);
+            waiters.push({ pred, res });
+            setTimeout(() => rej(new Error("timeout esperando evento WS")), ms);
+          }),
+      });
+  });
+}
+
+let cleanup = null; // borra el usuario temporal aunque una prueba falle a mitad
+const GIF = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
+
+async function main() {
+  console.log(`\n🔥 Smoke tests contra ${BASE}\n`);
+  if (!ADMIN_USER || !ADMIN_PASS) throw new Error("Faltan ADMIN_USERNAME/ADMIN_PASSWORD");
+
+  const h = await call("/api/health");
+  ok(`health (${h.data?.backend})`, h.status === 200 && h.data?.ok);
+  ok("cabecera CSP presente", !!h.headers.get("content-security-policy"));
+
+  const bad = await call("/api/auth/login", { body: { username: ADMIN_USER, password: "incorrecta-123" } });
+  ok("login con contraseña errónea rechazado", bad.status === 403);
+
+  const login = await call("/api/auth/login", { body: { username: ADMIN_USER, password: ADMIN_PASS } });
+  ok("login ADMIN", login.status === 200 && login.data?.role === "admin", JSON.stringify(login.data));
+  ok("cookie HttpOnly+SameSite=Strict", /HttpOnly/.test(login.headers.get("set-cookie") || "") && /SameSite=Strict/.test(login.headers.get("set-cookie") || ""));
+  const admin = login.data.token;
+  const adminId = login.data.user.id;
+
+  ok("sin token → 401", (await call("/api/rooms")).status === 401);
+  ok("ruta pública de registro inexistente", [404, 405].includes((await call("/api/auth/register", { body: {} })).status));
+
+  const tag = Date.now().toString(36).slice(-5);
+  const created = await call("/api/admin/users", { token: admin, body: { display_name: `Smoke ${tag}`, note: "temporal" } });
+  ok("admin crea pre-cuenta + invitación", created.status === 200 && created.data?.invite?.url);
+  const invToken = created.data.invite.url.split("/invite/")[1];
+  const userId = created.data.user.id;
+  cleanup = () => call(`/api/admin/users/${userId}`, { token: admin, method: "DELETE" });
+  ok("token de invitación criptográfico (≥43 chars)", invToken.length >= 43);
+
+  const info = await call(`/api/invites/${invToken}`);
+  ok("invitación válida", info.status === 200);
+
+  const pass = "Sm0ke-" + Math.random().toString(36).slice(2);
+  const acc = await call(`/api/invites/${invToken}/accept`, { body: { handle: `smoke_${tag}`, password: pass, display_name: `Smoke ${tag}` } });
+  ok("amigo acepta invitación y define handle/contraseña", acc.status === 200 && acc.data?.user?.friend_code?.startsWith("SC#"), `HTTP ${acc.status} ${JSON.stringify(acc.data)}`);
+  const user = acc.data.token;
+  const reuse = await call(`/api/invites/${invToken}/accept`, { body: { handle: `smoke2_${tag}`, password: pass } });
+  ok("token de invitación es de un solo uso", reuse.status === 403 || reuse.status === 404);
+
+  const non = await call("/api/admin/users", { token: user });
+  ok("miembro no accede a /api/admin (403)", non.status === 403);
+
+  const ws = await openWs(user);
+  const hello = await ws.wait((e) => e.type === "hello");
+  ok("WebSocket conectado (hello)", !!hello);
+  const adminWs = await openWs(admin);
+  await adminWs.wait((e) => e.type === "hello");
+  await adminWs.wait((e) => e.type === "presence" || true, 500).catch(() => {});
+
+  const dm = await call("/api/rooms/dm", { token: admin, body: { user_id: userId } });
+  ok("admin abre DM con el amigo", dm.status === 200 && dm.data.kind === "dm");
+  const xss = `<script>alert(1)</script><img src=x onerror=alert(1)> **hola** smoke ${tag}`;
+  const sent = await call(`/api/rooms/${dm.data.id}/messages`, { token: admin, body: { text: xss } });
+  ok("envío de mensaje", sent.status === 200);
+  const evil = /<script|<img|<[^>]*\son\w+\s*=/i;
+  ok("XSS saneado por ammonia (etiquetas escapadas)", !evil.test(sent.data.text) && sent.data.text.includes("<b>hola</b>"), sent.data.text);
+  const got = await ws.wait((e) => e.type === "message.new" && e.message.id === sent.data.id).catch(() => null);
+  ok("mensaje recibido en tiempo real por WebSocket", !!got);
+
+  // typing
+  adminWs.ws.send(JSON.stringify({ type: "typing", room: dm.data.id, active: true }));
+  ok("evento 'escribiendo…' por WS", !!(await ws.wait((e) => e.type === "typing" && e.room === dm.data.id).catch(() => null)));
+
+  const react = await call(`/api/rooms/${dm.data.id}/messages/${sent.data.id}/react`, { token: user, body: { emoji: "🔥" } });
+  ok("reacción con emoji", react.status === 200 && react.data.reactions["🔥"]?.length === 1);
+  const read = await call(`/api/rooms/${dm.data.id}/read`, { token: user, method: "POST" });
+  ok("doble check (read receipt)", read.status === 200 && read.data.seq >= 1);
+
+  const self = await call("/api/rooms/self", { token: user, body: { name: "📚 Ideas" } });
+  ok("chat Yo a Yo creado", self.status === 200);
+  const idor = await call(`/api/rooms/${self.data.id}/messages`, { token: admin });
+  ok("anti-IDOR: nadie más lee un chat Yo a Yo (404)", idor.status === 404);
+
+  const fr = await call("/api/friends/request", { token: user, body: { code: login.data.user.friend_code } });
+  ok("solicitud de amistad por código SC#", fr.status === 200);
+
+  const fd1 = new FormData();
+  fd1.append("file", new Blob([Buffer.from('<svg onload="alert(1)"></svg>')]), "x.gif");
+  ok("subida falsa (SVG renombrado) rechazada por magic bytes", (await call("/api/upload", { token: user, form: fd1 })).status === 400);
+  const fd2 = new FormData();
+  fd2.append("file", new Blob([GIF]), "a.gif");
+  const up = await call("/api/upload?purpose=smoke", { token: user, form: fd2 });
+  ok(`subida de GIF real (${up.data?.url?.startsWith("https://res.cloudinary.com") ? "Cloudinary" : "local"})`, up.status === 200 && up.data?.kind === "gif", JSON.stringify(up.data));
+
+  const wall = await call(`/api/walls/${userId}`, { token: admin });
+  ok("muro collage visible + contador de visitas", wall.status === 200 && wall.data.wall.visits >= 1);
+  const sign = await call(`/api/walls/${userId}/guestbook`, { token: admin, body: { text: "<b onclick=x>firmado</b> ✨" } });
+  ok("guestbook firmado y saneado", sign.status === 200 && !evil.test(sign.data.text), sign.data?.text);
+
+  const rem = await call("/api/reminders", {
+    token: user,
+    body: { title: "smoke", room_id: self.data.id, due_at: Date.now() - 1000, lead_minutes: 0, repeat_minutes: 0, tz_offset_min: 0 },
+  });
+  ok("recordatorio programado", rem.status === 200);
+  const fired = await ws.wait((e) => e.type === "reminder.fire" && e.reminder.id === rem.data.id, 25000).catch(() => null);
+  ok("worker dispara el recordatorio por WS", !!fired);
+
+  const revoke = await call(`/api/admin/users/${userId}/revoke-sessions`, { token: admin, method: "POST" });
+  ok("admin revoca sesiones del amigo", revoke.status === 200 && revoke.data.revoked >= 1);
+  ok("token revocado ya no sirve (401)", (await call("/api/auth/me", { token: user })).status === 401);
+  ok("WebSocket del amigo cerrado al revocar", await Promise.race([ws.closed, new Promise((r) => setTimeout(() => r(false), 3000))]));
+
+  const del = await cleanup();
+  cleanup = null;
+  ok("limpieza: usuario temporal eliminado", del.status === 200);
+  adminWs.ws.close();
+  void adminId;
+
+  console.log(`\n${failed === 0 ? "🎉" : "⚠️"}  ${passed} OK · ${failed} fallidas\n`);
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch(async (e) => {
+  console.error("💥", e);
+  if (cleanup) await cleanup().catch(() => {});
+  process.exit(1);
+});

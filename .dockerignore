@@ -1,0 +1,10 @@
+.env
+.env.*
+secrets/
+**/serviceAccountKey*.json
+server/target/
+server/data/
+client/node_modules/
+client/dist/
+client/src-tauri/
+.git/

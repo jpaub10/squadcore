@@ -1,0 +1,195 @@
+name: Release multiplataforma
+
+# Se dispara con un tag (git tag v1.0.0 && git push --tags) o a mano desde la pestaña Actions.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag a publicar (ej. v1.0.1)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  # URL pública del servidor, incrustada en las apps nativas
+  VITE_API_URL: ${{ secrets.APP_URL }}
+
+jobs:
+  create-release:
+    name: Crear Release
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.rel.outputs.id }}
+    steps:
+      - name: Crear (o reutilizar) el Release
+        id: rel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "${{ github.sha }}" --title "SquadCore $TAG" --notes "$(cat <<'EOF'
+          ## 📲 Instalación
+          | Plataforma | Archivo |
+          |---|---|
+          | 🤖 Android | `SquadCore-Android.apk` → ábrelo y permite *instalar apps desconocidas* |
+          | 🪟 Windows | `*_x64-setup.exe` (o `.msi`) → si sale SmartScreen: *Más información → Ejecutar de todas formas* |
+          | 🍎 macOS | `*_universal.dmg` → primera vez: clic derecho sobre la app → *Abrir* |
+          | 🐧 Linux | `*.AppImage` (`chmod +x`) o `*.deb` |
+          | 🍏 iPhone | Abre la web en Safari → Compartir → *Añadir a pantalla de inicio* |
+
+          El acceso sigue siendo solo por invitación del admin.
+          EOF
+          )"
+          fi
+          echo "id=$(gh api "repos/$GH_REPO/releases/tags/$TAG" -q .id)" >> "$GITHUB_OUTPUT"
+
+  desktop:
+    name: Desktop · ${{ matrix.name }}
+    needs: create-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            args: ""
+            rust_targets: ""
+          - name: Linux
+            os: ubuntu-22.04
+            args: ""
+            rust_targets: ""
+          - name: macOS (universal)
+            os: macos-latest
+            args: "--target universal-apple-darwin"
+            rust_targets: "aarch64-apple-darwin,x86_64-apple-darwin"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dependencias de sistema (WebKitGTK)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client/src-tauri -> target
+
+      - name: Versión desde el tag
+        shell: bash
+        run: node -e "const f='client/src-tauri/tauri.conf.json';const c=require('./'+f);c.version=process.env.TAG.replace(/^v/,'');require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+
+      - name: npm ci
+        working-directory: client
+        run: npm ci --no-audit --no-fund
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: client
+          releaseId: ${{ needs.create-release.outputs.release_id }}
+          args: ${{ matrix.args }}
+
+  android:
+    name: Android · APK
+    needs: create-release
+    runs-on: ubuntu-latest
+    env:
+      NDK_VERSION: 27.2.12479018
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - name: SDK, build-tools y NDK
+        run: |
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;${NDK_VERSION}" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client/src-tauri -> target
+
+      - name: Versión desde el tag
+        run: node -e "const f='client/src-tauri/tauri.conf.json';const c=require('./'+f);c.version=process.env.TAG.replace(/^v/,'');require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+
+      - name: npm ci
+        working-directory: client
+        run: npm ci --no-audit --no-fund
+
+      - name: Generar proyecto Android
+        working-directory: client
+        run: |
+          npx tauri android init --ci
+          # iconos propios de SquadCore
+          cp -r src-tauri/icons/android/* src-tauri/gen/android/app/src/main/res/
+
+      - name: Compilar APK (arm64 + armv7)
+        working-directory: client
+        run: npx tauri android build --apk --target aarch64 --target armv7
+
+      - name: Firmar APK
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -e
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          UNSIGNED=$(find client/src-tauri/gen/android -name "*-release-unsigned.apk" | head -1)
+          echo "APK sin firmar: $UNSIGNED"
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > ks.jks
+          else
+            echo "::warning::Sin ANDROID_KEYSTORE_BASE64: firmando con una llave temporal (no podrás actualizar encima de esta versión)."
+            KS_PASS=$(openssl rand -hex 16); KS_ALIAS=squadcore
+            keytool -genkeypair -keystore ks.jks -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" -keypass "$KS_PASS" -dname "CN=SquadCore" -noprompt
+          fi
+          "$BT/zipalign" -p -f 4 "$UNSIGNED" aligned.apk
+          "$BT/apksigner" sign --ks ks.jks --ks-key-alias "${KS_ALIAS:-squadcore}" \
+            --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" --out SquadCore-Android.apk aligned.apk
+          "$BT/apksigner" verify SquadCore-Android.apk
+          rm -f ks.jks
+
+      - name: Subir APK al Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$TAG" SquadCore-Android.apk --clobber

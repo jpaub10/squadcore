@@ -1,0 +1,46 @@
+[package]
+name = "squadcore-server"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+ammonia = "4"
+anyhow = "1"
+argon2 = "0.5"
+axum = { version = "0.8", features = ["ws", "multipart", "macros"] }
+once_cell = "1"
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+dashmap = "6"
+dotenvy = "0.15"
+futures = "0.3"
+hex = "0.4"
+infer = "0.19"
+jsonwebtoken = "9"
+moka = { version = "0.12", features = ["sync"] }
+p256 = { version = "0.13", features = ["ecdsa", "ecdh", "pem"] }
+parking_lot = "0.12"
+rand = "0.8"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors", "fs", "trace", "compression-gzip", "set-header"] }
+tower_governor = "0.7"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4"] }
+hkdf = "0.12"
+sha2 = "0.10"
+aes-gcm = "0.10"
+url = "2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true

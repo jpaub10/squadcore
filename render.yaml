@@ -1,0 +1,30 @@
+# Render Blueprint — Web Service gratuito (plan free, sin tarjeta).
+# PUBLIC_URL no hace falta: el servidor usa RENDER_EXTERNAL_URL (https://<servicio>.onrender.com).
+services:
+  - type: web
+    name: squadcore
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true
+      - key: GITHUB_REPO # usuario/repo, para la página de descargas
+        sync: false
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON # contenido del serviceAccountKey.json en una sola línea
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
