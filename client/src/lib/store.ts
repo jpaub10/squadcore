@@ -8,6 +8,8 @@ import { forgetDevice, isChangingKeys, resumeFromDevice } from "../crypto/sessio
 import { editMessage, openMessage, openMessages, openPreview, openReminders, prefetchAttachments, sendMessage } from "./e2ee";
 import { generateReply, isAway, learn as cloneLearn, learnBatch, loadClone, peerKey, settings as cloneSettings, type Ctx } from "./clone";
 import { plainText } from "./markdown";
+import { stripTags } from "./sanitize";
+import { playSfx, setSoundDnd, soundPrefs } from "./sounds";
 import { loadTheme, type UiState } from "./theme-engine";
 import { DEFAULT_PREFS, type Message, type Prefs, type Reminder, type Role, type Room, type User } from "./types";
 
@@ -345,6 +347,7 @@ export function updatePrefs(patch: Partial<Prefs>) {
 export async function sendChat(roomId: string, text: string, replyTo: Message | null, files: File[] = []) {
   const m = await sendMessage(roomId, { text, replyTo, files }, getState().users);
   upsertMessage(m);
+  if (soundPrefs().chat) playSfx("send");
   const room = getState().rooms[roomId];
   const me = getState().me;
   if (room && me && room.kind !== "self" && text) {
@@ -437,7 +440,7 @@ export async function editChat(m: Message, text: string) {
 async function retryPending() {
   const s = getState();
   for (const [roomId, list] of Object.entries(s.messages)) {
-    if (!list.some((m) => m.sec === "nokey" || m.sec === "bad" || (m.card?.enc && m.sec !== "e2ee"))) continue;
+    if (!list.some((m) => m.sec === "nokey" || m.sec === "bad" || (m.card?.type === "reminder" && m.card.enc && m.sec !== "e2ee"))) continue;
     const fixed = await openMessages(list, getState().users);
     setState((st) => ({ messages: { ...st.messages, [roomId]: fixed } }));
   }
@@ -544,7 +547,14 @@ async function onNewMessage(ev: any) {
       }));
       if (active && !mine) markRead(m.room_id);
   const st = getState();
-  if (st.me) notifyMessage(m, getState().rooms[m.room_id] || room, st.users, st.me.id, st.prefs.notify || "detailed", st.prefs.muted || [], active).catch(() => {});
+  // 🃏 sonidos de mesa de póker (con la app a la vista; en segundo plano suena la notificación del sistema)
+  if (!mine && document.visibilityState === "visible" && st.me) {
+    const mentioned = !!m.text && new RegExp(`@${st.me.handle}\\b`, "i").test(stripTags(m.text));
+    if (active) soundPrefs().chat && playSfx(mentioned ? "mention" : "receive");
+    else if (!(st.prefs.muted || []).includes(m.room_id) || mentioned) playSfx(mentioned ? "mention" : "notify");
+  }
+  // 🔕 No molestar: sin avisos locales (el servidor tampoco manda push)
+  if (st.me && st.me.presence?.kind !== "dnd") notifyMessage(m, getState().rooms[m.room_id] || room, st.users, st.me.id, st.prefs.notify || "detailed", st.prefs.muted || [], active).catch(() => {});
   maybeCloneReply(m);
 }
 
@@ -560,6 +570,14 @@ socket.on((ev) => {
       });
       break;
     }
+    case "activity": {
+      const u = s.users[ev.user_id];
+      if (u) {
+        const nu = { ...u, activity: ev.activity };
+        setState({ users: { ...s.users, [u.id]: nu }, ...(s.me?.id === u.id ? { me: { ...s.me, activity: ev.activity } } : {}) });
+      }
+      break;
+    }
     case "presence": {
       const u = s.users[ev.user_id];
       if (u) setState({ users: { ...s.users, [u.id]: { ...u, online: ev.online, last_seen: ev.last_seen ?? u.last_seen } } });
@@ -571,6 +589,7 @@ socket.on((ev) => {
       if (keysChanged) syncKeys().then(retryPending).catch(() => {});
       if (s.me?.id === ev.user.id) {
         setState({ me: ev.user });
+        setSoundDnd(ev.user.presence?.kind === "dnd");
         const mine = identity();
         if (mine && ev.user.keys && ev.user.keys.ed !== b64(mine.edPk)) lockStaleDevice();
       }

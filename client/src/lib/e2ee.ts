@@ -37,10 +37,11 @@ export async function openMessage(m: Message, users: Users): Promise<Message> {
       out.attachments = [];
     }
   } else if (!m.deleted) {
-    out.sec = m.card?.enc ? undefined : "plain";
+    // registros de llamada: mensaje del sistema (sin candado)
+    out.sec = m.card?.type === "call" || (m.card?.type === "reminder" && m.card.enc) ? undefined : "plain";
     out.raw = stripTags(m.text);
   }
-  if (m.card?.enc) {
+  if (m.card?.type === "reminder" && m.card.enc) {
     const r = await decryptReminder(m.room_id, m.author_id, m.card.enc as Enc, edOf(m.author_id, users));
     out = { ...out, sec: r.status, card: { ...m.card, title: r.data?.title ?? "🔒 (no se pudo descifrar)", notes: r.data?.notes ?? "" } };
   }

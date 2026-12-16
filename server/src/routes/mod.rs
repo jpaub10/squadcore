@@ -93,6 +93,8 @@ pub fn api(state: AppState) -> Router {
         .route("/api/users", get(users::list))
         .route("/api/me", patch(users::update_me))
         .route("/api/me/prefs", put(users::save_prefs))
+        .route("/api/me/presence", put(users::put_presence))
+        .route("/api/me/activity", put(users::put_activity))
         .route("/api/me/clone", get(users::clone_get).put(users::clone_put).delete(users::clone_reset))
         .route("/api/me/theme", get(users::theme_get).put(users::theme_put))
         .route("/api/me/theme/restore", post(users::theme_restore))

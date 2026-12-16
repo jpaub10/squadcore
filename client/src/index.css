@@ -656,3 +656,21 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .chat-aurora, .sc-ring.on, .typing-dots i, .sc-new .msg-bubble { animation: none !important; }
 }
+
+/* 🔴 grabación de llamada */
+.rec-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 9999px;
+  background: #ff4d4f;
+  box-shadow: 0 0 0 0 rgba(255, 77, 79, 0.7);
+  animation: sc-rec 1.4s ease-out infinite;
+}
+@keyframes sc-rec {
+  0% { box-shadow: 0 0 0 0 rgba(255, 77, 79, 0.7); }
+  70% { box-shadow: 0 0 0 0.45rem rgba(255, 77, 79, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(255, 77, 79, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rec-dot { animation: none; }
+}

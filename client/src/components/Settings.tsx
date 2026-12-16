@@ -7,6 +7,9 @@ import type { BubbleStyle, ThemeId } from "../lib/types";
 import { fmtRelative } from "../lib/util";
 import { CloneStudio } from "./CloneStudio";
 import { NotifyPanel } from "./NotifyPanel";
+import { SoundPanel } from "./SoundPanel";
+import { StatusSettings } from "./StatusSettings";
+import { RecordingsPanel } from "./RecordingsPanel";
 import { authKey } from "../crypto/identity";
 import { b64, fingerprint } from "../crypto/core";
 import { identity } from "../crypto/keyring";
@@ -198,6 +201,18 @@ export default function Settings() {
 
       <Section title="🔔 Notificaciones">
         <NotifyPanel push={push} togglePush={togglePush} />
+      </Section>
+
+      <Section title="🟢 Estado y actividad">
+        <StatusSettings />
+      </Section>
+
+      <Section title="🃏 Sonidos">
+        <SoundPanel />
+      </Section>
+
+      <Section title="📼 Grabaciones de llamadas">
+        <RecordingsPanel />
       </Section>
 
       <Section title="🔒 Cifrado de extremo a extremo">

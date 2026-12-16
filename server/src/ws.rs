@@ -30,6 +30,10 @@ pub struct Hub {
     conns: DashMap<String, Vec<Conn>>,
     /// sala → participantes de su llamada de voz/video (ver voice.rs)
     pub voice: DashMap<String, Vec<crate::voice::VoiceMember>>,
+    /// sala → llamada en curso (para el registro "📞 Llamada · 5:23" en el chat)
+    pub calls: DashMap<String, crate::voice::CallSession>,
+    /// usuario → actividad actual (🎮/🎵), solo en memoria
+    pub activities: DashMap<String, serde_json::Value>,
 }
 
 impl Hub {
@@ -154,7 +158,7 @@ async fn run(socket: WebSocket, state: AppState, user: User, session: Session) {
     let _ = tx.send(Out::Text(
         json!({ "type": "hello", "user_id": uid, "conn": conn_id, "online": visible_online(&state, &user), "voice": crate::voice::snapshot(&state, &uid), "version": env!("CARGO_PKG_VERSION") }).to_string(),
     ));
-    if first {
+    if first && !user.presence.invisible() {
         state.hub.send_to_users(&state.user_audience(&uid), &json!({ "type": "presence", "user_id": uid, "online": true }));
     }
 
@@ -304,7 +308,11 @@ async fn run(socket: WebSocket, state: AppState, user: User, session: Session) {
             u.last_seen = now;
         }
         state.store.mark_dirty(crate::store::USERS, &uid);
-        state.hub.send_to_users(&state.user_audience(&uid), &json!({ "type": "presence", "user_id": uid, "online": false, "last_seen": now }));
+        state.hub.activities.remove(&uid);
+        let invisible = state.store.users.get(&uid).map(|u| u.presence.invisible()).unwrap_or(false);
+        if !invisible {
+            state.hub.send_to_users(&state.user_audience(&uid), &json!({ "type": "presence", "user_id": uid, "online": false, "last_seen": now }));
+        }
     }
 }
 
@@ -314,6 +322,6 @@ fn visible_online(state: &AppState, me: &crate::models::User) -> Vec<String> {
         .hub
         .online_ids()
         .into_iter()
-        .filter(|id| state.store.users.get(id).map(|u| state.can_see(me, &u)).unwrap_or(false))
+        .filter(|id| state.store.users.get(id).map(|u| state.can_see(me, &u) && (u.id == me.id || !u.presence.invisible())).unwrap_or(false))
         .collect()
 }

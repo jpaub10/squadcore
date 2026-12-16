@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import { errMsg, loadFriends, openDm, openWall, toast, useApp } from "../lib/store";
 import { copy } from "../lib/util";
 import { Avatar } from "./Avatar";
+import { activityLine } from "../lib/presence";
 import { Panel, Section } from "./Panel";
 import { ConnectionPicker, defaultConn, type ConnValue } from "./Connections";
 import { Icon } from "./Icon";
@@ -125,7 +126,7 @@ export default function Friends() {
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{u.display_name}</div>
                   <div className="truncate text-xs text-mute">
-                    @{u.handle} · {u.mood || u.bio || u.friend_code}
+                    @{u.handle} · {u.online && u.activity ? <span className="text-accent">{activityLine(u.activity)}</span> : u.online && u.presence?.text ? u.presence.text : u.mood || u.bio || u.friend_code}
                   </div>
                 </div>
                 <button className="btn btn-accent px-2" onClick={() => openDm(id)} title="Mensaje">

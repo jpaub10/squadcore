@@ -87,7 +87,7 @@ pub async fn logout(State(state): State<AppState>, a: AuthUser) -> AppResult<Res
 
 pub async fn me(State(state): State<AppState>, a: AuthUser) -> Json<serde_json::Value> {
     Json(json!({
-        "user": state.public_user(&a.user),
+        "user": state.self_user(&a.user),
         "role": a.user.role,
         "prefs": a.user.prefs,
         "session_id": a.session.id,

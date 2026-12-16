@@ -64,6 +64,8 @@ pub struct User {
     /// "🤖 Gemelo activo" y el gemelo no niega serlo si se lo preguntan)
     #[serde(default)]
     pub clone_ghost: bool,
+    #[serde(default)]
+    pub presence: Presence,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -179,6 +181,38 @@ pub struct UserPublic {
     pub restricted: bool,
     #[serde(default)]
     pub clone_ghost: bool,
+    /// estado elegido (sin "invisible": a los demás se les muestra desconectado)
+    #[serde(default)]
+    pub presence: Presence,
+    /// lo que está haciendo ahora (🎮 jugando / 🎵 escuchando), si lo comparte
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<Value>,
+}
+
+/// Estado de presencia estilo Discord, con nombre/emoji/color elegidos por cada usuario.
+/// `kind` define el comportamiento: online | idle | dnd | invisible.
+#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq)]
+pub struct Presence {
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub emoji: String,
+    #[serde(default)]
+    pub color: String,
+    /// mensaje de estado ("en clase", "rankeando 🔥"…)
+    #[serde(default)]
+    pub text: String,
+}
+
+impl Presence {
+    pub fn invisible(&self) -> bool {
+        self.kind == "invisible"
+    }
+    pub fn dnd(&self) -> bool {
+        self.kind == "dnd"
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

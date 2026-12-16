@@ -14,7 +14,7 @@ import {
   Package, Palette, Paperclip, PartyPopper, Pencil, Phone, Pin, Plus, Puzzle, RefreshCw, Reply, Rocket, RotateCcw, Save, Search, SendHorizontal, Settings,
   Shield, ShieldCheck, SlidersHorizontal, Smartphone, Smile, Sparkles, Star, Sticker, Tag, Trash2, TriangleAlert, Type, Undo2, Unplug, Upload, User,
   UserPlus, Users, Video, Volume2, Waypoints, Wand2, WifiOff, X, Zap, MicOff, Headphones, HeadphoneOff, PhoneOff, PhoneIncoming, VideoOff,
-  ScreenShare, ScreenShareOff, Maximize2, Minimize2, Signal, VolumeX, Keyboard, CheckCheck, ChevronsDown, type LucideIcon,
+  ScreenShare, ScreenShareOff, Maximize2, Minimize2, Signal, VolumeX, Keyboard, CheckCheck, ChevronsDown, Disc, Square, FolderOpen, Play, PhoneMissed, type LucideIcon,
 } from "lucide-react";
 
 export const ICONS = {
@@ -31,6 +31,7 @@ export const ICONS = {
   video: Video, mail: Mail, cloud: Cloud, list: ListChecks, rocket: Rocket, heart: Heart,
   "mic-off": MicOff, headphones: Headphones, deaf: HeadphoneOff, hangup: PhoneOff, incoming: PhoneIncoming, "video-off": VideoOff,
   screen: ScreenShare, "screen-off": ScreenShareOff, maximize: Maximize2, minimize: Minimize2, signal: Signal, "sound-off": VolumeX, keyboard: Keyboard, "check-all": CheckCheck, "jump-down": ChevronsDown,
+  rec: Disc, stop: Square, folder: FolderOpen, play: Play, missed: PhoneMissed,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;
@@ -45,7 +46,7 @@ export const EMOJI_ICON: Record<string, IconName> = {
   "💬": "chat", "👥": "users", "🖼️": "wall", "🖼": "wall", "📅": "calendar", "🗓️": "calendar", "📲": "apps", "📱": "phone", "⚙️": "settings", "⚙": "settings",
   "🛡️": "admin", "🛡": "admin", "🔎": "search", "🔍": "search", "🔄": "sync", "🔔": "bell", "🔕": "bell-off", "🔒": "lock", "🔐": "shield", "🔓": "unlock",
   "📎": "attach", "✏️": "edit", "✏": "edit", "↩": "reply", "↩️": "reply", "🗑️": "trash", "🗑": "trash", "📌": "pin", "🤖": "bot", "⚠️": "warning", "⚠": "warning",
-  "🔴": "offline", "📝": "note", "🔗": "link", "🎨": "palette", "⚡": "zap", "📥": "download", "📤": "upload", "💾": "save", "🧪": "lab", "🧠": "brain",
+  "🔴": "offline", "📼": "rec", "📝": "note", "🔗": "link", "🎨": "palette", "⚡": "zap", "📥": "download", "📤": "upload", "💾": "save", "🧪": "lab", "🧠": "brain",
   "✨": "sparkles", "👻": "ghost", "🏷️": "tag", "📚": "book", "📖": "book", "⏰": "alarm", "🎵": "music", "🎶": "music", "👋": "wave", "↺": "undo", "🌉": "bridge",
   "👑": "crown", "🌐": "globe", "🔑": "key", "📦": "package", "👀": "eye", "🕶️": "eye-off", "🧩": "puzzle", "🛟": "lifebuoy", "🚪": "logout", "📷": "camera",
   "🖥️": "monitor", "💻": "laptop", "📊": "stats", "👤": "user", "📋": "clipboard", "🕐": "clock", "⏳": "clock", "🚫": "ban", "🎉": "party", "💡": "idea",

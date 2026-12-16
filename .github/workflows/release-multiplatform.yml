@@ -200,6 +200,7 @@ jobs:
           cp src-tauri/android/MainActivity.kt "$MA"
           # auto-actualización del APK (casilla "Permitir de esta fuente" + PackageInstaller)
           cp src-tauri/android/ScUpdater.kt "$(dirname "$MA")/ScUpdater.kt"
+          cp src-tauri/android/ScFiles.kt "$(dirname "$MA")/ScFiles.kt"
           # notificaciones (Android 13+ pide permiso en tiempo de ejecución)
           MF=src-tauri/gen/android/app/src/main/AndroidManifest.xml
           grep -q POST_NOTIFICATIONS "$MF" || sed -i 's#<application#<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <application#' "$MF"

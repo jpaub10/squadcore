@@ -19,6 +19,7 @@
 // - Detector de voz ligero (cada 120 ms; 400 ms con la app en segundo plano).
 // - Pulsar para hablar y atajos globales (escritorio): funcionan con el juego en primer plano.
 import { api } from "./api";
+import { loopSfx, playSfx } from "./sounds";
 import { socket } from "./ws";
 
 // ---------------- tipos y estado ----------------
@@ -31,6 +32,8 @@ export interface VMember {
   deaf: boolean;
   video: boolean;
   screen: boolean;
+  /** está grabando la llamada */
+  rec?: boolean;
   since: number;
   away: boolean;
 }
@@ -99,6 +102,8 @@ export interface VState {
   video: boolean;
   screen: boolean;
   pttDown: boolean;
+  /** yo estoy grabando */
+  rec: boolean;
   speaking: Record<string, boolean>; // vid → hablando (incluye el mío)
   peers: Record<string, PeerView>;
   localCam: MediaStream | null;
@@ -127,6 +132,7 @@ let state: VState = {
   video: false,
   screen: false,
   pttDown: false,
+  rec: false,
   speaking: {},
   peers: {},
   localCam: null,
@@ -626,7 +632,28 @@ async function statsTick() {
 
 function sendState() {
   if (!state.current) return;
-  socket.send({ type: "voice_update", vid: myVid, muted: state.muted || state.noMic, deaf: state.deaf, video: state.video, screen: state.screen });
+  socket.send({ type: "voice_update", vid: myVid, muted: state.muted || state.noMic, deaf: state.deaf, video: state.video, screen: state.screen, rec: state.rec });
+}
+
+/** Avisar a todos que grabo (🔴) o que dejé de grabar. */
+export function setRecording(on: boolean) {
+  if (state.rec === on) return;
+  set({ rec: on });
+  sendState();
+}
+
+/** Fuentes para la grabación: mi micro y lo que recibo de cada participante. */
+export function recordingSources() {
+  return {
+    mic, // silenciado = pista desactivada = silencio en la grabación
+    myVid,
+    peers: Object.values(peers).map((p) => ({
+      vid: p.vid,
+      user: p.user,
+      mic: p.micStream,
+      screenAudio: (p.sAudio.srcObject as MediaStream | null) || null,
+    })),
+  };
 }
 
 let joinResolve: ((err: string) => void) | null = null;
@@ -657,6 +684,7 @@ export async function joinVoice(room: string, opts: { video?: boolean } = {}) {
     return;
   }
   set({ current: room, joining: false });
+  playSfx("join", true);
   syncPeers();
   window.clearTimeout(vadTimer);
   vadTick();
@@ -698,12 +726,13 @@ function stopLocal() {
 export function leaveVoice() {
   if (!state.current && !state.joining) return;
   socket.send({ type: "voice_leave", vid: myVid });
+  if (state.current) playSfx("leave", true);
   for (const vid of Object.keys(peers)) dropPeer(vid);
   stopLocal();
   stopRing();
   window.clearTimeout(vadTimer);
   window.clearTimeout(statsTimer);
-  set({ current: null, joining: false, video: false, screen: false, localCam: null, localScreen: null, speaking: {}, peers: {}, outgoing: null });
+  set({ current: null, joining: false, video: false, screen: false, rec: false, localCam: null, localScreen: null, speaking: {}, peers: {}, outgoing: null });
   void import("./voice-keys").then((k) => k.disableVoiceKeys()).catch(() => {});
 }
 
@@ -715,7 +744,7 @@ export function toggleMute() {
   applyMicGate();
   Object.values(peers).forEach((p) => p.applyOutput());
   sendState();
-  playBlip(muted ? 440 : 660);
+  playSfx(muted ? "mute" : "unmute", true);
 }
 
 export function toggleDeaf() {
@@ -724,7 +753,7 @@ export function toggleDeaf() {
   applyMicGate();
   Object.values(peers).forEach((p) => p.applyOutput());
   sendState();
-  playBlip(deaf ? 330 : 660);
+  playSfx(deaf ? "mute" : "unmute", true);
 }
 
 /** Pulsar para hablar: llamado por voice-keys (ventana o atajo global). */
@@ -853,50 +882,17 @@ export function declineCall() {
   set({ ringing: null });
 }
 
-// ---------------- tonos (WebAudio, sin archivos) ----------------
+// ---------------- sonidos (estilo póker, ver sounds.ts) ----------------
 
-let ringTimer = 0;
-let ringCtx: AudioContext | null = null;
-function tone(c: AudioContext, f: number, t0: number, dur: number, vol = 0.08) {
-  const o = c.createOscillator();
-  const g = c.createGain();
-  o.frequency.value = f;
-  o.type = "sine";
-  g.gain.setValueAtTime(0, t0);
-  g.gain.linearRampToValueAtTime(vol, t0 + 0.02);
-  g.gain.linearRampToValueAtTime(0, t0 + dur);
-  o.connect(g).connect(c.destination);
-  o.start(t0);
-  o.stop(t0 + dur + 0.05);
-}
+let stopRingLoop: (() => void) | null = null;
 function startRing(outgoing: boolean) {
   stopRing();
-  try {
-    ringCtx = new AudioContext();
-  } catch {
-    return;
-  }
-  const play = () => {
-    const c = ringCtx!;
-    const t = c.currentTime + 0.05;
-    if (outgoing) tone(c, 440, t, 1.2, 0.05);
-    else {
-      tone(c, 880, t, 0.25);
-      tone(c, 660, t + 0.3, 0.25);
-      tone(c, 880, t + 0.6, 0.25);
-    }
-  };
-  play();
-  ringTimer = window.setInterval(play, outgoing ? 3000 : 2000);
+  // la llamada entrante respeta "No molestar"; el tono de "llamando…" siempre suena
+  stopRingLoop = loopSfx(outgoing ? "dial" : "ring", outgoing ? 2600 : 2000, outgoing);
 }
 function stopRing() {
-  window.clearInterval(ringTimer);
-  void ringCtx?.close().catch(() => {});
-  ringCtx = null;
-}
-function playBlip(f: number) {
-  if (!ctx) return;
-  tone(ctx, f, ctx.currentTime + 0.01, 0.12, 0.05);
+  stopRingLoop?.();
+  stopRingLoop = null;
 }
 
 // ---------------- eventos del servidor ----------------
@@ -910,8 +906,16 @@ function onRoomState(room: string, members: VMember[]) {
   if (room === state.current) {
     // sonidos de entrada/salida
     const others = (l: VMember[]) => l.filter((m) => m.vid !== myVid);
-    if (others(members).length > others(prev).length) playBlip(740);
-    else if (others(members).length < others(prev).length) playBlip(370);
+    if (others(members).length > others(prev).length) playSfx("join", true);
+    else if (others(members).length < others(prev).length) {
+      playSfx("leave", true);
+      // DM (como WhatsApp): si el otro cuelga, la llamada termina para los dos
+      if (!others(members).length && !others(members).some((m) => m.away)) {
+        void roomKind(room).then((k) => k === "dm" && state.current === room && !others(state.rooms[room] || []).length && leaveVoice());
+      }
+    }
+    // alguien empezó a grabar: campanita (consentimiento: que todos se enteren)
+    if (others(members).some((m) => m.rec && !prev.find((p) => p.vid === m.vid)?.rec)) playSfx("rec", true);
     if (state.outgoing === room && others(members).length) {
       stopRing();
       set({ outgoing: null });

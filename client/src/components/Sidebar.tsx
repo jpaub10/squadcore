@@ -7,6 +7,8 @@ import { Avatar } from "./Avatar";
 import { GroupEditor } from "./Connections";
 import { Icon, withIcon, type IconName } from "./Icon";
 import { VoiceChannels, VoiceDock } from "./Voice";
+import { MyStatusLine, StatusPicker } from "./StatusPicker";
+import { activityLine } from "../lib/presence";
 
 const SECTION_LABEL: Record<SectionId, string> = {
   groups: "Salas del squad",
@@ -34,6 +36,7 @@ export default function Sidebar() {
   const active = useApp((s) => s.activeRoom);
   const view = useApp((s) => s.view);
   const connected = useApp((s) => s.connected);
+  const [statusOpen, setStatusOpen] = useState(false);
   const typing = useApp((s) => s.typing);
   const pendingFriends = useApp((s) => s.friends.incoming.length);
   const [q, setQ] = useState("");
@@ -115,20 +118,26 @@ export default function Sidebar() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* cabecera */}
-      <div className="flex items-center gap-3 border-b border-line px-3 py-3">
-        <button onClick={() => setView("settings")} title="Perfil y ajustes">
-          <Avatar user={me} size={40} />
+      <div className="relative flex items-center gap-3 border-b border-line px-3 py-3">
+        <button onClick={() => setStatusOpen(!statusOpen)} title="Cambiar estado">
+          <Avatar user={{ ...me, online: true }} size={40} dot />
         </button>
         <div className="min-w-0 flex-1">
-          <div className="truncate font-semibold">{me.display_name}</div>
+          <button className="block max-w-full truncate text-left font-semibold hover:underline" onClick={() => setView("settings")} title="Perfil y ajustes">
+            {me.display_name}
+          </button>
+          <button className="block max-w-full text-left" onClick={() => setStatusOpen(!statusOpen)} title="Cambiar estado">
+            <MyStatusLine />
+          </button>
           <button
-            className="flex items-center gap-1 font-mono text-xs text-mute hover:text-accent"
+            className="flex items-center gap-1 font-mono text-[10px] text-mute hover:text-accent"
             onClick={async () => (await copy(me.friend_code)) && toast(`Copiado ${me.friend_code}`)}
             title="Copiar tu código de amigo"
           >
             {me.friend_code} <span>⧉</span>
           </button>
         </div>
+        {statusOpen && <StatusPicker onClose={() => setStatusOpen(false)} />}
         <span title={connected ? "Conectado" : "Reconectando…"} className={`h-2.5 w-2.5 rounded-full ${connected ? "bg-green-500" : "animate-pulse bg-yellow-500"}`} />
         <button className="btn btn-ghost px-2 text-xs" onClick={() => setState({ paletteOpen: true })} title="Buscar (Ctrl/⌘+K)">
           ⌘K
@@ -305,8 +314,12 @@ function RoomList(props: {
                 <span className="ml-auto shrink-0 text-[10px] text-mute">{r.last_msg_at ? fmtTime(r.last_msg_at) : ""}</span>
               </div>
               <div className="flex items-center gap-1">
-                <span className={`truncate text-xs ${typers.length ? "text-accent" : "text-mute"}`}>
-                  {typers.length ? "escribiendo…" : withIcon(r.last_preview || r.topic || " ")}
+                <span className={`truncate text-xs ${typers.length || (ic.user?.online && ic.user.activity && !r.unread) ? "text-accent" : "text-mute"}`}>
+                  {typers.length
+                    ? "escribiendo…"
+                    : ic.user?.online && ic.user.activity && !r.unread
+                      ? activityLine(ic.user.activity)
+                      : withIcon(r.last_preview || r.topic || " ")}
                 </span>
                 {r.unread > 0 && (
                   <span className="ml-auto shrink-0 rounded-full bg-accent px-1.5 text-[10px] font-bold text-onaccent">{r.unread > 99 ? "99+" : r.unread}</span>

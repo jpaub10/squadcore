@@ -22,6 +22,26 @@ export interface User {
   restricted?: boolean;
   /** gemelo en modo fantasma discreto (sin 🤖 por mensaje) */
   clone_ghost?: boolean;
+  /** estado elegido (online / idle / dnd / invisible, con nombre/emoji/color propios) */
+  presence?: Presence;
+  /** 🎮 jugando / 🎵 escuchando */
+  activity?: Activity | null;
+}
+
+export type PresenceKind = "online" | "idle" | "dnd" | "invisible";
+export interface Presence {
+  kind: PresenceKind | "";
+  label: string;
+  emoji: string;
+  color: string;
+  text: string;
+}
+export interface Activity {
+  kind: "game" | "music" | "custom";
+  name: string;
+  details: string;
+  since: number;
+  source?: string;
 }
 
 export interface EncBlob {
@@ -79,6 +99,20 @@ export interface ReminderCard {
   enc?: EncBlob | null;
 }
 
+/** Registro de una llamada (lo publica el servidor al terminar). */
+export interface CallCard {
+  type: "call";
+  video: boolean;
+  started: number;
+  ended: number;
+  duration_ms: number;
+  by: string;
+  participants: string[];
+  missed: boolean;
+  declined: boolean;
+  recorded: boolean;
+}
+
 export interface Message {
   id: string;
   room_id: string;
@@ -92,7 +126,7 @@ export interface Message {
   edited_at: number | null;
   deleted: boolean;
   bot: boolean;
-  card: ReminderCard | null;
+  card: ReminderCard | CallCard | null;
   enc?: EncBlob | null;
   /** texto original (markdown) tras descifrar */
   raw?: string;
@@ -174,6 +208,16 @@ export interface Prefs {
   muted?: string[];
   /** detailed = muestra el texto · discreet = solo "Nuevo mensaje de X" · off = nada */
   notify?: "detailed" | "discreet" | "off";
+  /** estados propios: los 4 base (renombrables) + los que cree el usuario */
+  statuses?: StatusDef[];
+}
+
+export interface StatusDef {
+  id: string;
+  kind: PresenceKind;
+  label: string;
+  emoji: string;
+  color: string;
 }
 
 export const DEFAULT_PREFS: Prefs = {

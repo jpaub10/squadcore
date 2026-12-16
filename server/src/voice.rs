@@ -23,9 +23,24 @@ pub struct VoiceMember {
     pub deaf: bool,
     pub video: bool,
     pub screen: bool,
+    /// está grabando la llamada (todos lo ven: 🔴 REC)
+    #[serde(default)]
+    pub rec: bool,
     pub since: i64,
     /// reconectando (su WebSocket se cortó hace menos de 20 s)
     pub away: bool,
+}
+
+/// Una llamada de principio a fin (para el registro en el chat).
+#[derive(Clone, Default)]
+pub struct CallSession {
+    pub started: i64,
+    pub by: String,
+    pub answered_at: Option<i64>,
+    pub participants: Vec<String>,
+    pub video: bool,
+    pub declined: bool,
+    pub recorded: bool,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -34,6 +49,7 @@ pub struct Flags {
     pub deaf: bool,
     pub video: bool,
     pub screen: bool,
+    pub rec: bool,
 }
 
 impl Flags {
@@ -43,6 +59,7 @@ impl Flags {
             deaf: v["deaf"].as_bool().unwrap_or(false),
             video: v["video"].as_bool().unwrap_or(false),
             screen: v["screen"].as_bool().unwrap_or(false),
+            rec: v["rec"].as_bool().unwrap_or(false),
         }
     }
 }
@@ -93,6 +110,7 @@ pub async fn join(state: &AppState, uid: &str, conn: &str, room_id: &str, vid: &
     }
     for r in remove_vid(state, vid, Some(room_id)) {
         broadcast(state, &r);
+        finish_if_empty(state, &r);
     }
     let was_empty;
     {
@@ -105,6 +123,7 @@ pub async fn join(state: &AppState, uid: &str, conn: &str, room_id: &str, vid: &
             m.deaf = f.deaf;
             m.video = f.video;
             m.screen = f.screen;
+            m.rec = f.rec;
         } else {
             e.push(VoiceMember {
                 vid: vid.to_string(),
@@ -114,11 +133,13 @@ pub async fn join(state: &AppState, uid: &str, conn: &str, room_id: &str, vid: &
                 deaf: f.deaf,
                 video: f.video,
                 screen: f.screen,
+                rec: f.rec,
                 since: util::now_ms(),
                 away: false,
             });
         }
     }
+    track(state, room_id, uid, f);
     broadcast(state, room_id);
     // DM: hacer sonar al otro si aún no está en la llamada
     if room.kind == RoomKind::Dm && was_empty {
@@ -156,6 +177,7 @@ pub fn leave(state: &AppState, uid: &str, vid: &str) {
     let rooms = remove_vid(state, vid, None);
     for r in rooms {
         broadcast(state, &r);
+        finish_if_empty(state, &r);
         // DM vacío: que deje de sonar en el otro lado
         if let Some(room) = state.store.rooms.get(&r).map(|x| x.clone()) {
             if room.kind == RoomKind::Dm && members(state, &r).is_empty() {
@@ -175,12 +197,71 @@ pub fn update(state: &AppState, uid: &str, vid: &str, f: Flags) {
             m.deaf = f.deaf;
             m.video = f.video;
             m.screen = f.screen;
+            m.rec = f.rec;
             rooms.push(e.key().clone());
         }
     }
     for r in rooms {
+        track(state, &r, uid, f);
         broadcast(state, &r);
     }
+}
+
+/// Lleva la cuenta de la llamada (quién entró, si hubo video, si se grabó).
+fn track(state: &AppState, room_id: &str, uid: &str, f: Flags) {
+    let now = util::now_ms();
+    let mut s = state.hub.calls.entry(room_id.to_string()).or_insert_with(|| CallSession { started: now, by: uid.to_string(), ..Default::default() });
+    if !s.participants.iter().any(|p| p == uid) {
+        s.participants.push(uid.to_string());
+    }
+    if s.answered_at.is_none() && s.participants.len() > 1 {
+        s.answered_at = Some(now);
+    }
+    s.video |= f.video;
+    s.recorded |= f.rec;
+}
+
+/// La llamada quedó vacía: publicar en el chat "📞 Llamada · 5:23" (o perdida / rechazada).
+/// En los canales de voz no se registra (se entra y se sale todo el tiempo).
+fn finish_if_empty(state: &AppState, room_id: &str) {
+    if !members(state, room_id).is_empty() {
+        return;
+    }
+    let Some((_, s)) = state.hub.calls.remove(room_id) else { return };
+    let Some(room) = state.store.rooms.get(room_id).map(|r| r.clone()) else { return };
+    if room.voice {
+        return;
+    }
+    let ended = util::now_ms();
+    let duration = s.answered_at.map(|a| ended - a).unwrap_or(0);
+    let missed = s.answered_at.is_none();
+    let label = if s.video { "Videollamada" } else { "Llamada de voz" };
+    let text = if missed {
+        if s.declined { format!("📞 {label} rechazada") } else { format!("📞 {label} sin respuesta") }
+    } else {
+        let secs = duration / 1000;
+        let dur = if secs >= 3600 { format!("{}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60) } else { format!("{}:{:02}", secs / 60, secs % 60) };
+        format!("📞 {label} · {dur}")
+    };
+    let card = json!({
+        "type": "call",
+        "video": s.video,
+        "started": s.started,
+        "ended": ended,
+        "duration_ms": duration,
+        "by": s.by,
+        "participants": s.participants,
+        "missed": missed,
+        "declined": s.declined,
+        "recorded": s.recorded,
+    });
+    let state = state.clone();
+    tokio::spawn(async move {
+        let html = crate::sanitize::rich(&text, 200);
+        if let Err(e) = crate::routes::rooms::post_message(&state, &room, &s.by, html, None, vec![], false, Some(card), None, None).await {
+            tracing::warn!("registro de llamada no publicado: {e}");
+        }
+    });
 }
 
 /// Rechazar una llamada entrante: avisa a quienes están en ella.
@@ -188,6 +269,9 @@ pub fn decline(state: &AppState, uid: &str, room_id: &str) {
     let Some(room) = state.store.rooms.get(room_id).map(|r| r.clone()) else { return };
     if !state.can_access(&room, uid) {
         return;
+    }
+    if let Some(mut s) = state.hub.calls.get_mut(room_id) {
+        s.declined = true;
     }
     let ev = json!({ "type": "call_declined", "room": room_id, "by": uid });
     for m in members(state, room_id) {
@@ -231,6 +315,7 @@ pub fn on_disconnect(state: &AppState, uid: &str, conn: &str) {
         state.hub.voice.retain(|_, v| !v.is_empty());
         for r in gone {
             broadcast(&state, &r);
+            finish_if_empty(&state, &r);
             if let Some(room) = state.store.rooms.get(&r).map(|x| x.clone()) {
                 if room.kind == RoomKind::Dm && members(&state, &r).is_empty() {
                     for m in room.members.iter().filter(|m| **m != uid) {

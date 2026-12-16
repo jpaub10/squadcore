@@ -3,9 +3,17 @@
 // - Escritorio: icono en la bandeja; cerrar la ventana la OCULTA (el WebSocket sigue vivo y
 //   siguen llegando notificaciones). "Salir" en el menú de la bandeja la cierra de verdad.
 
+#[cfg(desktop)]
+mod activity;
+#[cfg(desktop)]
+mod files;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-  tauri::Builder::default()
+  let builder = tauri::Builder::default();
+  #[cfg(desktop)]
+  let builder = builder.invoke_handler(tauri::generate_handler![activity::detect_activity, files::save_recording, files::open_recordings]);
+  builder
     .plugin(tauri_plugin_notification::init())
     .plugin(tauri_plugin_opener::init())
     .setup(|app| {

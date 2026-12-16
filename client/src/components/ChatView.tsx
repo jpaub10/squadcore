@@ -3,9 +3,12 @@ import { api } from "../lib/api";
 import { clean, stripTags } from "../lib/sanitize";
 import { editChat, errMsg, getState, loadMessages, loadUsers, loadReminders, openWall, sendChat, setState, toast, toggleMute, upsertMessage, useApp } from "../lib/store";
 import { attachmentSrc, openMessage } from "../lib/e2ee";
+import { playSfx } from "../lib/sounds";
+import { activityLine, presenceLabel } from "../lib/presence";
 import { changedKeys, resyncRoom, roomInfo, trustNewKey } from "../crypto/keyring";
 import { fingerprint } from "../crypto/core";
-import type { Attachment, BubbleStyle, Message, Room, User } from "../lib/types";
+import type { Attachment, BubbleStyle, CallCard, Message, ReminderCard, Room, User } from "../lib/types";
+import { joinVoice } from "../lib/voice";
 import { fmtDay, fmtRelative, fmtTime, hashColor, QUICK_EMOJIS, roomIcon, roomTitle } from "../lib/util";
 import { socket } from "../lib/ws";
 import { Avatar } from "./Avatar";
@@ -177,7 +180,9 @@ function Chat({ room }: { room: Room }) {
     ? `${typers.map((u) => users[u]?.display_name || "alguien").join(", ")} está escribiendo…`
     : room.kind === "dm" && other
       ? other.online
-        ? "en línea"
+        ? [other.activity ? activityLine(other.activity) : other.presence?.kind && other.presence.kind !== "online" ? presenceLabel(true, other.presence) : "en línea", other.presence?.text]
+            .filter(Boolean)
+            .join(" · ")
         : `últ. vez ${fmtRelative(other.last_seen)}`
       : room.kind === "self"
         ? "Chat privado Yo a Yo · solo tú lo ves"
@@ -435,6 +440,7 @@ async function react(m: Message, emoji: string) {
     // el servidor devuelve el mensaje cifrado: descifrarlo antes de mostrarlo (si no, se veía el aviso "Actualiza SquadCore")
     const r = await api<Message>(`/api/rooms/${m.room_id}/messages/${m.id}/react`, { body: { emoji } });
     upsertMessage(await openMessage(r, getState().users));
+    playSfx("react");
   } catch (e) {
     toast(errMsg(e));
   }
@@ -542,7 +548,8 @@ function MessageRow(props: {
         </>
       )}
       {m.card?.type === "reminder" && <ReminderCardView m={m} mine={m.author_id === me.id} />}
-      {m.text && <span className="msg-html break-words whitespace-pre-wrap" dangerouslySetInnerHTML={clean(html)} />}
+      {m.card?.type === "call" && <CallCardView c={m.card} room={room} meId={me.id} users={users} />}
+      {m.text && m.card?.type !== "call" && <span className="msg-html break-words whitespace-pre-wrap" dangerouslySetInnerHTML={clean(html)} />}
     </>
   );
 
@@ -706,8 +713,54 @@ function highlightHtml(html: string, needle: string) {
   return html.replace(new RegExp(`(>|^)([^<]*)`, "g"), (_m, a: string, t: string) => a + t.replace(new RegExp(esc, "gi"), (x) => `<b class="mention">${x}</b>`));
 }
 
+function fmtDuration(ms: number) {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s} s`;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h ? `${h} h ${m} min` : `${m} min ${s % 60} s`;
+}
+
+/** 📞 Registro de llamada en el chat (como WhatsApp / Discord). */
+function CallCardView({ c, room, meId, users }: { c: CallCard; room: Room; meId: string; users: Record<string, User> }) {
+  const mineCall = c.by === meId;
+  const bad = c.missed && !mineCall;
+  const title = c.missed
+    ? c.declined
+      ? mineCall
+        ? "Llamada rechazada"
+        : "Rechazaste la llamada"
+      : mineCall
+        ? "Sin respuesta"
+        : "Llamada perdida"
+    : c.video
+      ? "Videollamada"
+      : "Llamada de voz";
+  const who = room.kind === "group" && !c.missed ? c.participants.map((u) => (u === meId ? "tú" : users[u]?.display_name?.split(" ")[0] || "…")).join(", ") : "";
+  return (
+    <div className="sc-call-card flex min-w-52 items-center gap-3 py-0.5">
+      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg ${bad ? "bg-red-500/20 text-red-400" : "bg-black/20"}`}>
+        <Icon name={c.missed ? (mineCall ? "call" : "incoming") : c.video ? "video" : "call"} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className={`block font-semibold ${bad ? "text-red-400" : ""}`}>{title}</span>
+        <span className="block text-xs opacity-70">
+          {c.missed ? fmtTime(c.started) : fmtDuration(c.duration_ms)}
+          {who && ` · ${who}`}
+          {c.recorded && " · 🔴 grabada"}
+        </span>
+      </span>
+      {room.kind !== "self" && (
+        <button className="pill-btn shrink-0" title={c.video ? "Volver a videollamar" : "Volver a llamar"} onClick={() => void joinVoice(room.id, { video: c.video })}>
+          <Icon name={c.video ? "video" : "call"} />
+        </button>
+      )}
+    </div>
+  );
+}
+
 function ReminderCardView({ m, mine }: { m: Message; mine: boolean }) {
-  const c = m.card!;
+  const c = m.card as ReminderCard;
   const rem = useApp((s) => s.reminders.find((r) => r.id === c.reminder_id));
   const done = rem?.done;
   async function act(path: string, body?: unknown) {

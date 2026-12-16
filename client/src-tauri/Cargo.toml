@@ -1,6 +1,6 @@
 [package]
 name = "squadcore"
-version = "1.6.1"
+version = "1.7.0"
 description = "SquadCore — chat privado multiplataforma"
 authors = ["SquadCore"]
 license = ""
@@ -31,4 +31,6 @@ tauri-plugin-opener = "2"
 tauri-plugin-updater = "2"
 # atajos globales de las llamadas (pulsar para hablar / silenciar) con el juego en primer plano
 tauri-plugin-global-shortcut = "2"
+# actividad automática: a qué juegas (lista de procesos)
+sysinfo = { version = "0.33", default-features = false, features = ["system"] }
 tauri-plugin-process = "2"

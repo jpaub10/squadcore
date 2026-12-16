@@ -6,6 +6,30 @@ Las apps se actualizan solas (web, escritorio y, en Android, tras activar una ca
 <!-- Formato: "## vX.Y.Z — AAAA-MM-DD" + un resumen en cursiva + viñetas. La app y las notas de
      cada Release de GitHub leen este archivo: mantenlo así para que se vea bien en todos lados. -->
 
+## v1.7.0 — 2026-12-16
+
+_Graba tus llamadas, mira el historial de llamadas en el chat, estados a tu gusto con "Jugando a…" y "Escuchando en Spotify", y sonidos de mesa de póker._
+
+- 🔴 **Grabar llamadas**: botón de grabar en la llamada → **solo audio** o **video y audio**
+  (la cuadrícula completa: cámaras, pantallas compartidas y quién está hablando). Se guarda **solo en
+  tu dispositivo**: en PC (Windows, macOS, Linux) y Android va a **Descargas/SquadCore**; en la web
+  queda en Ajustes → Grabaciones con botón para descargar. Ahí puedes reproducirlas, renombrarlas y
+  borrarlas. Mientras grabas, todos en la llamada ven **"🔴 X está grabando"** y suena una campanita.
+- 📞 **Historial de llamadas en el chat**, como en WhatsApp: al colgar aparece "Llamada de voz · 5 min
+  12 s" o "Videollamada", y en rojo las **perdidas** o **rechazadas**, con botón para volver a llamar.
+  En los chats directos, si el otro cuelga, la llamada termina para los dos.
+- 🟢 **Estados**: toca tu avatar para elegir **Conectado, Ausente, No molestar o Invisible**, con un
+  mensaje ("en clase", "rankeando 🔥"…). Cada quien les pone **su propio nombre, emoji y color**, y
+  puede **crear más estados** (Ajustes → Estado y actividad). No molestar silencia avisos y sonidos;
+  Invisible hace que te vean desconectado; Ausente se pone solo tras 10 minutos sin usar el equipo.
+- 🎮🎵 **Actividad**: la app de PC detecta **a qué estás jugando** y **qué suena en tu Spotify**, y tus
+  amigos lo ven en el chat y la lista ("🎮 Jugando a Rocket League", "🎵 Escuchando …"). Cada una se
+  puede **activar o desactivar**; si un juego no se detecta, lo agregas por su .exe. En la web y en el
+  teléfono puedes poner "Jugando a…" a mano.
+- 🃏 **Sonidos de póker** para todo: fichas al enviar y recibir, carta que se voltea al mencionarte,
+  barajada al entrar a una llamada, cascada de fichas "all-in" cuando te llaman, y más. Con volumen,
+  interruptor y botones para probarlos en Ajustes → Sonidos.
+
 ## v1.6.1 — 2026-12-16
 
 _Las imágenes ahora llegan siempre a todos tus dispositivos, y el chat estrena look._

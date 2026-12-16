@@ -24,12 +24,14 @@ impl Inner {
             role: u.role.clone(),
             status: u.status.clone(),
             clone_enabled: u.clone_enabled,
-            online: self.hub.is_online(&u.id),
+            online: self.hub.is_online(&u.id) && !u.presence.invisible(),
             last_seen: u.last_seen,
             keys: u.keys.clone(),
             key_history: u.key_history.clone(),
             restricted: u.restricted,
             clone_ghost: u.clone_ghost,
+            presence: if u.presence.invisible() { Presence::default() } else { u.presence.clone() },
+            activity: if u.presence.invisible() { None } else { self.hub.activities.get(&u.id).map(|a| a.clone()) },
         }
     }
 
@@ -74,7 +76,19 @@ impl Inner {
     /// Envía `user.update` solo a quien puede ver al usuario (no filtrar perfiles restringidos).
     pub fn announce_user(&self, u: &User) {
         let ev = serde_json::json!({ "type": "user.update", "user": self.public_user(u) });
-        self.hub.send_to_users(&self.user_audience(&u.id), &ev);
+        let others: Vec<String> = self.user_audience(&u.id).into_iter().filter(|id| id != &u.id).collect();
+        self.hub.send_to_users(&others, &ev);
+        // a uno mismo: con su estado real (aunque sea "invisible")
+        self.hub.send_to_users(&[u.id.clone()], &serde_json::json!({ "type": "user.update", "user": self.self_user(u) }));
+    }
+
+    /// Mi propio perfil: igual que el público pero con mi estado real.
+    pub fn self_user(&self, u: &User) -> UserPublic {
+        let mut p = self.public_user(u);
+        p.presence = u.presence.clone();
+        p.online = self.hub.is_online(&u.id);
+        p.activity = self.hub.activities.get(&u.id).map(|a| a.clone());
+        p
     }
 
     /// ¿Pueden escribirse por DM? (conectados en la matriz; el admin habla con quien no esté restringido)

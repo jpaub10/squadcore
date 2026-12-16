@@ -21,6 +21,8 @@ import { UpdateBanner } from "./components/UpdateBanner";
 import { NotifyPrompt } from "./components/NotifyPrompt";
 import { ChangelogModal } from "./components/Changelog";
 import { IncomingCall } from "./components/Voice";
+import { recoverRecordings } from "./lib/recorder";
+import { initPresence } from "./lib/presence";
 
 function useThemeEngine() {
   const prefs = useApp((s) => s.prefs);
@@ -30,6 +32,10 @@ function useThemeEngine() {
   const meId = useApp((s) => s.me?.id);
   const [rev, setRev] = useState(0);
   useEffect(() => onThemeChange(() => setRev((r) => r + 1)), []);
+  useEffect(() => void recoverRecordings(), []);
+  useEffect(() => {
+    if (meId) initPresence();
+  }, [meId]);
   const ctxRoom = view === "chat" ? room : null;
   const peerId = ctxRoom?.kind === "dm" ? ctxRoom.members.find((u) => u !== meId) : undefined;
   const peer = peerId ? users[peerId] : null;

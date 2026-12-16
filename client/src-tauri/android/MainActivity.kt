@@ -37,5 +37,6 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     webView.addJavascriptInterface(ScUpdater(this, webView), "SCAndroid")
+    webView.addJavascriptInterface(ScFiles(this), "SCFiles")
   }
 }

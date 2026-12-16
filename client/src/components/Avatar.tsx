@@ -1,6 +1,7 @@
 import { mediaUrl } from "../lib/api";
 import type { User } from "../lib/types";
 import { hashColor, initials } from "../lib/util";
+import { presenceColor } from "../lib/presence";
 
 export function Avatar({ user, size = 36, dot = false }: { user?: User | null; size?: number; dot?: boolean }) {
   const name = user?.display_name || "?";
@@ -22,7 +23,7 @@ export function Avatar({ user, size = 36, dot = false }: { user?: User | null; s
           style={{
             width: size * 0.3,
             height: size * 0.3,
-            background: user?.online ? "#23a55a" : "#80848e",
+            background: presenceColor(!!user?.online, user?.presence),
             borderColor: "var(--sc-panel)",
           }}
         />

@@ -90,6 +90,7 @@ async fn seed(state: &AppState) -> anyhow::Result<()> {
                 restricted: false,
                 pending_links: None,
                 clone_ghost: false,
+                presence: Default::default(),
             };
             st.save_user(u).await?;
             routes::walls::ensure_wall(state, &id).await?;

@@ -71,6 +71,10 @@ impl Push {
 
     /// Envía a todos los dispositivos suscritos del usuario. Devuelve (aceptados, total).
     pub async fn notify(&self, store: &Store, user_id: &str, payload: &Value) -> (usize, usize) {
+        // 🔕 "No molestar": sin notificaciones (salvo la de prueba)
+        if payload["test"].as_bool() != Some(true) && store.users.get(user_id).map(|u| u.presence.dnd()).unwrap_or(false) {
+            return (0, 0);
+        }
         let subs: Vec<_> = store.push_subs.iter().filter(|s| s.user_id == user_id).map(|s| s.clone()).collect();
         let body = payload.to_string();
         let total = subs.len();

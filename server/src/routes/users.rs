@@ -21,7 +21,7 @@ pub async fn list(State(state): State<AppState>, a: AuthUser) -> Json<Value> {
         .users
         .iter()
         .filter(|u| u.status == UserStatus::Active && state.can_see(&a.user, u))
-        .map(|u| state.public_user(&u))
+        .map(|u| if u.id == a.user.id { state.self_user(&u) } else { state.public_user(&u) })
         .collect();
     Json(json!(users))
 }
@@ -63,7 +63,7 @@ pub async fn update_me(State(state): State<AppState>, a: AuthUser, Json(req): Js
     }
     state.store.save_user(u.clone()).await?;
     state.announce_user(&u);
-    Ok(Json(json!(state.public_user(&u))))
+    Ok(Json(json!(state.self_user(&u))))
 }
 
 /// Preferencias de interfaz (tema, burbujas, orden, archivados…) sincronizadas entre dispositivos.
@@ -354,5 +354,81 @@ pub async fn respond_friend(
 
 pub async fn remove_friend(State(state): State<AppState>, a: AuthUser, Path(id): Path<String>) -> AppResult<Json<Value>> {
     unlink_friends(&state, &a.user.id, &id).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+// ---------------- 🟢 estado y actividad (estilo Discord) ----------------
+
+const PRESENCE_KINDS: [&str; 4] = ["online", "idle", "dnd", "invisible"];
+
+/// PUT /api/me/presence — estado elegido: tipo + nombre/emoji/color propios + mensaje.
+pub async fn put_presence(State(state): State<AppState>, a: AuthUser, Json(req): Json<crate::models::Presence>) -> AppResult<Json<Value>> {
+    if !PRESENCE_KINDS.contains(&req.kind.as_str()) {
+        return Err(bad("tipo de estado inválido"));
+    }
+    let color = req.color.trim();
+    let color_ok = color.is_empty() || (color.len() == 7 && color.starts_with('#') && color[1..].bytes().all(|b| b.is_ascii_hexdigit()));
+    let p = crate::models::Presence {
+        kind: req.kind.clone(),
+        label: sanitize::plain(req.label.trim(), 32),
+        emoji: sanitize::plain(req.emoji.trim(), 16),
+        color: if color_ok { color.to_string() } else { String::new() },
+        text: sanitize::plain(req.text.trim(), 120),
+    };
+    let mut u = a.user;
+    let was_invisible = u.presence.invisible();
+    if u.presence == p {
+        return Ok(Json(json!({ "ok": true })));
+    }
+    u.presence = p;
+    state.store.save_user(u.clone()).await?;
+    // entrar/salir de "invisible": a los demás les apareces desconectado / conectado
+    let online = state.hub.is_online(&u.id);
+    if online && was_invisible != u.presence.invisible() {
+        let now = util::now_ms();
+        state.hub.send_to_users(&state.user_audience(&u.id), &json!({ "type": "presence", "user_id": u.id, "online": !u.presence.invisible(), "last_seen": now }));
+    }
+    state.announce_user(&u);
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// PUT /api/me/activity — {kind: "game"|"music"|"custom", name, details?, since?} o null para borrarla.
+pub async fn put_activity(State(state): State<AppState>, a: AuthUser, Json(req): Json<Value>) -> AppResult<Json<Value>> {
+    let uid = a.user.id.clone();
+    let act = if req.is_null() || req["kind"].is_null() {
+        None
+    } else {
+        let kind = req["kind"].as_str().unwrap_or_default();
+        if !["game", "music", "custom"].contains(&kind) {
+            return Err(bad("actividad inválida"));
+        }
+        let name = sanitize::plain(req["name"].as_str().unwrap_or_default().trim(), 80);
+        if name.is_empty() {
+            return Err(bad("falta el nombre"));
+        }
+        let since = req["since"].as_i64().filter(|s| *s > 0 && *s <= util::now_ms()).unwrap_or_else(util::now_ms);
+        Some(json!({
+            "kind": kind,
+            "name": name,
+            "details": sanitize::plain(req["details"].as_str().unwrap_or_default().trim(), 120),
+            "since": since,
+            "source": sanitize::plain(req["source"].as_str().unwrap_or_default(), 20),
+        }))
+    };
+    let same = state.hub.activities.get(&uid).map(|v| Some(v.clone()) == act).unwrap_or(act.is_none());
+    if same {
+        return Ok(Json(json!({ "ok": true })));
+    }
+    match &act {
+        Some(v) => {
+            state.hub.activities.insert(uid.clone(), v.clone());
+        }
+        None => {
+            state.hub.activities.remove(&uid);
+        }
+    }
+    if !a.user.presence.invisible() {
+        state.hub.send_to_users(&state.user_audience(&uid), &json!({ "type": "activity", "user_id": uid, "activity": act }));
+    }
     Ok(Json(json!({ "ok": true })))
 }

@@ -28,6 +28,7 @@ import {
 } from "../lib/voice";
 import { globalSafe, keyLabel } from "../lib/voice-keys";
 import { isTauri } from "../lib/api";
+import { canRecord, onRecordingsChange, recordingNow, startRecording, stopRecording } from "../lib/recorder";
 import { roomTitle } from "../lib/util";
 import { Avatar } from "./Avatar";
 import { Icon, type IconName } from "./Icon";
@@ -265,6 +266,7 @@ export function CallStage({ room }: { room: Room }) {
           <span className="animate-pulse rounded-full bg-black/70 px-3 py-1 text-xs text-white">📞 Llamando… esperando respuesta</span>
         </div>
       )}
+      <RecBadge members={members} users={users} />
       <div className="min-h-0 flex-1 p-2">
         {focused && size !== "min" ? (
           <div className="flex h-full gap-2">
@@ -295,6 +297,7 @@ export function CallStage({ room }: { room: Room }) {
         <StageBtn icon={v.deaf ? "deaf" : "headphones"} active={v.deaf} title="Ensordecer" onClick={toggleDeaf} />
         <StageBtn icon={v.video ? "video" : "video-off"} on={v.video} title="Cámara" onClick={() => void toggleCamera()} />
         {canShareScreen() && <StageBtn icon={v.screen ? "screen-off" : "screen"} on={v.screen} title={v.screen ? "Dejar de compartir" : "Compartir pantalla"} onClick={() => (v.screen ? stopScreen() : setScreenDlg(true))} />}
+        <RecordButton />
         <StageBtn icon="hangup" danger title="Colgar" onClick={leaveVoice} />
         <span className="mx-1 h-6 w-px bg-white/20" />
         <StageBtn icon={size === "min" ? "maximize" : "minimize"} title={size === "min" ? "Agrandar" : "Achicar"} onClick={() => setSize(size === "min" ? "normal" : "min")} />
@@ -302,6 +305,66 @@ export function CallStage({ room }: { room: Room }) {
         <StageBtn icon="frame" title="Pantalla completa" onClick={fullscreen} />
       </div>
       {screenDlg && <ScreenDialog onClose={() => setScreenDlg(false)} />}
+    </div>
+  );
+}
+
+// ---------------- 🔴 grabación ----------------
+
+/** Todos ven quién está grabando la llamada. */
+function RecBadge({ members, users }: { members: VMember[]; users: Record<string, User> }) {
+  const recs = members.filter((m) => m.rec);
+  if (!recs.length) return null;
+  const names = [...new Set(recs.map((m) => (m.vid === myVid ? "Tú" : users[m.user_id]?.display_name?.split(" ")[0] || "…")))];
+  return (
+    <div className="pointer-events-none absolute left-2 top-2 z-10 flex items-center gap-1.5 rounded-full bg-black/70 px-2.5 py-1 text-xs font-semibold text-white">
+      <span className="rec-dot" /> {names.join(", ")} {names.length === 1 && names[0] !== "Tú" ? "está grabando" : names[0] === "Tú" && names.length === 1 ? "estás grabando" : "grabando"}
+    </div>
+  );
+}
+
+function RecordButton() {
+  const [open, setOpen] = useState(false);
+  const [now, setNow] = useState(recordingNow());
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!now) return;
+    const t = window.setInterval(() => tick((x) => x + 1), 1000);
+    return () => window.clearInterval(t);
+  }, [now]);
+  useEffect(() => onRecordingsChange(() => setNow(recordingNow())), []);
+  if (!canRecord()) return null;
+  const start = async (mode: "audio" | "video") => {
+    setOpen(false);
+    try {
+      await startRecording(mode);
+    } catch (e) {
+      toast(`No se pudo grabar: ${e instanceof Error ? e.message : e}`);
+    }
+    setNow(recordingNow());
+  };
+  if (now) {
+    const s = Math.floor((Date.now() - now.started) / 1000);
+    return (
+      <button className="flex h-9 items-center gap-1.5 rounded-full bg-red-500/90 px-3 text-xs font-bold text-white hover:bg-red-500" title="Detener grabación" onClick={() => void stopRecording().then(() => setNow(null))}>
+        <Icon name="stop" /> {Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}
+      </button>
+    );
+  }
+  return (
+    <div className="relative">
+      <StageBtn icon="rec" title="Grabar llamada" onClick={() => setOpen(!open)} />
+      {open && (
+        <div className="absolute bottom-11 left-1/2 z-20 w-56 -translate-x-1/2 overflow-hidden rounded-xl border border-white/10 bg-panel text-sm shadow-2xl">
+          <button className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-panel2" onClick={() => void start("audio")}>
+            <Icon name="mic" /> Grabar solo audio
+          </button>
+          <button className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-panel2" onClick={() => void start("video")}>
+            <Icon name="video" /> Grabar video y audio
+          </button>
+          <div className="border-t border-line px-3 py-1.5 text-[11px] text-mute">Se guarda solo en tu dispositivo. Todos verán 🔴 mientras grabas.</div>
+        </div>
+      )}
     </div>
   );
 }
