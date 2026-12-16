@@ -92,6 +92,60 @@ jobs:
             os: ubuntu-22.04
             args: ""
             rust_targets: ""
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dependencias de sistema (WebKitGTK)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client/src-tauri -> target
+
+      - name: Versión desde el tag (+ artefactos de auto-actualización si hay llave de firma)
+        shell: bash
+        env:
+          HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          node -e "const f='client/src-tauri/tauri.conf.json';const c=require('./'+f);c.version=process.env.TAG.replace(/^v/,'');if(process.env.HAS_UPDATER_KEY==='true'){c.bundle.createUpdaterArtifacts=true;}require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+          echo "auto-actualización firmada: $HAS_UPDATER_KEY"
+
+      - name: npm ci
+        working-directory: client
+        run: npm ci --no-audit --no-fund
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: client
+          releaseId: ${{ needs.create-release.outputs.release_id }}
+          args: ${{ matrix.args }}
+
+  # macOS va aparte: a veces GitHub tarda horas en dar un Mac y no debe frenar la publicación
+  desktop-mac:
+    name: Desktop · ${{ matrix.name }}
+    needs: create-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
           - name: macOS (universal)
             os: macos-latest
             args: "--target universal-apple-darwin"
