@@ -93,6 +93,7 @@ pub async fn ensure_dm(state: &AppState, me: &str, other: &str) -> AppResult<Roo
         key_epoch: 0,
         rekey: false,
         private: false,
+        voice: false,
         last_msg: None,
     };
     state.store.save_room(room.clone()).await?;
@@ -111,6 +112,9 @@ pub struct GroupReq {
     pub topic: Option<String>,
     /// incluidos (además del creador). Solo se puede incluir a gente con la que estás conectado.
     pub members: Option<Vec<String>>,
+    /// crear como canal de voz
+    #[serde(default)]
+    pub voice: Option<bool>,
 }
 
 fn group_name(n: &str) -> String {
@@ -150,7 +154,12 @@ pub async fn create_group(State(state): State<AppState>, a: AuthUser, Json(req):
     if !members.contains(&a.user.id) {
         members.insert(0, a.user.id.clone());
     }
-    let room = new_private_group(&state, name, req.icon.unwrap_or_default(), req.topic.unwrap_or_default(), members, Some(a.user.id.clone())).await?;
+    let mut room = new_private_group(&state, name, req.icon.unwrap_or_default(), req.topic.unwrap_or_default(), members, Some(a.user.id.clone())).await?;
+    if req.voice == Some(true) {
+        room.voice = true;
+        state.store.save_room(room.clone()).await?;
+        state.hub.send_to_users(&state.room_audience(&room), &json!({ "type": "room.update", "room_id": room.id }));
+    }
     Ok(Json(room_view(&room, &a.user.id)))
 }
 
@@ -174,6 +183,7 @@ pub async fn new_private_group(state: &AppState, name: String, icon: String, top
         key_epoch: 0,
         rekey: false,
         private: true,
+        voice: false,
         last_msg: None,
     };
     state.store.save_room(room.clone()).await?;
@@ -303,6 +313,7 @@ pub async fn create_self(State(state): State<AppState>, a: AuthUser, Json(req): 
         key_epoch: 0,
         rekey: false,
         private: false,
+        voice: false,
         last_msg: None,
     };
     state.store.save_room(room.clone()).await?;

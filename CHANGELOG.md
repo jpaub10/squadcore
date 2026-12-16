@@ -6,6 +6,38 @@ Las apps se actualizan solas (web, escritorio y, en Android, tras activar una ca
 <!-- Formato: "## vX.Y.Z — AAAA-MM-DD" + un resumen en cursiva + viñetas. La app y las notas de
      cada Release de GitHub leen este archivo: mantenlo así para que se vea bien en todos lados. -->
 
+## v1.6.0 — 2026-12-16
+
+_Llamadas de voz, videollamadas, canales de voz y compartir pantalla, como en Discord. Y las imágenes vuelven a funcionar, ahora 100% P2P._
+
+- 📞 **Llamadas de voz y videollamadas** en los chats directos y en los grupos: botones de
+  teléfono y cámara arriba del chat. A quien llamas le suena aunque tenga la app cerrada (le llega
+  una notificación "📞 Te está llamando") y puede contestar o rechazar.
+- 🔊 **Canales de voz**: nueva sección "Canales de voz" en la barra lateral ("Sala de voz" y
+  "Gaming"). Tocas uno y entras a hablar; ves quién está dentro, quién habla (anillo verde), quién
+  está silenciado y quién transmite (EN VIVO). También puedes crear canales de voz privados.
+- 🖥️ **Compartir pantalla en alta calidad**: hasta 1440p a 60 FPS, con el sonido del juego.
+  Modos "Juego fluido" (prioriza los FPS), "Máxima calidad", "Ligero" y "Texto nítido". Como en
+  Discord, tu pantalla solo se envía a quien pulsa "Ver stream", así no gastas subida de más.
+- 🎮 **Pensado para jugar**: usa la codificación por hardware de la tarjeta gráfica (H.264) para no
+  robarle rendimiento al juego; la voz tiene prioridad sobre el video y sigue clara aunque la red
+  falle (corrección de errores) y casi no consume datos cuando nadie habla. En la app de escritorio
+  hay **atajos globales** que funcionan con el juego en primer plano: Ctrl+Shift+M silenciar,
+  Ctrl+Shift+D ensordecer y **pulsar para hablar** (con una tecla o con los botones laterales del
+  ratón). La app ya no se "duerme" en segundo plano mientras estás en llamada.
+- 🛡️ **Estable**: si la conexión se corta o cambias de wifi a datos, la llamada se reconecta sola
+  sin colgarse. Ves tu ping con cada persona. Ajustes de micrófono, salida, cámara, supresión de
+  ruido, cancelación de eco y volumen de cada persona.
+- 🔒 Todo va **directo entre los dispositivos** (P2P y cifrado). El servidor solo sabe quién está en
+  la llamada; nunca ve ni oye nada.
+- 🖼️ **Arreglado el envío de imágenes**: ahora todas las imágenes, también en los grupos, viajan
+  **100% P2P** de dispositivo a dispositivo: el servidor nunca recibe tus archivos. Si quien la
+  envió está desconectado, te llega en cuanto alguien que la tenga se conecte (se reintenta sola).
+- 📸 Las fotos se ajustan antes de enviarse (máximo 2560 px, formato WEBP): pesan mucho menos,
+  llegan antes y se borran los datos ocultos como la ubicación GPS. Se aceptan más formatos
+  (HEIC/AVIF donde el dispositivo pueda abrirlos).
+- 🛠️ Las fotos de perfil y fondos siguen funcionando aunque falle el servicio externo de imágenes.
+
 ## v1.5.0 — 2026-12-15
 
 _Android se actualiza solo y ahora puedes ver todas las novedades desde la app._

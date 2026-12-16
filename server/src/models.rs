@@ -257,6 +257,9 @@ pub struct Room {
     /// grupo privado: solo `members` lo ven y acceden (los públicos: todo el squad no restringido)
     #[serde(default)]
     pub private: bool,
+    /// canal de voz (estilo Discord): al abrirlo se entra a la llamada; también tiene chat
+    #[serde(default)]
+    pub voice: bool,
     /// cambió la membresía: el próximo cliente conectado debe rotar la llave
     #[serde(default)]
     pub rekey: bool,
@@ -519,4 +522,7 @@ pub struct SystemConfig {
     pub vapid_public: String,
     #[serde(default)]
     pub seeded: bool,
+    /// canales de voz por defecto creados (v1.6)
+    #[serde(default)]
+    pub voice_seeded: bool,
 }

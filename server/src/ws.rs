@@ -28,6 +28,8 @@ struct Conn {
 #[derive(Default)]
 pub struct Hub {
     conns: DashMap<String, Vec<Conn>>,
+    /// sala → participantes de su llamada de voz/video (ver voice.rs)
+    pub voice: DashMap<String, Vec<crate::voice::VoiceMember>>,
 }
 
 impl Hub {
@@ -150,7 +152,7 @@ async fn run(socket: WebSocket, state: AppState, user: User, session: Session) {
     let first = state.hub.add(&uid, Conn { id: conn_id.clone(), session_id: session.id.clone(), tx: tx.clone() });
 
     let _ = tx.send(Out::Text(
-        json!({ "type": "hello", "user_id": uid, "online": visible_online(&state, &user), "version": env!("CARGO_PKG_VERSION") }).to_string(),
+        json!({ "type": "hello", "user_id": uid, "conn": conn_id, "online": visible_online(&state, &user), "voice": crate::voice::snapshot(&state, &uid), "version": env!("CARGO_PKG_VERSION") }).to_string(),
     ));
     if first {
         state.hub.send_to_users(&state.user_audience(&uid), &json!({ "type": "presence", "user_id": uid, "online": true }));
@@ -158,6 +160,7 @@ async fn run(socket: WebSocket, state: AppState, user: User, session: Session) {
 
     // límite de señalización WebRTC por conexión (ventana de 10 s)
     let mut rtc_window = (util::now_ms(), 0u32);
+    let mut voice_window = (util::now_ms(), 0u32);
 
     let mut writer = tokio::spawn(async move {
         let mut ping = tokio::time::interval(Duration::from_secs(25));
@@ -222,7 +225,8 @@ async fn run(socket: WebSocket, state: AppState, user: User, session: Session) {
                     rtc_window = (now, 0);
                 }
                 rtc_window.1 += 1;
-                if rtc_window.1 > 400 || text.len() > 24 * 1024 {
+                // llamadas en malla: SDP + ICE con varios participantes a la vez
+                if rtc_window.1 > 800 || text.len() > 24 * 1024 {
                     continue;
                 }
                 let Some(room_id) = ev["room"].as_str() else { continue };
@@ -250,6 +254,32 @@ async fn run(socket: WebSocket, state: AppState, user: User, session: Session) {
                     }
                 }
             }
+            Some(t @ ("voice_join" | "voice_leave" | "voice_update" | "call_decline")) => {
+                let now = util::now_ms();
+                if now - voice_window.0 > 10_000 {
+                    voice_window = (now, 0);
+                }
+                voice_window.1 += 1;
+                if voice_window.1 > 60 {
+                    continue;
+                }
+                let vid = ev["vid"].as_str().unwrap_or_default();
+                let room_id = ev["room"].as_str().unwrap_or_default();
+                match t {
+                    "voice_join" if crate::voice::valid_vid(vid) => {
+                        let res = crate::voice::join(&state, &uid, &conn_id, room_id, vid, crate::voice::Flags::from(&ev)).await;
+                        let reply = match res {
+                            Ok(()) => json!({ "type": "voice_joined", "room": room_id, "vid": vid }),
+                            Err(e) => json!({ "type": "voice_error", "room": room_id, "vid": vid, "error": e }),
+                        };
+                        let _ = tx.send(Out::Text(reply.to_string()));
+                    }
+                    "voice_leave" if crate::voice::valid_vid(vid) => crate::voice::leave(&state, &uid, vid),
+                    "voice_update" if crate::voice::valid_vid(vid) => crate::voice::update(&state, &uid, vid, crate::voice::Flags::from(&ev)),
+                    "call_decline" => crate::voice::decline(&state, &uid, room_id),
+                    _ => {}
+                }
+            }
             Some("typing") => {
                 let Some(room_id) = ev["room"].as_str() else { continue };
                 let Some(room) = state.store.rooms.get(room_id).map(|r| r.clone()) else { continue };
@@ -267,6 +297,7 @@ async fn run(socket: WebSocket, state: AppState, user: User, session: Session) {
     }
 
     writer.abort();
+    crate::voice::on_disconnect(&state, &uid, &conn_id);
     if state.hub.remove(&uid, &conn_id) {
         let now = util::now_ms();
         if let Some(mut u) = state.store.users.get_mut(&uid) {

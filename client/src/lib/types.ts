@@ -54,6 +54,8 @@ export interface Room {
   rekey?: boolean;
   /** grupo privado: solo los incluidos (members) lo ven */
   private?: boolean;
+  /** canal de voz (estilo Discord): al entrar te unes a la llamada */
+  voice?: boolean;
   last_msg?: { id: string; author_id: string; enc: EncBlob; bot: boolean } | null;
 }
 

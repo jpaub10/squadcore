@@ -24,7 +24,7 @@ precacheAndRoute(self.__WB_MANIFEST);
 registerRoute(new NavigationRoute(createHandlerBoundToURL("/index.html"), { denylist: [/^\/api\//, /^\/ws/, /^\/uploads\//] }));
 
 self.addEventListener("push", (event) => {
-  let data: { title?: string; body?: string; tag?: string; url?: string; room?: string; icon?: string; test?: boolean } = {};
+  let data: { title?: string; body?: string; tag?: string; url?: string; room?: string; icon?: string; test?: boolean; call?: boolean } = {};
   try {
     data = event.data?.json() ?? {};
   } catch {
@@ -42,7 +42,10 @@ self.addEventListener("push", (event) => {
         renotify: !!data.tag,
         icon,
         badge: "/icons/icon-192.png",
-        data: { url: data.url || "/", room: data.room },
+        // llamada: queda en pantalla hasta contestar/descartar y vibra como un timbre
+        requireInteraction: !!data.call,
+        vibrate: data.call ? [400, 200, 400, 200, 400] : undefined,
+        data: { url: data.url || "/", room: data.room, call: !!data.call },
       } as NotificationOptions);
     })(),
   );
@@ -59,7 +62,7 @@ self.addEventListener("notificationclick", (event) => {
         if ("focus" in w) {
           // pestaña ya abierta: enfocarla y pedirle que abra el chat (sin recargar ni perder el desbloqueo E2EE)
           await (w as WindowClient).focus().catch(() => {});
-          if (room) w.postMessage({ type: "open-room", room });
+          if (room) w.postMessage({ type: "open-room", room, call: !!event.notification.data?.call });
           else await (w as WindowClient).navigate(url).catch(() => {});
           return;
         }

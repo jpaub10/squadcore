@@ -203,6 +203,8 @@ jobs:
           # notificaciones (Android 13+ pide permiso en tiempo de ejecución)
           MF=src-tauri/gen/android/app/src/main/AndroidManifest.xml
           grep -q POST_NOTIFICATIONS "$MF" || sed -i 's#<application#<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <application#' "$MF"
+          # llamadas de voz/video: micrófono, cámara, audio en segundo plano (el WebView pide el permiso al usarlo)
+          grep -q RECORD_AUDIO "$MF" || sed -i 's#<application#<uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-feature android:name="android.hardware.microphone" android:required="false" />\n    <application#' "$MF"
           # instalar sus propias actualizaciones (Android 12+: sin confirmar)
           grep -q REQUEST_INSTALL_PACKAGES "$MF" || sed -i 's#<application#<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />\n    <application#' "$MF"
           grep -q ScInstallReceiver "$MF" || sed -i 's#</application>#    <receiver android:name=".ScInstallReceiver" android:exported="false" />\n        <receiver android:name=".ScUpdatedReceiver" android:exported="true">\n            <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>\n        </receiver>\n    </application>#' "$MF"

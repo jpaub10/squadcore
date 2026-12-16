@@ -155,6 +155,7 @@ export function GroupEditor({ room, onClose }: { room?: Room; onClose: () => voi
   const [topic, setTopic] = useState(room?.topic || "");
   const [members, setMembers] = useState<string[]>(room?.members?.length ? room.members : [me.id]);
   const [busy, setBusy] = useState(false);
+  const [voice, setVoice] = useState(false);
 
   // el admin puede incluir a cualquiera; un miembro, a sus conexiones
   const candidates = useMemo(
@@ -172,10 +173,10 @@ export function GroupEditor({ room, onClose }: { room?: Room; onClose: () => voi
         await api(`/api/rooms/${room.id}/group`, { method: "PATCH", body: { name, icon, topic, members } });
         toast(room.e2ee && room.members.some((m) => !members.includes(m)) ? "Grupo actualizado · 🔑 la llave rotará para los que quedan" : "Grupo actualizado");
       } else {
-        const r = await api<Room>("/api/rooms/group", { body: { name, icon, topic, members } });
+        const r = await api<Room>("/api/rooms/group", { body: { name, icon, topic, members, voice } });
         await loadRooms();
         openRoom(r.id);
-        toast("🔒 Grupo privado creado: solo los incluidos lo ven");
+        toast(voice ? "🔊 Canal de voz privado creado" : "🔒 Grupo privado creado: solo los incluidos lo ven");
       }
       await loadRooms();
       onClose();
@@ -207,6 +208,12 @@ export function GroupEditor({ room, onClose }: { room?: Room; onClose: () => voi
           <input className="input" placeholder="nombre-del-grupo" value={name} onChange={(e) => setName(e.target.value)} maxLength={30} disabled={!canEdit} />
         </div>
         <input className="input" placeholder="Tema (opcional)" value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={120} disabled={!canEdit} />
+        {!room && (
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={voice} onChange={(e) => setVoice(e.target.checked)} />
+            <Icon name="sound" /> Canal de voz (aparece en «Canales de voz»; al tocarlo entras a la llamada)
+          </label>
+        )}
         <div>
           <div className="mb-1 flex justify-between text-xs text-mute">
             <span><Icon name="check" className="sc-lead" /> Incluidos ({members.length}) — el resto queda excluido y ni siquiera ve el grupo</span>

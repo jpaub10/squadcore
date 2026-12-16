@@ -6,6 +6,7 @@ import { copy, fmtTime, roomIcon, roomTitle } from "../lib/util";
 import { Avatar } from "./Avatar";
 import { GroupEditor } from "./Connections";
 import { Icon, withIcon, type IconName } from "./Icon";
+import { VoiceChannels, VoiceDock } from "./Voice";
 
 const SECTION_LABEL: Record<SectionId, string> = {
   groups: "Salas del squad",
@@ -53,14 +54,15 @@ export default function Sidebar() {
       if (a.kind === "group" && b.kind === "group") return a.position - b.position;
       return b.last_msg_at - a.last_msg_at;
     };
-    const out: Record<SectionId, Room[]> = { groups: [], dms: [], self: [], archived: [] };
+    const out: Record<SectionId | "voice", Room[]> = { groups: [], dms: [], self: [], archived: [], voice: [] };
     for (const r of list) {
       if (archived.has(r.id)) out.archived.push(r);
+      else if (r.kind === "group" && r.voice) out.voice.push(r);
       else if (r.kind === "group") out.groups.push(r);
       else if (r.kind === "dm") out.dms.push(r);
       else out.self.push(r);
     }
-    for (const k of Object.keys(out) as SectionId[]) out[k].sort(sort);
+    for (const k of Object.keys(out) as (SectionId | "voice")[]) out[k].sort(sort);
     return out;
   }, [rooms, users, prefs.roomOrder, prefs.archived, q, me.id]);
 
@@ -153,6 +155,7 @@ export default function Sidebar() {
       </div>
 
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto pb-2">
+        <VoiceChannels rooms={grouped.voice} active={active} />
         {prefs.sections.map((sec, si) => {
           const list = grouped[sec];
           if (sec === "archived" && list.length === 0) return null;
@@ -210,6 +213,7 @@ export default function Sidebar() {
         })}
       </div>
 
+      <VoiceDock />
       {/* nav inferior móvil */}
       <nav className="safe-bottom flex border-t border-line bg-panel md:hidden">
         {NAV.filter((n) => (!n.admin || role === "admin") && n.view !== "chat").map((n) => (

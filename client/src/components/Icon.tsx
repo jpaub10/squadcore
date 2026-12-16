@@ -13,7 +13,8 @@ import {
   Laptop, LayoutGrid, Lightbulb, LifeBuoy, Link, ListChecks, Lock, LockOpen, LogOut, Mail, MessageCircle, Mic, Monitor, MoreVertical, Music, NotebookPen,
   Package, Palette, Paperclip, PartyPopper, Pencil, Phone, Pin, Plus, Puzzle, RefreshCw, Reply, Rocket, RotateCcw, Save, Search, SendHorizontal, Settings,
   Shield, ShieldCheck, SlidersHorizontal, Smartphone, Smile, Sparkles, Star, Sticker, Tag, Trash2, TriangleAlert, Type, Undo2, Unplug, Upload, User,
-  UserPlus, Users, Video, Volume2, Waypoints, Wand2, WifiOff, X, Zap, type LucideIcon,
+  UserPlus, Users, Video, Volume2, Waypoints, Wand2, WifiOff, X, Zap, MicOff, Headphones, HeadphoneOff, PhoneOff, PhoneIncoming, VideoOff,
+  ScreenShare, ScreenShareOff, Maximize2, Minimize2, Signal, VolumeX, Keyboard, type LucideIcon,
 } from "lucide-react";
 
 export const ICONS = {
@@ -28,6 +29,8 @@ export const ICONS = {
   copy: Copy, forward: Forward, star: Star, image: Image, hash: Hash, sound: Volume2, game: Gamepad2, "user-plus": UserPlus, magic: Wand2, code: Code2,
   revert: Undo2, sliders: SlidersHorizontal, frame: Frame, text: Type, sticker: Sticker, info: Info, help: CircleHelp, unplug: Unplug, call: Phone,
   video: Video, mail: Mail, cloud: Cloud, list: ListChecks, rocket: Rocket, heart: Heart,
+  "mic-off": MicOff, headphones: Headphones, deaf: HeadphoneOff, hangup: PhoneOff, incoming: PhoneIncoming, "video-off": VideoOff,
+  screen: ScreenShare, "screen-off": ScreenShareOff, maximize: Maximize2, minimize: Minimize2, signal: Signal, "sound-off": VolumeX, keyboard: Keyboard,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

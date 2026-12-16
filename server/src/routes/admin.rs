@@ -447,6 +447,7 @@ pub async fn create_group(State(state): State<AppState>, AdminUser(admin): Admin
         key_epoch: 0,
         rekey: false,
         private: false,
+        voice: false,
         last_msg: None,
     };
     state.store.save_room(room.clone()).await?;

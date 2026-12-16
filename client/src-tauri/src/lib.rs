@@ -21,6 +21,7 @@ pub fn run() {
         desktop::tray(app)?;
         app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
         app.handle().plugin(tauri_plugin_process::init())?;
+        app.handle().plugin(tauri_plugin_global_shortcut::Builder::new().build())?;
       }
       Ok(())
     })

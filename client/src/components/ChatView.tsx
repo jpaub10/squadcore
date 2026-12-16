@@ -11,6 +11,7 @@ import { socket } from "../lib/ws";
 import { Avatar } from "./Avatar";
 import { GroupEditor } from "./Connections";
 import { Icon, withIcon, type IconName } from "./Icon";
+import { CallButtons, CallStage } from "./Voice";
 
 export default function ChatView() {
   const roomId = useApp((s) => s.activeRoom);
@@ -173,6 +174,7 @@ function Chat({ room }: { room: Room }) {
             </div>
           </div>
         </button>
+        <CallButtons room={room} />
         {room.kind !== "self" && (
           <button
             className="btn btn-ghost px-2"
@@ -199,6 +201,7 @@ function Chat({ room }: { room: Room }) {
           <Icon name="search" />
         </button>
       </header>
+      <CallStage room={room} />
       {keyAlerts.length > 0 && (
         <div className="space-y-1 border-b border-line bg-yellow-500/10 px-3 py-2 text-xs">
           {keyAlerts.map((uid) => {
@@ -716,7 +719,9 @@ function Composer({ room, editing, onDoneEdit, onStartEdit }: { room: Room; edit
   }
 
   async function sendFiles(files: FileList | File[]) {
-    const list = Array.from(files).slice(0, 6);
+    const all = Array.from(files);
+    const list = all.filter((f) => f.type.startsWith("image/") || /\.(heic|heif|avif|jpe?g|png|gif|webp|bmp)$/i.test(f.name)).slice(0, 6);
+    if (list.length < all.length) toast("Solo se pueden enviar imágenes y GIF");
     if (!list.length) return;
     try {
       await send(list);
@@ -770,7 +775,7 @@ function Composer({ room, editing, onDoneEdit, onStartEdit }: { room: Room; edit
         <input
           ref={fileRef}
           type="file"
-          accept="image/gif,image/png,image/jpeg,image/webp"
+          accept="image/*"
           multiple
           hidden
           onChange={(e) => {
@@ -845,18 +850,18 @@ function AttImg({ a, roomId, authorId }: { a: Attachment; roomId: string; author
   }, [a, roomId, tries, authorOnline]);
   // archivo solo-P2P sin nadie conectado que lo tenga: reintentar solo
   useEffect(() => {
-    if (err !== "no-peers") return;
+    if (err !== "no-peers" && err !== "p2p-failed") return;
     const t = window.setTimeout(() => setTries((n) => n + 1), 15_000);
     return () => window.clearTimeout(t);
   }, [err]);
-  if (err === "no-peers")
+  if (err === "no-peers" || err === "p2p-failed")
     return a.enc?.t ? (
       <button className="msg-image relative mb-1 block overflow-hidden rounded-md bg-black/20 text-left" style={imgBox(a.width, a.height)} onClick={() => setTries((n) => n + 1)}>
         <img src={a.enc.t} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover blur-md" />
         <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/45 p-3 text-center text-[11px] text-white">
           <Icon name="cloud" />
-          Llegará cuando quien la envió esté conectado
-          <span className="opacity-70">toca para reintentar</span>
+          {err === "p2p-failed" ? "No se pudo conectar directo con quien la tiene" : "Llegará cuando quien la envió esté conectado"}
+          <span className="opacity-70">se reintenta sola · toca para reintentar ya</span>
         </span>
       </button>
     ) : (

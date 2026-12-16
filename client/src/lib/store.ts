@@ -272,6 +272,9 @@ export async function loadMessages(roomId: string, before?: number) {
   );
   res.messages = await openMessages(res.messages, getState().users);
   if (res.messages.some((m) => m.sec === "bad" || m.sec === "nokey")) healRoom(roomId);
+  // empezar a traer P2P las imágenes del historial que aún no están en este dispositivo
+  const meId = getState().me?.id;
+  for (const m of res.messages.slice(-25)) if (m.author_id !== meId) prefetchAttachments(m);
   setState((s) => {
     const prev = before ? s.messages[roomId] || [] : [];
     const seen = new Set(prev.map((m) => m.id));
@@ -340,12 +343,7 @@ export function updatePrefs(patch: Partial<Prefs>) {
 
 /** Envía (cifrado E2EE) un mensaje desde este dispositivo. */
 export async function sendChat(roomId: string, text: string, replyTo: Message | null, files: File[] = []) {
-  const r0 = getState().rooms[roomId];
-  const me0 = getState().me;
-  // DM con el otro conectado ahora → los adjuntos viajan solo P2P (sin copia en el servidor)
-  const other = r0?.kind === "dm" ? r0.members.find((u) => u !== me0?.id) : undefined;
-  const p2pOnly = !!other && !!getState().users[other]?.online;
-  const m = await sendMessage(roomId, { text, replyTo, files, p2pOnly }, getState().users);
+  const m = await sendMessage(roomId, { text, replyTo, files }, getState().users);
   upsertMessage(m);
   const room = getState().rooms[roomId];
   const me = getState().me;

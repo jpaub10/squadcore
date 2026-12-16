@@ -20,6 +20,7 @@ import { Icon } from "./components/Icon";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { NotifyPrompt } from "./components/NotifyPrompt";
 import { ChangelogModal } from "./components/Changelog";
+import { IncomingCall } from "./components/Voice";
 
 function useThemeEngine() {
   const prefs = useApp((s) => s.prefs);
@@ -177,6 +178,7 @@ export default function App() {
       <UpdateBanner />
       <NotifyPrompt />
       <ChangelogModal />
+      <IncomingCall />
     </div>
   );
 }

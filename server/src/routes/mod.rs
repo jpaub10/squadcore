@@ -61,6 +61,7 @@ pub fn api(state: AppState) -> Router {
     let general = Router::new()
         .route("/api/health", get(misc::health))
         .route("/api/app-info", get(misc::app_info))
+        .route("/api/rtc/config", get(misc::rtc_config))
         .route("/api/auth/logout", post(auth::logout))
         .route("/api/auth/me", get(auth::me))
         .route("/api/auth/password", post(auth::change_password))

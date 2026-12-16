@@ -12,6 +12,7 @@ mod state;
 mod store;
 mod theme;
 mod util;
+mod voice;
 mod worker;
 mod ws;
 
@@ -141,6 +142,7 @@ async fn seed(state: &AppState) -> anyhow::Result<()> {
                 key_epoch: 0,
                 rekey: false,
                 private: false,
+                voice: false,
                 last_msg: None,
             })
             .await?;
@@ -148,6 +150,49 @@ async fn seed(state: &AppState) -> anyhow::Result<()> {
         st.system.write().seeded = true;
         st.save_system().await?;
         tracing::info!("salas por defecto creadas");
+    }
+    // v1.6: canales de voz por defecto (estilo Discord). Ids fijos: si una versión anterior del
+    // servidor reescribió la sala sin el campo `voice`, aquí se vuelve a marcar.
+    const VOICE_DEFAULTS: [(&str, &str, &str, &str); 2] = [("voice-sala", "Sala de voz", "🔊", "Entra y habla"), ("voice-gaming", "Gaming", "🎮", "Voz para jugar")];
+    for (id, ..) in VOICE_DEFAULTS {
+        let fix = st.rooms.get(id).filter(|r| !r.voice).map(|r| r.clone());
+        if let Some(mut r) = fix {
+            r.voice = true;
+            st.save_room(r).await?;
+        }
+    }
+    if !st.system.read().voice_seeded {
+        let base = st.rooms.iter().filter(|r| r.kind == RoomKind::Group).count() as i32;
+        for (i, (id, name, icon, topic)) in VOICE_DEFAULTS.iter().enumerate() {
+            if st.rooms.contains_key(*id) {
+                continue;
+            }
+            st.save_room(Room {
+                id: id.to_string(),
+                kind: RoomKind::Group,
+                name: name.to_string(),
+                icon: icon.to_string(),
+                topic: topic.to_string(),
+                members: vec![],
+                owner: None,
+                created_at: util::now_ms(),
+                last_msg_at: 0,
+                last_preview: String::new(),
+                seq: 0,
+                reads: Default::default(),
+                position: base + i as i32,
+                e2ee: false,
+                key_epoch: 0,
+                rekey: false,
+                private: false,
+                voice: true,
+                last_msg: None,
+            })
+            .await?;
+        }
+        st.system.write().voice_seeded = true;
+        st.save_system().await?;
+        tracing::info!("canales de voz por defecto creados");
     }
     Ok(())
 }
@@ -180,7 +225,8 @@ fn security_headers(app: axum::Router, cfg: &Config) -> axum::Router {
         ))
         .layer(SetResponseHeaderLayer::overriding(
             header::HeaderName::from_static("permissions-policy"),
-            HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
+            // llamadas: micrófono, cámara y compartir pantalla solo para la propia app (nunca para iframes ajenos)
+            HeaderValue::from_static("camera=(self), microphone=(self), display-capture=(self), autoplay=(self), geolocation=()"),
         ))
         .layer(axum::middleware::from_fn(move |req: axum::extract::Request, next: axum::middleware::Next| async move {
             // Forzar HTTPS detrás del proxy de Render (X-Forwarded-Proto)

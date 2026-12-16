@@ -26,6 +26,10 @@ pub struct Config {
     pub cookie_samesite: String,
     /// "usuario/repo" de GitHub para la página de descargas
     pub github_repo: Option<String>,
+    /// TURN opcional para llamadas/P2P en redes que bloquean la conexión directa (coma-separado)
+    pub turn_urls: Option<String>,
+    pub turn_username: Option<String>,
+    pub turn_credential: Option<String>,
 }
 
 fn opt(name: &str) -> Option<String> {
@@ -99,6 +103,9 @@ impl Config {
             max_upload_mb: opt("MAX_UPLOAD_MB").and_then(|v| v.parse().ok()).unwrap_or(10),
             cookie_samesite,
             github_repo: opt("GITHUB_REPO"),
+            turn_urls: opt("TURN_URLS"),
+            turn_username: opt("TURN_USERNAME"),
+            turn_credential: opt("TURN_CREDENTIAL"),
         })
     }
 

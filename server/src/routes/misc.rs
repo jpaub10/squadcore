@@ -114,6 +114,11 @@ pub async fn test_push(State(state): State<AppState>, a: AuthUser) -> Json<Value
 }
 
 /// Info para la página de descargas (solo usuarios autenticados).
+/// Servidores ICE (STUN/TURN) para llamadas y transferencias P2P.
+pub async fn rtc_config(State(state): State<AppState>, _a: AuthUser) -> Json<Value> {
+    Json(json!({ "ice": crate::voice::ice_servers(&state), "max_call": crate::voice::MAX_PER_ROOM }))
+}
+
 pub async fn app_info(State(state): State<AppState>, _a: AuthUser) -> Json<Value> {
     Json(json!({
         "github_repo": state.cfg.github_repo,

@@ -34,13 +34,18 @@ pub async fn upload(state: &AppState, bytes: Vec<u8>, purpose: &str) -> AppResul
         _ => "image/jpeg",
     };
     if state.cfg.cloudinary_enabled() {
-        let v = cloudinary(state, bytes, &format!("upload.{ext}"), mime, &format!("squadcore/{purpose}"), "image").await?;
-        return Ok(Attachment {
-            url: v["secure_url"].as_str().unwrap_or_default().to_string(),
-            kind: kind.into(),
-            width: v["width"].as_u64().map(|x| x as u32),
-            height: v["height"].as_u64().map(|x| x as u32),
-        });
+        match cloudinary(state, bytes.clone(), &format!("upload.{ext}"), mime, &format!("squadcore/{purpose}"), "image").await {
+            Ok(v) => {
+                return Ok(Attachment {
+                    url: v["secure_url"].as_str().unwrap_or_default().to_string(),
+                    kind: kind.into(),
+                    width: v["width"].as_u64().map(|x| x as u32),
+                    height: v["height"].as_u64().map(|x| x as u32),
+                })
+            }
+            // Cloudinary caído o mal configurado: no dejar a nadie sin poder subir → copia local
+            Err(e) => tracing::warn!("Cloudinary falló, guardando en disco local: {e}"),
+        }
     }
     let url = save_local(state, &bytes, ext).await?;
     Ok(Attachment { url, kind: kind.into(), width: None, height: None })
@@ -85,10 +90,42 @@ pub async fn upload_encrypted(state: &AppState, bytes: Vec<u8>) -> AppResult<Str
     }
     check_encrypted(&bytes)?;
     if state.cfg.cloudinary_enabled() {
-        let v = cloudinary(state, bytes, "blob.sce", "application/octet-stream", "squadcore/e2ee", "raw").await?;
-        return Ok(v["secure_url"].as_str().unwrap_or_default().to_string());
+        match cloudinary(state, bytes.clone(), "blob.sce", "application/octet-stream", "squadcore/e2ee", "raw").await {
+            Ok(v) => return Ok(v["secure_url"].as_str().unwrap_or_default().to_string()),
+            // los adjuntos E2EE también viajan P2P: la copia local es solo un respaldo temporal
+            Err(e) => tracing::warn!("Cloudinary falló, respaldo cifrado en disco local: {e}"),
+        }
     }
     save_local(state, &bytes, "sce").await
+}
+
+/// Espacio máximo del respaldo local (en Render el disco es efímero: se vacía al reiniciar).
+const LOCAL_MAX_BYTES: u64 = 512 * 1024 * 1024;
+
+/// Borra los archivos más antiguos si el respaldo local supera el límite.
+async fn trim_local(dir: &std::path::Path) {
+    let Ok(mut rd) = tokio::fs::read_dir(dir).await else { return };
+    let mut files = vec![];
+    while let Ok(Some(e)) = rd.next_entry().await {
+        if let Ok(m) = e.metadata().await {
+            if m.is_file() {
+                files.push((m.modified().ok(), m.len(), e.path()));
+            }
+        }
+    }
+    let mut total: u64 = files.iter().map(|f| f.1).sum();
+    if total <= LOCAL_MAX_BYTES {
+        return;
+    }
+    files.sort_by_key(|f| f.0);
+    for (_, len, path) in files {
+        if total <= LOCAL_MAX_BYTES * 8 / 10 {
+            break;
+        }
+        if tokio::fs::remove_file(&path).await.is_ok() {
+            total -= len;
+        }
+    }
 }
 
 async fn save_local(state: &AppState, bytes: &[u8], ext: &str) -> AppResult<String> {
@@ -96,6 +133,7 @@ async fn save_local(state: &AppState, bytes: &[u8], ext: &str) -> AppResult<Stri
     tokio::fs::create_dir_all(&dir).await.map_err(|e| anyhow::anyhow!(e))?;
     let name = format!("{}.{ext}", util::new_id());
     tokio::fs::write(dir.join(&name), bytes).await.map_err(|e| anyhow::anyhow!(e))?;
+    trim_local(&dir).await;
     Ok(format!("/uploads/{name}"))
 }
 

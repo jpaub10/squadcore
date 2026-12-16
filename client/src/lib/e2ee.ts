@@ -5,6 +5,7 @@ import { fetchP2P, fetchVerified, getLocal, hashOf, prefetchP2P, putLocal, type 
 import { b64 } from "../crypto/core";
 import { currentKey, ensureRoomKey, identity } from "../crypto/keyring";
 import { api, mediaUrl } from "./api";
+import { prepareImage } from "./image-prep";
 import { plainText, renderRich } from "./markdown";
 import { stripTags } from "./sanitize";
 import type { Attachment, Message, Reminder, Room } from "./types";
@@ -61,23 +62,18 @@ export async function openPreview(room: Room, users: Users): Promise<string> {
 }
 
 /**
- * Cifra los adjuntos y los deja en este dispositivo para servirlos P2P. Solo se suben (cifrados) al
- * servidor si el destinatario no está conectado ahora (para que le lleguen después).
+ * Prepara (redimensiona/comprime), cifra y deja los adjuntos en este dispositivo. Viajan SIEMPRE
+ * P2P (dispositivo a dispositivo): el servidor nunca recibe el archivo. Quien ya lo descargó también
+ * lo comparte (enjambre), así que llega aunque el autor se desconecte.
  */
-async function encryptAttachments(files: File[], p2pOnly: boolean): Promise<EncAttachment[]> {
+async function encryptAttachments(files: File[]): Promise<EncAttachment[]> {
   const out: EncAttachment[] = [];
   for (const f of files.slice(0, 6)) {
-    const { blob, meta } = await encryptFile(f);
+    const { blob, meta } = await encryptFile(await prepareImage(f));
     const bytes = new Uint8Array(await blob.arrayBuffer());
     const h = await hashOf(bytes);
     await putLocal(h, bytes);
-    let url = `p2p:${h}`;
-    if (!p2pOnly) {
-      const fd = new FormData();
-      fd.append("file", blob, "blob.sce");
-      url = (await api<{ url: string }>("/api/upload/encrypted", { method: "POST", form: fd })).url;
-    }
-    out.push({ url, ...meta, fh: h });
+    out.push({ url: `p2p:${h}`, ...meta, fh: h });
   }
   return out;
 }
@@ -87,15 +83,13 @@ export interface SendOpts {
   replyTo?: Message | null;
   files?: File[];
   bot?: boolean;
-  /** el destinatario está conectado: los adjuntos viajan solo P2P (sin copia en el servidor) */
-  p2pOnly?: boolean;
 }
 
 /** Cifra y envía un mensaje. Nunca envía texto en claro. */
 export async function sendMessage(roomId: string, o: SendOpts, users: Users): Promise<Message> {
   if (!identity()) throw new Error("🔒 Desbloquea tu cifrado para enviar mensajes");
   const { epoch, key } = await ensureRoomKey(roomId);
-  const att = o.files?.length ? await encryptAttachments(o.files, !!o.p2pOnly) : undefined;
+  const att = o.files?.length ? await encryptAttachments(o.files) : undefined;
   const payload: MsgPayload = {
     v: 1,
     text: o.text,

@@ -8,10 +8,19 @@
 //   (el que lo envió, el destinatario, tus otros dispositivos…).
 // - Respaldo honesto: si la conexión directa falla (NAT estricto en algunas redes móviles), quien
 //   tiene el archivo lo sube cifrado al servidor en ese momento y el otro lo descarga de ahí.
-import { api } from "./api";
 import { socket } from "./ws";
 
-const ICE: RTCIceServer[] = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }, { urls: "stun:stun.cloudflare.com:3478" }];
+let ICE: RTCIceServer[] = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }, { urls: "stun:stun.cloudflare.com:3478" }];
+// STUN gratuitos + TURN propio si el admin lo configura (mismos servidores que las llamadas)
+let iceLoaded = false;
+function loadIce() {
+  if (iceLoaded) return;
+  iceLoaded = true;
+  void import("./voice")
+    .then((v) => v.iceServers())
+    .then((l) => (ICE = l))
+    .catch(() => (iceLoaded = false));
+}
 const MAX_FILES = 400;
 
 // ---------------- almacén local (IndexedDB) ----------------
@@ -117,6 +126,7 @@ interface Serving {
 const serving = new Map<string, Serving>();
 
 socket.on((ev: any) => {
+  if (ev.type === "hello") loadIce();
   if (ev.type !== "rtc" || !ev.data || typeof ev.data.req !== "string") return;
   const d = ev.data as Sig;
   const from: Peer = { user: ev.from, conn: ev.from_conn };
@@ -199,26 +209,10 @@ async function handle(room: string, d: Sig, from: Peer) {
       if (pc) await pc.addIceCandidate(d.c ?? null).catch(() => {});
       break;
     }
-    case "relay": {
-      // respaldo: la conexión directa falló → subo el CIFRADO al servidor y paso la URL
-      if (!d.h) return;
-      const bytes = await getLocal(d.h);
-      if (!bytes) return;
-      try {
-        const fd = new FormData();
-        fd.append("file", new Blob([bytes.slice().buffer], { type: "application/octet-stream" }), "blob.sce");
-        const { url } = await api<{ url: string }>("/api/upload/encrypted", { method: "POST", form: fd });
-        send(room, { k: "relayed", req: d.req, url }, from);
-      } catch {
-        /* sin subida posible */
-      }
+    // "relay"/"relayed" (versiones ≤ 1.5): ya no se sube nada al servidor; todo viaja P2P
+    case "relay":
+    case "relayed":
       break;
-    }
-    case "relayed": {
-      const w = wants.get(d.req);
-      if (w && d.url) w.onRelayed?.(d.url);
-      break;
-    }
   }
 }
 
@@ -368,6 +362,7 @@ export function fetchP2P(room: string, h: string, onStatus?: (s: P2PStatus, pct?
 }
 
 async function fetchP2PInner(room: string, h: string, onStatus?: (s: P2PStatus, pct?: number) => void): Promise<Uint8Array> {
+  loadIce();
   const local = await getLocal(h);
   if (local) return local;
   const pct = (p: number) => onStatus?.("recibiendo", p);
@@ -398,41 +393,53 @@ async function fetchP2PInner(room: string, h: string, onStatus?: (s: P2PStatus, 
     if (!w.haves.length) await Promise.race([new Promise<void>((r) => (w.onHave = r)), wait(3000)]);
     if (!w.haves.length) throw new Error("no-peers");
 
-    // 3) conectar al primero que responde (sin esperas extra); si falla, pedir YA el respaldo al
-    //    servidor en paralelo y probar otro dispositivo: gana lo que llegue antes.
-    let relay: Promise<Uint8Array> | null = null;
-    const askRelay = (to: Peer) =>
-      (relay ??= new Promise<string>((r) => {
-        w.onRelayed = r;
-        send(room, { k: "relay", h, req }, to);
-      }).then((url) => {
-        onStatus?.("respaldo");
-        return fetchVerified(url, h);
-      }));
-    for (let i = 0; i < 3; i++) {
-      const peer = w.haves[i];
-      if (!peer) break;
+    // 3) conectar al primero que responde (sin esperas extra); si falla, probar con el siguiente
+    //    dispositivo que lo tenga. Todo directo entre dispositivos: el servidor nunca ve el archivo.
+    for (let i = 0; i < 4; i++) {
+      if (!w.haves[i]) {
+        await Promise.race([new Promise<void>((r) => (w.onHave = r)), wait(600)]);
+        if (!w.haves[i]) break;
+      }
       onStatus?.("conectando");
-      const direct = receive(room, peer, h, pct).then(got);
       try {
-        return await (relay ? Promise.any([direct, relay]) : direct);
+        return await receive(room, w.haves[i]!, h, pct).then(got);
       } catch {
-        askRelay(w.haves[0]!);
-        if (!w.haves[i + 1]) await Promise.race([new Promise<void>((r) => (w.onHave = r)), wait(400)]);
+        /* siguiente dispositivo */
       }
     }
-    onStatus?.("respaldo");
-    const r = askRelay(w.haves[0]!);
-    return await Promise.race([r, wait(30_000).then(() => Promise.reject(new Error("no-peers")))]);
+    throw new Error("p2p-failed");
   } finally {
     wants.delete(req);
   }
 }
 
 /** Trae a la caché local, en segundo plano, un adjunto solo-P2P recién recibido (así al abrir el chat ya está). */
+// adjuntos que aún no pudieron llegar (nadie que los tenga estaba conectado): se reintentan cuando
+// alguien se conecta y cada 30 s, durante 7 días
+const pendingFetch = new Map<string, { room: string; until: number }>();
 export function prefetchP2P(room: string, h: string) {
-  void getLocal(h).then((b) => b || fetchP2P(room, h).catch(() => null));
+  void getLocal(h).then(async (b) => {
+    if (b) return;
+    try {
+      await fetchP2P(room, h);
+      pendingFetch.delete(h);
+    } catch {
+      if (!pendingFetch.has(h)) pendingFetch.set(h, { room, until: Date.now() + 7 * 86400_000 });
+    }
+  });
 }
+let retrying = false;
+export function retryPendingP2P() {
+  if (retrying || !pendingFetch.size) return;
+  retrying = true;
+  const now = Date.now();
+  const jobs = [...pendingFetch].filter(([h, j]) => (j.until < now ? (pendingFetch.delete(h), false) : true)).slice(0, 12);
+  void Promise.allSettled(jobs.map(([h, j]) => fetchP2P(j.room, h).then(() => pendingFetch.delete(h)))).finally(() => (retrying = false));
+}
+socket.on((ev: any) => {
+  if ((ev.type === "presence" && ev.online) || ev.type === "hello") window.setTimeout(retryPendingP2P, 1500);
+});
+window.setInterval(retryPendingP2P, 30_000);
 
 /** Descarga un cifrado de una URL del servidor, verifica el hash (si se conoce) y lo guarda. */
 export async function fetchVerified(src: string, h?: string): Promise<Uint8Array> {
