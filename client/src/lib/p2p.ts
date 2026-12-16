@@ -365,12 +365,40 @@ async function fetchP2PInner(room: string, h: string, onStatus?: (s: P2PStatus, 
   loadIce();
   const local = await getLocal(h);
   if (local) return local;
-  const pct = (p: number) => onStatus?.("recibiendo", p);
   const got = async (bytes: Uint8Array) => {
     if ((await hashOf(bytes)) !== h) throw new Error("hash");
     await putLocal(h, bytes);
     return bytes;
   };
+  // 1º P2P directo; si no llega en 5 s o falla, también se pide al buzón cifrado: gana lo primero
+  let openGate!: () => void;
+  const gate = new Promise<void>((r) => (openGate = r));
+  const timer = window.setTimeout(() => openGate(), 5000);
+  const direct = fetchDirect(room, h, got, onStatus);
+  direct.catch(() => openGate());
+  const viaMailbox = gate.then(async () => {
+    const b = await got(await mailboxGet(room, h));
+    onStatus?.("respaldo");
+    return b;
+  });
+  viaMailbox.catch(() => {});
+  try {
+    const bytes = await Promise.any([direct, viaMailbox]);
+    mailboxAck(room, h);
+    return bytes;
+  } catch {
+    // ninguno: el error del P2P explica por qué ("no-peers" / "p2p-failed")
+    throw await direct.then(
+      () => new Error("p2p-failed"),
+      (e) => e,
+    );
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+async function fetchDirect(room: string, h: string, got: (b: Uint8Array) => Promise<Uint8Array>, onStatus?: (s: P2PStatus, pct?: number) => void): Promise<Uint8Array> {
+  const pct = (p: number) => onStatus?.("recibiendo", p);
 
   // 1) conexiones ya abiertas con dispositivos de esta sala: pedir directamente, sin señalización
   for (const l of [...linkTo.values()]) {
@@ -394,8 +422,8 @@ async function fetchP2PInner(room: string, h: string, onStatus?: (s: P2PStatus, 
     if (!w.haves.length) throw new Error("no-peers");
 
     // 3) conectar al primero que responde (sin esperas extra); si falla, probar con el siguiente
-    //    dispositivo que lo tenga. Todo directo entre dispositivos: el servidor nunca ve el archivo.
-    for (let i = 0; i < 4; i++) {
+    //    dispositivo que lo tenga (en paralelo, fetchP2PInner prueba el buzón cifrado).
+    for (let i = 0; i < 3; i++) {
       if (!w.haves[i]) {
         await Promise.race([new Promise<void>((r) => (w.onHave = r)), wait(600)]);
         if (!w.haves[i]) break;
@@ -454,3 +482,85 @@ export async function fetchVerified(src: string, h?: string): Promise<Uint8Array
   return bytes;
 }
 
+
+// ---------------- 📬 buzón cifrado (respaldo del P2P) ----------------
+// Quien envía deja en el servidor una copia YA CIFRADA (el servidor no tiene la llave), para que
+// llegue aunque cierre la app o la red no permita conexión directa. Se borra sola al entregarse.
+
+type MbJob = { room: string; h: string; t: number };
+const MB_KEY = "sc_mbox";
+const mbJobs = (): MbJob[] => {
+  try {
+    return (JSON.parse(localStorage.getItem(MB_KEY) || "[]") as MbJob[]).filter((j) => Date.now() - j.t < 7 * 86400_000);
+  } catch {
+    return [];
+  }
+};
+const saveJobs = (l: MbJob[]) => localStorage.setItem(MB_KEY, JSON.stringify(l.slice(-200)));
+
+async function mbFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const { bearer, isTauri, serverUrl } = await import("./api");
+  const headers: Record<string, string> = { ...((init.headers as Record<string, string>) || {}) };
+  const b = bearer();
+  if (b) headers.Authorization = `Bearer ${b}`;
+  return fetch(serverUrl() + path, { ...init, headers, credentials: isTauri ? "omit" : "include" });
+}
+
+/** Encola la subida de la copia cifrada de un adjunto (se reintenta hasta lograrlo). */
+export function mailboxStash(room: string, h: string) {
+  const l = mbJobs();
+  if (!l.some((j) => j.h === h && j.room === room)) l.push({ room, h, t: Date.now() });
+  saveJobs(l);
+  void flushMailbox();
+}
+
+let flushing: Promise<void> | null = null;
+let flushAgain = false;
+export function flushMailbox(): Promise<void> {
+  if (flushing) {
+    flushAgain = true; // llegó un trabajo nuevo mientras subía: otra pasada al terminar
+    return flushing;
+  }
+  // ojo: el "finally" debe correr DESPUÉS de asignar `flushing` (si no, queda bloqueado para siempre)
+  flushing = runFlush().finally(() => {
+    flushing = null;
+    if (flushAgain) {
+      flushAgain = false;
+      void flushMailbox();
+    }
+  });
+  return flushing;
+}
+
+async function runFlush(): Promise<void> {
+  await Promise.resolve();
+  for (const j of mbJobs()) {
+    const bytes = await getLocal(j.h);
+    let done = !bytes;
+    if (bytes) {
+      try {
+        const r = await mbFetch(`/api/mailbox/${encodeURIComponent(j.room)}/${j.h}`, { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: bytes.slice().buffer });
+        // 4xx definitivos (muy grande, buzón lleno, sin acceso): queda solo P2P
+        done = r.ok || (r.status >= 400 && r.status < 500 && r.status !== 429 && r.status !== 401);
+      } catch {
+        /* sin red: se reintenta luego */
+      }
+    }
+    if (done) saveJobs(mbJobs().filter((x) => !(x.h === j.h && x.room === j.room)));
+  }
+}
+
+async function mailboxGet(room: string, h: string): Promise<Uint8Array> {
+  const r = await mbFetch(`/api/mailbox/${encodeURIComponent(room)}/${h}/get`);
+  if (!r.ok) throw new Error(`mailbox ${r.status}`);
+  return new Uint8Array(await r.arrayBuffer());
+}
+
+function mailboxAck(room: string, h: string) {
+  void mbFetch(`/api/mailbox/${encodeURIComponent(room)}/${h}/ack`, { method: "POST" }).catch(() => {});
+}
+
+socket.on((ev: any) => {
+  if (ev.type === "hello") window.setTimeout(() => void flushMailbox(), 2000);
+});
+window.addEventListener("online", () => void flushMailbox());

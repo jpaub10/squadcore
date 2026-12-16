@@ -2,14 +2,14 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { api } from "../lib/api";
 import { clean, stripTags } from "../lib/sanitize";
 import { editChat, errMsg, getState, loadMessages, loadUsers, loadReminders, openWall, sendChat, setState, toast, toggleMute, upsertMessage, useApp } from "../lib/store";
-import { attachmentSrc } from "../lib/e2ee";
+import { attachmentSrc, openMessage } from "../lib/e2ee";
 import { changedKeys, resyncRoom, roomInfo, trustNewKey } from "../crypto/keyring";
 import { fingerprint } from "../crypto/core";
 import type { Attachment, BubbleStyle, Message, Room, User } from "../lib/types";
 import { fmtDay, fmtRelative, fmtTime, hashColor, QUICK_EMOJIS, roomIcon, roomTitle } from "../lib/util";
 import { socket } from "../lib/ws";
 import { Avatar } from "./Avatar";
-import { GroupEditor } from "./Connections";
+import { GroupEditor } from "./Connections";
 import { Icon, withIcon, type IconName } from "./Icon";
 import { CallButtons, CallStage } from "./Voice";
 
@@ -81,6 +81,7 @@ function Chat({ room }: { room: Room }) {
   const connected = useApp((s) => s.connected);
   const isAdmin = useApp((s) => s.role) === "admin";
   const [groupEdit, setGroupEdit] = useState(false);
+  const [more, setMore] = useState(false);
   const [resyncing, setResyncing] = useState(false);
   const isMuted = (useApp((s) => s.prefs.muted) || []).includes(room.id);
   const [acked, setAcked] = useState(() => ackedTrouble(room.id));
@@ -122,6 +123,32 @@ function Chat({ room }: { room: Room }) {
   const info = roomInfo(room.id);
   const encrypted = !!(room.e2ee || info?.e2ee);
 
+  // botón "ir abajo" con contador de mensajes nuevos que llegaron mientras leías arriba
+  const [atBottom, setAtBottom] = useState(true);
+  const [unseen, setUnseen] = useState(0);
+  const mountedAt = useRef(Date.now());
+  const seenIds = useRef(new Set<string>());
+  useEffect(() => {
+    let fresh = 0;
+    for (const m of shown) {
+      if (seenIds.current.has(m.id)) continue;
+      seenIds.current.add(m.id);
+      if (m.ts > mountedAt.current && m.author_id !== me.id) fresh++;
+    }
+    if (fresh && !stick.current) setUnseen((u) => u + fresh);
+  }, [shown, me.id]);
+  function jumpDown() {
+    const el = scroller.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    setUnseen(0);
+  }
+  // al aparecer "escribiendo…" abajo, mantener la vista pegada al final
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [typers.length]);
+
   // autoscroll al fondo si el usuario ya estaba abajo
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -137,6 +164,9 @@ function Chat({ room }: { room: Room }) {
   function onScroll() {
     const el = scroller.current!;
     stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 300;
+    if (bottom !== atBottom) setAtBottom(bottom);
+    if (bottom && unseen) setUnseen(0);
     if (el.scrollTop < 40 && hasMore && messages?.length && !search) {
       prevHeight.current = el.scrollHeight;
       loadMessages(room.id, messages[0]!.ts);
@@ -152,22 +182,57 @@ function Chat({ room }: { room: Room }) {
       : room.kind === "self"
         ? "Chat privado Yo a Yo · solo tú lo ves"
         : room.topic;
+  const headerActions: { icon: IconName; title: string; label: string; run: () => void; disabled?: boolean; spin?: boolean }[] = [
+    { icon: "search", title: "Buscar en el chat", label: "Buscar en el chat", run: () => setSearch(search === null ? "" : null) },
+    ...(room.kind !== "self"
+      ? [
+          {
+            icon: (isMuted ? "bell-off" : "bell") as IconName,
+            title: isMuted ? "🔔 Activar notificaciones de este chat" : "🔕 Silenciar este chat",
+            label: isMuted ? "Activar notificaciones" : "Silenciar este chat",
+            run: () => {
+              toggleMute(room.id);
+              toast(isMuted ? "🔔 Notificaciones de este chat activadas" : "🔕 Chat silenciado");
+            },
+          },
+        ]
+      : []),
+    ...(encrypted ? [{ icon: "sync" as IconName, title: "🔄 Re-sincronizar llaves del chat", label: "Re-sincronizar llaves", run: resync, disabled: resyncing, spin: resyncing }] : []),
+    ...(room.kind === "group" && (room.private || isAdmin)
+      ? [{ icon: "users" as IconName, title: room.private ? "Incluidos del grupo privado" : "Ajustes del grupo", label: room.private ? "Incluidos del grupo" : "Ajustes del grupo", run: () => setGroupEdit(true) }]
+      : []),
+  ];
   const secLabel = encrypted ? "🔒 Cifrado de extremo a extremo" : "🔓 Se cifrará al enviar el primer mensaje";
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="chat-header flex items-center gap-3 border-b border-line bg-panel px-3 py-2">
+      <header className="chat-header flex items-center gap-2 border-b border-line bg-panel px-2 py-2 md:gap-3 md:px-3">
         <button className="text-xl md:hidden" onClick={() => setState({ mobileMain: false })} aria-label="Volver">
           <Icon name="back" />
         </button>
         <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => other && openWall(other.id)}>
-          {other ? <Avatar user={other} size={40} dot /> : <div className="flex h-10 w-10 items-center justify-center rounded-full bg-panel2 text-xl">{icon.emoji}</div>}
+          {other ? (
+            <span className={`sc-ring ${other.online ? "on" : ""}`}>
+              <Avatar user={other} size={40} dot />
+            </span>
+          ) : (
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-accent/30 to-accent2/30 text-xl shadow-inner">{icon.emoji}</div>
+          )}
           <div className="min-w-0">
             <div className="flex items-center gap-2 truncate font-semibold">
               {title}
               {other?.clone_enabled && !other.online && <span className="rounded bg-accent2/20 px-1.5 text-[10px] text-accent2" title="Mientras está desconectado, su gemelo digital puede responder por él/ella"><Icon name="bot" className="sc-lead" /> Gemelo activo</span>}
             </div>
-            <div className={`truncate text-xs ${typers.length ? "text-accent" : "text-mute"}`}>{subtitle}</div>
+            <div className={`truncate text-xs ${typers.length ? "text-accent" : other?.online ? "text-accent/90" : "text-mute"}`}>
+              {typers.length > 0 && (
+                <span className="typing-dots mr-1.5">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              )}
+              {subtitle}
+            </div>
             <div className="truncate text-[10px] text-mute" title="Llave de sala AES-256-GCM distribuida con X25519 y firmas Ed25519">
               {secLabel}
               {info?.epoch ? ` · época ${info.epoch}` : ""}
@@ -175,31 +240,39 @@ function Chat({ room }: { room: Room }) {
           </div>
         </button>
         <CallButtons room={room} />
-        {room.kind !== "self" && (
-          <button
-            className="btn btn-ghost px-2"
-            onClick={() => {
-              toggleMute(room.id);
-              toast(isMuted ? "🔔 Notificaciones de este chat activadas" : "🔕 Chat silenciado");
-            }}
-            title={isMuted ? "🔔 Activar notificaciones de este chat" : "🔕 Silenciar este chat"}
-          >
-            <Icon name={isMuted ? "bell-off" : "bell"} />
+        <div className="hidden items-center gap-0.5 md:flex">
+          {headerActions.map((a) => (
+            <button key={a.title} className="pill-btn" onClick={a.run} disabled={a.disabled} title={a.title}>
+              <Icon name={a.icon} spin={a.spin} />
+            </button>
+          ))}
+        </div>
+        <div className="relative md:hidden">
+          <button className={`pill-btn ${more ? "on" : ""}`} onClick={() => setMore(!more)} title="Más opciones" aria-expanded={more}>
+            <Icon name="more" />
           </button>
-        )}
-        {encrypted && (
-          <button className="btn btn-ghost px-2" onClick={resync} disabled={resyncing} title="🔄 Re-sincronizar llaves del chat">
-            <Icon name="sync" spin={resyncing} />
-          </button>
-        )}
-        {room.kind === "group" && (room.private || isAdmin) && (
-          <button className="btn btn-ghost px-2" onClick={() => setGroupEdit(true)} title={room.private ? "Incluidos del grupo privado" : "Ajustes del grupo"}>
-            <Icon name="users" />
-          </button>
-        )}
-        <button className="btn btn-ghost px-2" onClick={() => setSearch(search === null ? "" : null)} title="Buscar en el chat">
-          <Icon name="search" />
-        </button>
+          {more && (
+            <>
+              <div className="fixed inset-0 z-30" onClick={() => setMore(false)} />
+              <div className="pop card absolute top-11 right-0 z-40 w-60 overflow-hidden p-1 shadow-2xl">
+                {headerActions.map((a) => (
+                  <button
+                    key={a.title}
+                    className="flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm hover:bg-panel2 disabled:opacity-50"
+                    disabled={a.disabled}
+                    onClick={() => {
+                      setMore(false);
+                      a.run();
+                    }}
+                  >
+                    <Icon name={a.icon} spin={a.spin} />
+                    {a.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
       </header>
       <CallStage room={room} />
       {keyAlerts.length > 0 && (
@@ -269,7 +342,10 @@ function Chat({ room }: { room: Room }) {
         </div>
       )}
 
-      <div ref={scroller} onScroll={onScroll} className="chat-bg messages-box scroll-thin min-h-0 flex-1 overflow-y-auto px-2 py-3 md:px-6">
+      <div className="chat-stage chat-bg flex min-h-0 flex-1 flex-col">
+      <div className="chat-aurora" aria-hidden />
+      <div className="chat-doodles" aria-hidden />
+      <div ref={scroller} onScroll={onScroll} className="messages-box scroll-thin min-h-0 flex-1 overflow-y-auto px-2 py-3 md:px-6">
         {hasMore && !search && <div className="py-2 text-center text-xs text-mute">Desliza arriba para cargar más…</div>}
         {!messages && <div className="py-10 text-center text-mute">Cargando…</div>}
         {messages && shown.length === 0 && (
@@ -278,12 +354,14 @@ function Chat({ room }: { room: Room }) {
         {shown.map((m, i) => {
           const prev = shown[i - 1];
           const newDay = !prev || new Date(prev.ts).toDateString() !== new Date(m.ts).toDateString();
-          const grouped = !!prev && !newDay && prev.author_id === m.author_id && prev.bot === m.bot && m.ts - prev.ts < 5 * 60_000 && !m.reply_to;
+          const next = shown[i + 1];
+          const grouped = joins(prev, m);
+          const joinsNext = !!next && joins(m, next);
           return (
             <Fragment key={m.id}>
               {newDay && (
                 <div className="sticky top-0 z-10 my-3 flex justify-center">
-                  <span className="rounded-md bg-panel px-3 py-1 text-xs text-mute shadow">{fmtDay(m.ts)}</span>
+                  <span className="day-chip">{fmtDay(m.ts)}</span>
                 </div>
               )}
               <MessageRow
@@ -295,6 +373,8 @@ function Chat({ room }: { room: Room }) {
                 audience={audience}
                 style={bubble}
                 grouped={grouped}
+                run={grouped ? (joinsNext ? "run-mid" : "run-end") : joinsNext ? "run-start" : ""}
+                fresh={m.ts > mountedAt.current}
                 highlight={search && search.length >= 2 ? search : ""}
                 onEdit={setEditing}
                 onSheet={setSheet}
@@ -302,12 +382,46 @@ function Chat({ room }: { room: Room }) {
             </Fragment>
           );
         })}
+        {typers.length > 0 && !search && (
+          <div className="sc-msg sc-row msg-row other sc-typing sc-new mt-2 flex items-end gap-2" aria-live="polite">
+            {room.kind === "group" && <Avatar user={users[typers[0]!]} size={24} />}
+            <div className="msg-bubble bubble-whatsapp theirs tail" title={`${typers.map((u) => users[u]?.display_name || "alguien").join(", ")} está escribiendo…`}>
+              <span className="typing-dots">
+                <i />
+                <i />
+                <i />
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
+      {!atBottom && (
+        <button className="jump-fab" onClick={jumpDown} title="Ir a los mensajes más recientes" aria-label="Ir abajo">
+          <Icon name="jump-down" />
+          {unseen > 0 && <b>{unseen > 99 ? "99+" : unseen}</b>}
+        </button>
+      )}
       </div>
 
       <Composer room={room} editing={editing} onDoneEdit={() => setEditing(null)} onStartEdit={setEditing} />
       {sheet && <ActionSheet m={sheet} me={me} onClose={() => setSheet(null)} onEdit={setEditing} room={room} />}
     </div>
   );
+}
+
+/** ¿b continúa la tanda de a? (mismo autor, mismo día, < 5 min) */
+function joins(a?: Message, b?: Message) {
+  return !!a && !!b && a.author_id === b.author_id && a.bot === b.bot && b.ts - a.ts < 5 * 60_000 && !b.reply_to && new Date(a.ts).toDateString() === new Date(b.ts).toDateString();
+}
+
+/** Mensaje de solo 1–3 emojis (se muestra grande, sin burbuja). */
+const EMOJI_ONLY = /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|\u200d|\ufe0f|\u20e3|[#*0-9]\ufe0f?\u20e3|\s)+$/u;
+function jumboEmoji(m: Message) {
+  if (m.deleted || m.attachments.length || m.card || m.reply_to) return false;
+  const t = (m.raw ?? stripTags(m.text)).trim();
+  if (!t || t.length > 40 || !EMOJI_ONLY.test(t) || /^[\d#*\s]+$/.test(t)) return false;
+  const seg = typeof Intl !== "undefined" && "Segmenter" in Intl ? [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(t.replace(/\s/g, ""))].length : t.length;
+  return seg >= 1 && seg <= 3;
 }
 
 function readState(m: Message, room: Room, audience: string[]): "sent" | "some" | "all" {
@@ -318,7 +432,9 @@ function readState(m: Message, room: Room, audience: string[]): "sent" | "some" 
 
 async function react(m: Message, emoji: string) {
   try {
-    upsertMessage(await api<Message>(`/api/rooms/${m.room_id}/messages/${m.id}/react`, { body: { emoji } }));
+    // el servidor devuelve el mensaje cifrado: descifrarlo antes de mostrarlo (si no, se veía el aviso "Actualiza SquadCore")
+    const r = await api<Message>(`/api/rooms/${m.room_id}/messages/${m.id}/react`, { body: { emoji } });
+    upsertMessage(await openMessage(r, getState().users));
   } catch (e) {
     toast(errMsg(e));
   }
@@ -342,6 +458,8 @@ function MessageRow(props: {
   audience: string[];
   style: BubbleStyle;
   grouped: boolean;
+  run: string;
+  fresh: boolean;
   highlight: string;
   onEdit: (m: Message) => void;
   onSheet: (m: Message) => void;
@@ -387,8 +505,8 @@ function MessageRow(props: {
 
   const rs = mine ? readState(m, room, props.audience) : null;
   const ticks = rs && (
-    <span className={`ml-1 text-[11px] ${rs === "all" ? "text-accent2" : "opacity-60"}`} title={rs === "all" ? "Leído" : rs === "some" ? "Leído por algunos" : "Enviado"}>
-      {rs === "sent" ? "✓" : "✓✓"}
+    <span className={`sc-ticks ml-0.5 text-[13px] ${rs === "all" ? "read" : "opacity-70"}`} title={rs === "all" ? "Leído" : rs === "some" ? "Leído por algunos" : "Enviado"}>
+      <Icon name={rs === "sent" ? "check" : "check-all"} />
     </span>
   );
 
@@ -429,7 +547,7 @@ function MessageRow(props: {
   );
 
   const meta = (
-    <span className="ml-2 inline-flex translate-y-0.5 items-center gap-1 float-right text-[10px] whitespace-nowrap opacity-60">
+    <span className="sc-meta ml-2 inline-flex translate-y-0.5 items-center gap-1 float-right text-[10px] whitespace-nowrap opacity-60">
       {m.bot && !author?.clone_ghost && (
         <span className="sc-bot-tag opacity-70" title="Respondido por su gemelo digital (Auto-Clon)">
           <Icon name="bot" />
@@ -443,14 +561,9 @@ function MessageRow(props: {
   );
 
   const reactions = Object.entries(m.reactions).length > 0 && (
-    <div className={`mt-0.5 flex flex-wrap gap-1 ${right ? "justify-end" : ""}`}>
+    <div className={`relative z-[2] -mt-1.5 flex flex-wrap gap-1 px-2 ${right ? "justify-end" : ""}`}>
       {Object.entries(m.reactions).map(([e, us]) => (
-        <button
-          key={e}
-          onClick={() => react(m, e)}
-          title={us.map((u) => users[u]?.display_name).join(", ")}
-          className={`rounded-full border px-1.5 text-xs ${us.includes(me.id) ? "border-accent bg-accent/20" : "border-line bg-panel"}`}
-        >
+        <button key={e} onClick={() => react(m, e)} title={us.map((u) => users[u]?.display_name).join(", ")} className={`sc-react ${us.includes(me.id) ? "on" : ""}`}>
           {e} {us.length}
         </button>
       ))}
@@ -458,7 +571,7 @@ function MessageRow(props: {
   );
 
   const actions = !m.deleted && (
-    <div className={`absolute -top-3 z-20 hidden gap-0.5 rounded-md border border-line bg-panel px-1 py-0.5 shadow-lg group-hover:flex ${right ? "left-0 -translate-x-full" : "right-0"}`}>
+    <div className={`msg-actions absolute -top-4 z-20 hidden gap-0.5 rounded-md border border-line bg-panel px-1 py-0.5 shadow-lg group-hover:flex ${right ? "left-0 -translate-x-full" : "right-0 translate-x-1/3"}`}>
       {QUICK_EMOJIS.slice(0, 5).map((e) => (
         <button key={e} className="rounded px-1 hover:bg-panel2" onClick={() => react(m, e)}>
           {e}
@@ -548,13 +661,28 @@ function MessageRow(props: {
 
   // whatsapp / cápsula
   const showName = !mine && room.kind === "group" && !grouped;
+  const jumbo = jumboEmoji(m);
+  const avatarCol = !mine && room.kind === "group";
   return (
-    <div className={`sc-msg sc-row msg-row ${mine ? "me" : "other"} group flex ${right ? "justify-end" : "justify-start"} ${grouped ? "mt-0.5" : "mt-2"}`} data-mine={mine} data-author={author?.handle} data-bot={m.bot}>
+    <div
+      className={`sc-msg sc-row msg-row ${mine ? "me" : "other"} ${props.fresh ? "sc-new" : ""} group flex items-end gap-2 ${right ? "justify-end" : "justify-start"} ${grouped ? "mt-0.5" : "mt-2.5"}`}
+      data-mine={mine}
+      data-author={author?.handle}
+      data-bot={m.bot}
+    >
+      {avatarCol && (
+        <div className="w-6 shrink-0">
+          {!props.run || props.run === "run-end" ? (
+            <button onClick={() => author && openWall(author.id)} title={name}>
+              <Avatar user={author} size={24} />
+            </button>
+          ) : null}
+        </div>
+      )}
       <div className={`relative max-w-[85%] md:max-w-[65%]`} {...gestureProps}>
         {actions}
         <div
-          className={`msg-bubble ${style === "capsule" ? "bubble-capsule" : "bubble-whatsapp"} ${mine ? "mine bg-mine" : "theirs bg-theirs"} ${!grouped ? "tail" : ""}`}
-          style={undefined}
+          className={`msg-bubble ${style === "capsule" ? "bubble-capsule" : "bubble-whatsapp"} ${mine ? "mine bg-mine" : "theirs bg-theirs"} ${!grouped ? "tail" : ""} ${props.run} ${jumbo ? "jumbo" : ""}`}
         >
           {showName && (
             <button className="mb-0.5 block text-xs font-semibold" style={{ color: hashColor(m.author_id) }} onClick={() => author && openWall(author.id)}>
@@ -661,6 +789,7 @@ function Composer({ room, editing, onDoneEdit, onStartEdit }: { room: Room; edit
   const [emoji, setEmoji] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
   const lastTyping = useRef(0);
   const draftKey = `sc_draft_${room.id}`;
 
@@ -757,20 +886,18 @@ function Composer({ room, editing, onDoneEdit, onStartEdit }: { room: Room; edit
     <div className="composer safe-bottom border-t border-line bg-panel">
       {banner}
       {emoji && (
-        <div className="flex flex-wrap gap-1 border-b border-line px-3 py-2 text-xl">
+        <div className="emoji-tray pop border-b border-line">
           {["😀", "😂", "🥹", "😍", "😎", "🤔", "😴", "😭", "😡", "🤯", "🥳", "👍", "👎", "🙏", "👏", "💪", "🔥", "✨", "💀", "❤️", "💔", "🎮", "🎧", "🎸", "🍕", "🍻", "⚽", "🚀", "✅", "❌"].map((e) => (
-            <button key={e} onClick={() => onChange(text + e)} className="rounded p-0.5 hover:bg-panel2">
+            <button key={e} onClick={() => onChange(text + e)}>
               {e}
             </button>
           ))}
         </div>
       )}
-      <div className="flex items-end gap-2 px-2 py-2">
-        <button className="btn btn-ghost h-10 w-10 shrink-0 p-0 text-lg" onClick={() => setEmoji(!emoji)} title="Emojis">
+      <div className="flex items-end gap-2 px-2 py-2 md:px-4">
+        <div className="composer-pill">
+        <button className={`pill-btn ${emoji ? "on" : ""}`} onClick={() => setEmoji(!emoji)} title="Emojis">
           <Icon name="emoji" />
-        </button>
-        <button className="btn btn-ghost h-10 w-10 shrink-0 p-0 text-lg" onClick={() => fileRef.current?.click()} title="Adjuntar GIF/imagen" disabled={busy}>
-          <Icon name="attach" />
         </button>
         <input
           ref={fileRef}
@@ -796,10 +923,29 @@ function Composer({ room, editing, onDoneEdit, onStartEdit }: { room: Room; edit
               sendFiles(files);
             }
           }}
-          placeholder={room.kind === "self" ? "Escribe una nota…" : "Escribe un mensaje  (**negrita**, _cursiva_, `código`)"}
-          className="input max-h-40 min-h-10 resize-none py-2.5 text-[15px] leading-5"
+          placeholder={room.kind === "self" ? "Escribe una nota…" : "Mensaje"}
+          title="**negrita**, _cursiva_, `código`"
+          className="composer-input"
         />
-        <button className="btn btn-accent h-10 w-10 shrink-0 rounded-full p-0 text-lg" onClick={() => send()} disabled={busy || !text.trim()} title="Enviar">
+        <button className="pill-btn" onClick={() => fileRef.current?.click()} title="Adjuntar GIF/imagen" disabled={busy}>
+          <Icon name="attach" />
+        </button>
+        <button className="pill-btn md:hidden" onClick={() => cameraRef.current?.click()} title="Tomar foto" disabled={busy}>
+          <Icon name="camera" />
+        </button>
+        </div>
+        <input
+          ref={cameraRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          hidden
+          onChange={(e) => {
+            if (e.target.files) sendFiles(e.target.files);
+            e.target.value = "";
+          }}
+        />
+        <button className="send-orb" onClick={() => send()} disabled={busy || !text.trim()} title="Enviar">
           <Icon name="send" />
         </button>
       </div>
@@ -882,7 +1028,7 @@ function AttImg({ a, roomId, authorId }: { a: Attachment; roomId: string; author
         <div className="absolute inset-0 animate-pulse bg-black/20" />
         <div className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-gradient-to-t from-black/60 to-transparent px-2 pt-4 pb-1.5 text-[10px] text-white">
           <span className="truncate">
-            {status === "buscando" ? "P2P · buscando…" : status === "conectando" ? "P2P · conectando…" : status === "recibiendo" ? `P2P · ${Math.round((pct ?? 0) * 100)}%` : status === "respaldo" ? "vía servidor…" : ""}
+            {status === "buscando" ? "P2P · buscando…" : status === "conectando" ? "P2P · conectando…" : status === "recibiendo" ? `P2P · ${Math.round((pct ?? 0) * 100)}%` : status === "respaldo" ? "📬 buzón cifrado" : ""}
           </span>
         </div>
         {status === "recibiendo" && pct != null && (

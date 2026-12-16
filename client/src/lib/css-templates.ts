@@ -46,6 +46,8 @@ export function appTemplate(current: Record<string, string> = {}): string {
   --sc-mine: ${v("--sc-mine", "#005c4b")};        /* burbuja de MIS mensajes */
   --sc-theirs: ${v("--sc-theirs", "#202c33")};      /* burbuja de los mensajes de los demás */
   --sc-chat-bg: ${v("--sc-chat-bg", "#0b141a")};     /* fondo del área de mensajes */
+  --sc-chat-aurora: ${v("--sc-chat-aurora", "1")};     /* luces de colores del fondo del chat (0 = apagadas) */
+  --sc-chat-doodles: ${v("--sc-chat-doodles", "1")};    /* patrón de dibujitos del fondo (0 = sin patrón) */
   --sc-radius: ${v("--sc-radius", "10px")};       /* redondeo general (burbujas, tarjetas) */
   --sc-font: ${v("--sc-font", "system-ui, sans-serif")}; /* tipografía de la interfaz */
 }

@@ -193,10 +193,10 @@ export function CallButtons({ room }: { room: Room }) {
   if (here) return null;
   return (
     <>
-      <button className="btn btn-ghost px-2" onClick={() => void joinVoice(room.id)} title={room.kind === "dm" ? "Llamada de voz" : "Entrar a la llamada de voz"}>
+      <button className="pill-btn" onClick={() => void joinVoice(room.id)} title={room.kind === "dm" ? "Llamada de voz" : "Entrar a la llamada de voz"}>
         <Icon name="call" />
       </button>
-      <button className="btn btn-ghost px-2" onClick={() => void joinVoice(room.id, { video: true })} title="Videollamada">
+      <button className="pill-btn" onClick={() => void joinVoice(room.id, { video: true })} title="Videollamada">
         <Icon name="video" />
       </button>
     </>

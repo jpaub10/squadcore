@@ -1,7 +1,7 @@
 // Puente entre el cifrado E2EE y el estado de la app: todo se descifra al llegar
 // (carga, WebSocket) y todo se cifra antes de salir del dispositivo.
 import { decryptFileBytes, decryptFileUrl, decryptMessage, decryptReminder, encryptFile, encryptMessage, encryptReminder, newMessageId, type Enc, type EncAttachment, type MsgPayload } from "../crypto/messages";
-import { fetchP2P, fetchVerified, getLocal, hashOf, prefetchP2P, putLocal, type P2PStatus } from "./p2p";
+import { fetchP2P, fetchVerified, getLocal, hashOf, mailboxStash, prefetchP2P, putLocal, type P2PStatus } from "./p2p";
 import { b64 } from "../crypto/core";
 import { currentKey, ensureRoomKey, identity } from "../crypto/keyring";
 import { api, mediaUrl } from "./api";
@@ -62,17 +62,18 @@ export async function openPreview(room: Room, users: Users): Promise<string> {
 }
 
 /**
- * Prepara (redimensiona/comprime), cifra y deja los adjuntos en este dispositivo. Viajan SIEMPRE
- * P2P (dispositivo a dispositivo): el servidor nunca recibe el archivo. Quien ya lo descargó también
- * lo comparte (enjambre), así que llega aunque el autor se desconecte.
+ * Prepara (redimensiona/comprime), cifra y deja los adjuntos en este dispositivo. Viajan primero P2P
+ * (dispositivo a dispositivo; quien ya lo descargó también lo comparte). De respaldo queda una copia
+ * YA CIFRADA en el buzón del servidor (sin la llave, no puede verla), que se borra sola al entregarse.
  */
-async function encryptAttachments(files: File[]): Promise<EncAttachment[]> {
+async function encryptAttachments(roomId: string, files: File[]): Promise<EncAttachment[]> {
   const out: EncAttachment[] = [];
   for (const f of files.slice(0, 6)) {
     const { blob, meta } = await encryptFile(await prepareImage(f));
     const bytes = new Uint8Array(await blob.arrayBuffer());
     const h = await hashOf(bytes);
     await putLocal(h, bytes);
+    mailboxStash(roomId, h); // copia cifrada de respaldo (llega aunque cierres la app)
     out.push({ url: `p2p:${h}`, ...meta, fh: h });
   }
   return out;
@@ -89,7 +90,7 @@ export interface SendOpts {
 export async function sendMessage(roomId: string, o: SendOpts, users: Users): Promise<Message> {
   if (!identity()) throw new Error("🔒 Desbloquea tu cifrado para enviar mensajes");
   const { epoch, key } = await ensureRoomKey(roomId);
-  const att = o.files?.length ? await encryptAttachments(o.files) : undefined;
+  const att = o.files?.length ? await encryptAttachments(roomId, o.files) : undefined;
   const payload: MsgPayload = {
     v: 1,
     text: o.text,

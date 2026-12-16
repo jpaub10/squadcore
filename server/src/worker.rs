@@ -12,6 +12,15 @@ pub fn spawn(state: AppState) {
             run_reminders(&s1).await;
         }
     });
+    let s2 = state.clone();
+    tokio::spawn(async move {
+        // buzón cifrado de adjuntos: borrar lo ya entregado / caducado
+        let mut tick = tokio::time::interval(Duration::from_secs(30 * 60));
+        loop {
+            tick.tick().await;
+            crate::routes::mailbox::sweep(&s2).await;
+        }
+    });
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(20));
         loop {

@@ -6,6 +6,22 @@ Las apps se actualizan solas (web, escritorio y, en Android, tras activar una ca
 <!-- Formato: "## vX.Y.Z — AAAA-MM-DD" + un resumen en cursiva + viñetas. La app y las notas de
      cada Release de GitHub leen este archivo: mantenlo así para que se vea bien en todos lados. -->
 
+## v1.6.1 — 2026-12-16
+
+_Las imágenes ahora llegan siempre a todos tus dispositivos, y el chat estrena look._
+
+- 🖼️ **Arreglado: las imágenes solo se veían en el dispositivo que las envió.** Ahora intentan
+  llegar directo (P2P) y, si no se puede (quien la envió cerró la app, o los datos móviles no dejan
+  conectar directo), se bajan de un **buzón cifrado**: una copia ya cifrada de extremo a extremo que
+  el servidor guarda sin poder verla y que se borra sola cuando todos la recibieron (máx. 7 días).
+- ✨ **Chat renovado**, estilo WhatsApp pero con más onda: fondo con luces de colores y dibujitos
+  gamer, burbujas con degradado y colita, tandas de mensajes apiladas, emojis solos en grande,
+  palomitas que brillan al leerse, "escribiendo…" con puntitos, botón para bajar con contador de
+  mensajes nuevos, barra de escribir en forma de cápsula y botón para tomar foto en el teléfono.
+- 📱 En el teléfono la cabecera del chat ya no aplasta el nombre: las opciones extra van en "⋮".
+- 🐛 Al reaccionar a un mensaje ya no aparece "Mensaje cifrado… Actualiza SquadCore".
+- 🎨 Para tu tema: `--sc-chat-aurora` y `--sc-chat-doodles` (0 a 1) ajustan las luces y el patrón.
+
 ## v1.6.0 — 2026-12-16
 
 _Llamadas de voz, videollamadas, canales de voz y compartir pantalla, como en Discord. Y las imágenes vuelven a funcionar, ahora 100% P2P._

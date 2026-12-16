@@ -1,6 +1,7 @@
 pub mod admin;
 pub mod auth;
 pub mod keys;
+pub mod mailbox;
 pub mod misc;
 pub mod reminders;
 pub mod rooms;
@@ -50,6 +51,12 @@ pub fn api(state: AppState) -> Router {
         .layer(DefaultBodyLimit::max(state.cfg.max_upload_mb * 1024 * 1024 + 64 * 1024))
         .layer(limiter!(3000, 10));
 
+    // Buzón cifrado (respaldo del P2P): ráfaga de 12, 1 cada 2 s
+    let mailbox_up = Router::new()
+        .route("/api/mailbox/{room}/{hash}", put(mailbox::put_file))
+        .layer(DefaultBodyLimit::max(mailbox::MAX_FILE + 64 * 1024))
+        .layer(limiter!(2000, 12));
+
     // Creación de invitaciones/cuentas (admin): ráfaga 10, 1 cada 2 s
     let invites = Router::new()
         .route("/api/admin/users", post(admin::create_user))
@@ -62,6 +69,8 @@ pub fn api(state: AppState) -> Router {
         .route("/api/health", get(misc::health))
         .route("/api/app-info", get(misc::app_info))
         .route("/api/rtc/config", get(misc::rtc_config))
+        .route("/api/mailbox/{room}/{hash}/get", get(mailbox::get_file))
+        .route("/api/mailbox/{room}/{hash}/ack", post(mailbox::ack))
         .route("/api/auth/logout", post(auth::logout))
         .route("/api/auth/me", get(auth::me))
         .route("/api/auth/password", post(auth::change_password))
@@ -133,6 +142,7 @@ pub fn api(state: AppState) -> Router {
     Router::new()
         .merge(login)
         .merge(uploads)
+        .merge(mailbox_up)
         .merge(invites)
         .merge(general)
         .route("/ws", get(ws::ws_handler))

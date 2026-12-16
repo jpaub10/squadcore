@@ -62,6 +62,8 @@ export const VAR_ALIASES: Record<string, string> = {
   "--border": "--sc-line",
   "--font-ui": "--sc-font",
   "--radius-bubble": "--sc-radius",
+  "--chat-aurora": "--sc-chat-aurora",
+  "--chat-pattern": "--sc-chat-doodles",
 };
 
 /** Variables especiales que generan reglas (no solo custom properties). */

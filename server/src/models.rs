@@ -526,3 +526,21 @@ pub struct SystemConfig {
     #[serde(default)]
     pub voice_seeded: bool,
 }
+
+/// Adjunto cifrado E2EE guardado temporalmente (respaldo del P2P). El servidor no tiene la llave.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct MailMeta {
+    pub id: String,
+    pub room: String,
+    pub hash: String,
+    pub size: usize,
+    pub chunks: usize,
+    pub owner: String,
+    pub created: i64,
+    /// usuarios que ya lo recibieron (en cualquiera de sus dispositivos)
+    #[serde(default)]
+    pub acks: Vec<String>,
+    /// todos lo recibieron: se borra tras un margen para sus otros dispositivos
+    #[serde(default)]
+    pub done_at: Option<i64>,
+}

@@ -29,6 +29,9 @@ pub const ROOMKEYS: &str = "room_keys";
 pub const VAULTS: &str = "key_vaults";
 pub const THEMES: &str = "themes";
 pub const SYSTEM: &str = "system";
+/// buzón cifrado temporal de adjuntos (metadatos) y sus trozos
+pub const MAILBOX: &str = "mailbox";
+pub const MAILBOX_CHUNKS: &str = "mailbox_chunks";
 
 const MSG_CACHE_PER_ROOM: usize = 400;
 
@@ -94,6 +97,7 @@ pub struct Store {
     pub vaults: DashMap<String, Vault>,
     pub themes: DashMap<String, Theme>,
     pub system: RwLock<SystemConfig>,
+    pub mailbox: DashMap<String, MailMeta>,
     messages: moka::sync::Cache<String, MsgBuf>,
     dirty: DashSet<(&'static str, String)>,
 }
@@ -138,6 +142,7 @@ impl Store {
             vaults: load(b, VAULTS).await?,
             themes: load(b, THEMES).await?,
             system: RwLock::new(system),
+            mailbox: load(b, MAILBOX).await?,
             messages: moka::sync::Cache::builder()
                 .max_capacity(300)
                 .time_to_idle(std::time::Duration::from_secs(60 * 60 * 6))
@@ -162,6 +167,10 @@ impl Store {
 
     pub async fn remove(&self, col: &str, id: &str) -> anyhow::Result<()> {
         self.backend.delete(col, id).await
+    }
+
+    pub async fn fetch(&self, col: &str, id: &str) -> anyhow::Result<Option<Value>> {
+        self.backend.get(col, id).await
     }
 
     // ---- write-through helpers ----

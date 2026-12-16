@@ -365,3 +365,294 @@ body {
 }
 @keyframes crt-flicker { 50% { opacity: 0.92; } }
 @media (prefers-reduced-motion: reduce) { .wall-crt { animation: none; } }
+
+/* ───────────── 💬 Chat "Aurora": estilo WhatsApp, pero más vivo ─────────────
+   Todo sale de las variables del tema (acento, burbujas, panel), así que funciona con las 5
+   atmósferas y con tu JSON/CSS. Ajustes rápidos desde tu Custom CSS o JSON:
+     --sc-chat-aurora: 0..1    intensidad de las luces de fondo (0 = apagadas)
+     --sc-chat-doodles: 0..1   intensidad del patrón de dibujitos (0 = sin patrón)
+   Clases nuevas: .chat-stage .chat-aurora .chat-doodles .day-chip .sc-typing .jump-fab
+                  .composer-pill .send-orb .msg-bubble.jumbo .run-start/.run-mid/.run-end */
+:root {
+  --sc-chat-aurora: 1;
+  --sc-chat-doodles: 1;
+}
+[data-theme="amber-crt"] { --sc-chat-aurora: 0; --sc-chat-doodles: 0.6; }
+[data-theme="paper"] { --sc-chat-aurora: 0.45; }
+
+.chat-stage { position: relative; isolation: isolate; overflow: hidden; }
+.chat-stage > .messages-box { position: relative; z-index: 1; }
+.chat-aurora,
+.chat-doodles { position: absolute; pointer-events: none; z-index: 0; }
+.chat-aurora {
+  inset: -25%;
+  opacity: calc(0.85 * var(--sc-chat-aurora));
+  background:
+    radial-gradient(32% 28% at 18% 22%, color-mix(in oklab, var(--sc-accent) 26%, transparent), transparent 70%),
+    radial-gradient(30% 26% at 82% 30%, color-mix(in oklab, var(--sc-accent2) 20%, transparent), transparent 70%),
+    radial-gradient(40% 34% at 55% 92%, color-mix(in oklab, var(--sc-mine) 55%, transparent), transparent 72%);
+  filter: blur(36px);
+  will-change: transform;
+  animation: sc-aurora 32s ease-in-out infinite alternate;
+}
+@keyframes sc-aurora {
+  0% { transform: translate3d(-3%, -2%, 0) rotate(0deg) scale(1); }
+  50% { transform: translate3d(4%, 3%, 0) rotate(8deg) scale(1.08); }
+  100% { transform: translate3d(-2%, 5%, 0) rotate(-6deg) scale(1.02); }
+}
+.chat-doodles {
+  inset: 0;
+  opacity: calc(0.055 * var(--sc-chat-doodles));
+  background: var(--sc-fg);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260' viewBox='0 0 260 260'%3E%3Cg fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg transform='translate(18 22) rotate(-12)'%3E%3Cpath d='M6 4h28a8 8 0 0 1 8 8l2 12a5 5 0 0 1-9 3l-4-5H9l-4 5a5 5 0 0 1-9-3l2-12a8 8 0 0 1 8-8z'/%3E%3Cpath d='M10 10v8M6 14h8'/%3E%3Ccircle cx='29' cy='12' r='1.6'/%3E%3Ccircle cx='33' cy='16' r='1.6'/%3E%3C/g%3E%3Cpath transform='translate(118 18) rotate(10)' d='M12 21s-9-5.6-9-12a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 6.4-9 12-9 12z'/%3E%3Cpath transform='translate(196 30)' d='M12 2l3 6.5 7 .9-5.1 4.8 1.3 7-6.2-3.4-6.2 3.4 1.3-7L2 9.4l7-.9z'/%3E%3Cpath transform='translate(70 84) rotate(-8)' d='M13 2L4 14h7l-2 10 9-12h-7z'/%3E%3Cg transform='translate(160 92)'%3E%3Cpath d='M9 18V4l12-2v14'/%3E%3Ccircle cx='6' cy='18' r='3'/%3E%3Ccircle cx='18' cy='16' r='3'/%3E%3C/g%3E%3Cpath transform='translate(14 120)' d='M4 4h22a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H13l-6 5v-5H4a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4zM8 12h14M8 16h9'/%3E%3Cpath transform='translate(226 132)' d='M8 0v6M8 10v6M0 8h6M10 8h6'/%3E%3Cpath transform='translate(102 150) rotate(-6)' d='M2 18l2-12 6 6 5-9 5 9 6-6 2 12z'/%3E%3Cg transform='translate(186 176)'%3E%3Cpath d='M3 16v-3a11 11 0 0 1 22 0v3'/%3E%3Crect x='1' y='15' width='6' height='9' rx='2'/%3E%3Crect x='21' y='15' width='6' height='9' rx='2'/%3E%3C/g%3E%3Cg transform='translate(40 196)'%3E%3Ccircle cx='12' cy='12' r='7'/%3E%3Cellipse cx='12' cy='12' rx='13' ry='4' transform='rotate(-20 12 12)'/%3E%3C/g%3E%3Cg transform='translate(128 214) rotate(14)'%3E%3Crect x='1' y='1' width='20' height='20' rx='4'/%3E%3Ccircle cx='7' cy='7' r='1.3'/%3E%3Ccircle cx='15' cy='15' r='1.3'/%3E%3Ccircle cx='11' cy='11' r='1.3'/%3E%3C/g%3E%3Ccircle cx='96' cy='58' r='1.8'/%3E%3Ccircle cx='238' cy='96' r='1.8'/%3E%3Ccircle cx='66' cy='160' r='1.8'/%3E%3Ccircle cx='170' cy='248' r='1.8'/%3E%3Ccircle cx='244' cy='230' r='1.8'/%3E%3Cg transform='translate(212 222) rotate(35) scale(.8)'%3E%3Cpath d='M12 2c4 3 5 8 4 13H8C7 10 8 5 12 2z'/%3E%3Cpath d='M8 15l-3 4h4M16 15l3 4h-4'/%3E%3Ccircle cx='12' cy='9' r='1.6'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") 0 0 / 260px 260px repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260' viewBox='0 0 260 260'%3E%3Cg fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg transform='translate(18 22) rotate(-12)'%3E%3Cpath d='M6 4h28a8 8 0 0 1 8 8l2 12a5 5 0 0 1-9 3l-4-5H9l-4 5a5 5 0 0 1-9-3l2-12a8 8 0 0 1 8-8z'/%3E%3Cpath d='M10 10v8M6 14h8'/%3E%3Ccircle cx='29' cy='12' r='1.6'/%3E%3Ccircle cx='33' cy='16' r='1.6'/%3E%3C/g%3E%3Cpath transform='translate(118 18) rotate(10)' d='M12 21s-9-5.6-9-12a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 6.4-9 12-9 12z'/%3E%3Cpath transform='translate(196 30)' d='M12 2l3 6.5 7 .9-5.1 4.8 1.3 7-6.2-3.4-6.2 3.4 1.3-7L2 9.4l7-.9z'/%3E%3Cpath transform='translate(70 84) rotate(-8)' d='M13 2L4 14h7l-2 10 9-12h-7z'/%3E%3Cg transform='translate(160 92)'%3E%3Cpath d='M9 18V4l12-2v14'/%3E%3Ccircle cx='6' cy='18' r='3'/%3E%3Ccircle cx='18' cy='16' r='3'/%3E%3C/g%3E%3Cpath transform='translate(14 120)' d='M4 4h22a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H13l-6 5v-5H4a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4zM8 12h14M8 16h9'/%3E%3Cpath transform='translate(226 132)' d='M8 0v6M8 10v6M0 8h6M10 8h6'/%3E%3Cpath transform='translate(102 150) rotate(-6)' d='M2 18l2-12 6 6 5-9 5 9 6-6 2 12z'/%3E%3Cg transform='translate(186 176)'%3E%3Cpath d='M3 16v-3a11 11 0 0 1 22 0v3'/%3E%3Crect x='1' y='15' width='6' height='9' rx='2'/%3E%3Crect x='21' y='15' width='6' height='9' rx='2'/%3E%3C/g%3E%3Cg transform='translate(40 196)'%3E%3Ccircle cx='12' cy='12' r='7'/%3E%3Cellipse cx='12' cy='12' rx='13' ry='4' transform='rotate(-20 12 12)'/%3E%3C/g%3E%3Cg transform='translate(128 214) rotate(14)'%3E%3Crect x='1' y='1' width='20' height='20' rx='4'/%3E%3Ccircle cx='7' cy='7' r='1.3'/%3E%3Ccircle cx='15' cy='15' r='1.3'/%3E%3Ccircle cx='11' cy='11' r='1.3'/%3E%3C/g%3E%3Ccircle cx='96' cy='58' r='1.8'/%3E%3Ccircle cx='238' cy='96' r='1.8'/%3E%3Ccircle cx='66' cy='160' r='1.8'/%3E%3Ccircle cx='170' cy='248' r='1.8'/%3E%3Ccircle cx='244' cy='230' r='1.8'/%3E%3Cg transform='translate(212 222) rotate(35) scale(.8)'%3E%3Cpath d='M12 2c4 3 5 8 4 13H8C7 10 8 5 12 2z'/%3E%3Cpath d='M8 15l-3 4h4M16 15l3 4h-4'/%3E%3Ccircle cx='12' cy='9' r='1.6'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") 0 0 / 260px 260px repeat;
+}
+
+/* separador de día: cápsula de vidrio */
+.day-chip {
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--sc-mute);
+  background: color-mix(in oklab, var(--sc-panel) 72%, transparent);
+  border: 1px solid color-mix(in oklab, var(--sc-fg) 8%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 4px 14px -8px #0008;
+}
+
+/* cabecera: línea de luz con los colores del tema */
+.chat-header { position: relative; z-index: 5; }
+.chat-header::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--sc-accent) 30%, var(--sc-accent2) 70%, transparent);
+  opacity: 0.55;
+}
+/* anillo animado alrededor del avatar cuando está en línea */
+@property --sc-ring-a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.sc-ring { display: inline-flex; border-radius: 999px; padding: 2px; }
+.sc-ring > .sc-avatar { border-radius: 999px; box-shadow: 0 0 0 2px var(--sc-panel); }
+.sc-ring.on {
+  background: conic-gradient(from var(--sc-ring-a), var(--sc-accent), var(--sc-accent2), var(--sc-accent));
+  animation: sc-ring 5s linear infinite;
+}
+@keyframes sc-ring { to { --sc-ring-a: 360deg; } }
+
+/* "escribiendo…" con puntitos */
+.typing-dots { display: inline-flex; gap: 3px; vertical-align: middle; }
+.typing-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: currentColor;
+  animation: sc-dot 1.2s ease-in-out infinite;
+}
+.typing-dots i:nth-child(2) { animation-delay: 0.15s; }
+.typing-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes sc-dot { 0%, 60%, 100% { transform: translateY(0); opacity: 0.45; } 30% { transform: translateY(-4px); opacity: 1; } }
+.sc-typing .msg-bubble { padding: 10px 14px !important; color: var(--sc-mute); }
+
+/* burbujas (estilo WhatsApp por defecto) */
+.bubble-whatsapp {
+  border-radius: calc(var(--sc-radius) + 6px);
+  padding: 6px 10px 5px;
+  box-shadow: 0 1px 1px #0000002e, 0 6px 16px -10px #000a;
+}
+.bubble-whatsapp.mine {
+  background: linear-gradient(135deg, color-mix(in oklab, var(--sc-mine) 84%, var(--sc-accent)) 0%, var(--sc-mine) 55%, color-mix(in oklab, var(--sc-mine) 82%, var(--sc-accent2)) 100%);
+  box-shadow: inset 0 1px 0 #ffffff1c, 0 1px 1px #0000002e, 0 8px 20px -12px color-mix(in oklab, var(--sc-accent) 70%, transparent);
+}
+.bubble-whatsapp.theirs {
+  background: color-mix(in oklab, var(--sc-theirs) 93%, transparent);
+  box-shadow: inset 0 1px 0 #ffffff0d, 0 1px 1px #0000002e, 0 6px 16px -10px #000a;
+}
+/* colita (primera burbuja de cada tanda) */
+.bubble-whatsapp.tail::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 9px;
+  height: 13px;
+}
+.bubble-whatsapp.mine.tail::before { right: -8px; background: color-mix(in oklab, var(--sc-mine) 92%, var(--sc-accent)); clip-path: path("M0 0 H9 C6 3 3 7 0 13 Z"); }
+.bubble-whatsapp.theirs.tail::before { left: -8px; background: color-mix(in oklab, var(--sc-theirs) 93%, transparent); clip-path: path("M9 0 H0 C3 3 6 7 9 13 Z"); }
+/* tandas apiladas: las esquinas que se tocan se vuelven más rectas */
+.bubble-whatsapp.mine.run-mid, .bubble-whatsapp.mine.run-end { border-top-right-radius: 6px; }
+.bubble-whatsapp.mine.run-start, .bubble-whatsapp.mine.run-mid { border-bottom-right-radius: 6px; }
+.bubble-whatsapp.theirs.run-mid, .bubble-whatsapp.theirs.run-end { border-top-left-radius: 6px; }
+.bubble-whatsapp.theirs.run-start, .bubble-whatsapp.theirs.run-mid { border-bottom-left-radius: 6px; }
+.bubble-whatsapp.mine.tail { border-top-right-radius: 0; }
+.bubble-whatsapp.theirs.tail { border-top-left-radius: 0; }
+.bubble-capsule.mine { background: linear-gradient(135deg, var(--sc-mine), color-mix(in oklab, var(--sc-mine) 75%, var(--sc-accent2))); }
+
+/* solo emojis (1–3): grandes y sin burbuja */
+.msg-bubble.jumbo {
+  background: none !important;
+  box-shadow: none !important;
+  padding: 0 2px !important;
+}
+.msg-bubble.jumbo::before { display: none; }
+.msg-bubble.jumbo .msg-html { font-size: 2.75rem; line-height: 1.15; display: block; filter: drop-shadow(0 6px 10px #0006); }
+.msg-bubble.jumbo .sc-meta {
+  float: none;
+  margin: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--sc-panel) 75%, transparent);
+  opacity: 0.85;
+}
+
+/* mensajes nuevos: entran con un pequeño rebote */
+.sc-new .msg-bubble { animation: sc-bubble-in 0.34s cubic-bezier(0.2, 0.9, 0.3, 1.25) both; }
+.sc-new.me .msg-bubble { transform-origin: 100% 100%; }
+.sc-new.other .msg-bubble { transform-origin: 0 100%; }
+@keyframes sc-bubble-in { from { opacity: 0; transform: translateY(10px) scale(0.92); } to { opacity: 1; transform: none; } }
+
+/* palomitas: leídas brillan */
+.sc-ticks { display: inline-flex; }
+.sc-ticks.read { color: var(--sc-accent2); filter: drop-shadow(0 0 3px color-mix(in oklab, var(--sc-accent2) 70%, transparent)); opacity: 1 !important; }
+
+/* reacciones: pegadas al borde de la burbuja */
+.sc-react {
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 12px;
+  background: color-mix(in oklab, var(--sc-panel) 88%, transparent);
+  border: 1px solid color-mix(in oklab, var(--sc-fg) 10%, transparent);
+  box-shadow: 0 4px 10px -6px #000a;
+  transition: transform 0.15s;
+}
+.sc-react:hover { transform: scale(1.1); }
+.sc-react.on { border-color: var(--sc-accent); background: color-mix(in oklab, var(--sc-accent) 22%, var(--sc-panel)); }
+
+/* barra de acciones al pasar el ratón */
+.msg-actions {
+  border-radius: 999px !important;
+  padding: 2px 6px !important;
+  background: color-mix(in oklab, var(--sc-panel) 90%, transparent) !important;
+  box-shadow: 0 8px 22px -10px #000c !important;
+}
+.msg-actions > button { transition: transform 0.12s; }
+.msg-actions > button:hover { transform: scale(1.22); }
+
+/* botón "ir abajo" con contador */
+.jump-fab {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 6;
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sc-fg);
+  background: color-mix(in oklab, var(--sc-panel) 80%, transparent);
+  border: 1px solid color-mix(in oklab, var(--sc-fg) 10%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 10px 24px -10px #000c;
+  animation: pop 0.16s ease-out;
+}
+.jump-fab b {
+  position: absolute;
+  top: -6px;
+  right: -4px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 20px;
+  text-align: center;
+  color: var(--sc-onaccent);
+  background: linear-gradient(135deg, var(--sc-accent), var(--sc-accent2));
+}
+
+/* barra de escribir: cápsula flotante + botón de enviar con brillo */
+.composer { background: color-mix(in oklab, var(--sc-panel) 92%, transparent); }
+.composer-pill {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 2px 4px;
+  border-radius: 24px;
+  background: var(--sc-panel2);
+  border: 1px solid color-mix(in oklab, var(--sc-fg) 8%, transparent);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.composer-pill:focus-within {
+  border-color: color-mix(in oklab, var(--sc-accent) 60%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--sc-accent) 16%, transparent), 0 10px 26px -14px var(--sc-accent);
+}
+.composer-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  max-height: 10rem;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--sc-fg);
+  padding: 10px 4px;
+  font-size: 15px;
+  line-height: 20px;
+}
+.composer-input::placeholder { color: var(--sc-mute); }
+.pill-btn {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  color: var(--sc-mute);
+  transition: color 0.15s, background 0.15s, transform 0.15s;
+}
+.pill-btn:hover { color: var(--sc-fg); background: color-mix(in oklab, var(--sc-fg) 7%, transparent); }
+.pill-btn:active { transform: scale(0.92); }
+.pill-btn.on { color: var(--sc-accent); }
+.send-orb {
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  color: var(--sc-onaccent);
+  background: linear-gradient(135deg, var(--sc-accent), var(--sc-accent2));
+  box-shadow: 0 8px 20px -8px var(--sc-accent), inset 0 1px 0 #ffffff33;
+  transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.4), opacity 0.2s, filter 0.2s;
+}
+.send-orb:disabled { opacity: 0.4; filter: saturate(0.4); box-shadow: none; }
+.send-orb:not(:disabled):hover { transform: scale(1.07) rotate(-10deg); }
+.send-orb:not(:disabled):active { transform: scale(0.9); }
+.emoji-tray {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  gap: 2px;
+  padding: 8px 10px;
+  font-size: 1.45rem;
+}
+.emoji-tray button { border-radius: 10px; padding: 2px; transition: transform 0.12s, background 0.12s; }
+.emoji-tray button:hover { transform: scale(1.25); background: color-mix(in oklab, var(--sc-fg) 7%, transparent); }
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-aurora, .sc-ring.on, .typing-dots i, .sc-new .msg-bubble { animation: none !important; }
+}
