@@ -9,7 +9,7 @@
 import { isTauri } from "./api";
 import { getState, toast } from "./store";
 import { socket } from "./ws";
-import { iceServers } from "./voice";
+import { androidScreenStream, hasAndroidScreen, iceServers } from "./voice";
 import { playSfx } from "./sounds";
 
 export type RdMode = "view" | "control";
@@ -31,7 +31,7 @@ export const rdState = () => st;
 export const subscribeRd = (f: () => void) => (subs.add(f), () => void subs.delete(f));
 
 export const canHostControl = () => isTauri && !(window as any).SCFiles && !/android|iphone|ipad/i.test(navigator.userAgent);
-export const canShare = () => !!navigator.mediaDevices?.getDisplayMedia && !/android|iphone|ipad/i.test(navigator.userAgent);
+export const canShare = () => hasAndroidScreen() || (!!navigator.mediaDevices?.getDisplayMedia && !/android|iphone|ipad/i.test(navigator.userAgent));
 
 let pc: RTCPeerConnection | null = null;
 let dc: RTCDataChannel | null = null;
@@ -85,7 +85,9 @@ export async function answerRemote(accept: boolean, allowControl = false) {
 
 async function startHost(room: string, peer: string, id: string, control: boolean): Promise<boolean> {
   try {
-    localStream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30, max: 60 }, width: { max: 2560 }, height: { max: 1440 } }, audio: false } as DisplayMediaStreamOptions);
+    localStream = hasAndroidScreen()
+      ? await androidScreenStream(1280, 15)
+      : await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30, max: 60 }, width: { max: 2560 }, height: { max: 1440 } }, audio: false } as DisplayMediaStreamOptions);
   } catch {
     return false;
   }

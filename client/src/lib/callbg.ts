@@ -4,7 +4,8 @@
 // y burbuja flotante sobre otras apps. Ver src-tauri/android/ScCall.kt.
 // Web/PC: burbuja flotante dentro de la app (componente CallBubble) y mini ventana siempre encima
 // (Picture-in-Picture de documento, donde el navegador lo permita).
-import { getState } from "./store";
+import { getState, openRoom, setView } from "./store";
+import { bearer, serverUrl } from "./api";
 import { declineCall, joinVoice, leaveVoice, subscribeVoice, toggleMute, voiceState } from "./voice";
 import { roomTitle } from "./util";
 
@@ -17,7 +18,70 @@ type Bridge = {
   bubble(show: boolean): void;
   overlayAllowed(): boolean;
   openOverlaySettings(): void;
+  pending?(): string;
+  listen?(base: string, token: string): void;
+  unlisten?(): void;
+  listening?(): boolean;
+  status?(): string;
+  askNotif?(): void;
+  openFsiSettings?(): void;
+  askBattery?(): void;
+  openAppSettings?(): void;
+  openAppNotifSettings?(): void;
 };
+
+// ---------------- Android: recibir llamadas con la app cerrada ----------------
+const LKEY = "sc_bg_listen";
+export const bgListenOn = () => localStorage.getItem(LKEY) !== "0";
+export function setBgListen(on: boolean) {
+  localStorage.setItem(LKEY, on ? "1" : "0");
+  syncListen();
+}
+export function syncListen() {
+  const B = callBridge();
+  if (!B?.listen) return;
+  const t = bearer();
+  if (bgListenOn() && t && getState().me) B.listen(serverUrl(), t);
+  else B.unlisten?.();
+}
+export interface AndroidStatus {
+  notif: boolean;
+  fsi: boolean;
+  battery: boolean;
+  overlay: boolean;
+  listening: boolean;
+  maker: string;
+  model: string;
+  sdk: number;
+}
+export function androidStatus(): AndroidStatus | null {
+  try {
+    const s = callBridge()?.status?.();
+    return s ? (JSON.parse(s) as AndroidStatus) : null;
+  } catch {
+    return null;
+  }
+}
+/** Contestar / abrir un chat tocado en una notificación nativa. */
+function takePending() {
+  const raw = callBridge()?.pending?.();
+  if (!raw) return;
+  try {
+    const p = JSON.parse(raw) as { room: string; action: string; video: boolean };
+    setView("chat");
+    openRoom(p.room);
+    if (p.action === "answer") {
+      // esperar a estar conectados al servidor antes de entrar a la llamada
+      const go = (n: number) => {
+        if (getState().rooms[p.room]) void joinVoice(p.room, { video: p.video });
+        else if (n < 40) setTimeout(() => go(n + 1), 250);
+      };
+      go(0);
+    }
+  } catch {
+    /* */
+  }
+}
 export const callBridge = (): Bridge | undefined => (window as any).SCCall;
 
 const BKEY = "sc_call_bubble";
@@ -29,6 +93,8 @@ export function setBubbleOn(v: boolean) {
 
 let started = false;
 export function initCallBackground() {
+  syncListen();
+  takePending();
   if (started) return;
   started = true;
   let inCall = "";
@@ -71,7 +137,8 @@ export function initCallBackground() {
   window.addEventListener("sc-call", (e: Event) => {
     const t = (e as CustomEvent).detail?.type;
     const v = voiceState();
-    if (t === "mute") toggleMute();
+    if (t === "pending") takePending();
+    else if (t === "mute") toggleMute();
     else if (t === "hangup") leaveVoice();
     else if (t === "answer" && v.ringing) void joinVoice(v.ringing.room, { video: v.ringing.video });
     else if (t === "decline") declineCall();

@@ -167,6 +167,8 @@ fn ring(state: &AppState, from: &str, to: &str, room_id: &str, video: bool) {
         "icon": avatar,
         "kind": "call",
         "call": true,
+        "from_name": name,
+        "video": video,
     });
     let state = state.clone();
     let to = to.to_string();
@@ -213,6 +215,7 @@ fn track(state: &AppState, room_id: &str, uid: &str, f: Flags) {
     let mut s = state.hub.calls.entry(room_id.to_string()).or_insert_with(|| CallSession { started: now, by: uid.to_string(), ..Default::default() });
     if !s.participants.iter().any(|p| p == uid) {
         s.participants.push(uid.to_string());
+        crate::native::enqueue(uid, &json!({ "kind": "call_end", "room": room_id }));
     }
     if s.answered_at.is_none() && s.participants.len() > 1 {
         s.answered_at = Some(now);
@@ -235,6 +238,13 @@ fn finish_if_empty(state: &AppState, room_id: &str) {
     let ended = util::now_ms();
     let duration = s.answered_at.map(|a| ended - a).unwrap_or(0);
     let missed = s.answered_at.is_none();
+    // dejar de sonar en los Android con la app cerrada
+    for u in &room.members {
+        crate::native::enqueue(u, &json!({ "kind": "call_end", "room": room_id, "missed": missed }));
+    }
+    if !missed && room.kind == RoomKind::Dm {
+        crate::routes::bonds::on_call(state, &room, duration);
+    }
     let label = if s.video { "Videollamada" } else { "Llamada de voz" };
     let text = if missed {
         if s.declined { format!("📞 {label} rechazada") } else { format!("📞 {label} sin respuesta") }
@@ -279,6 +289,7 @@ pub fn decline(state: &AppState, uid: &str, room_id: &str) {
     }
     // mis otros dispositivos dejan de sonar
     state.hub.send_to_user(uid, &json!({ "type": "call_ended", "room": room_id }));
+    crate::native::enqueue(uid, &json!({ "kind": "call_end", "room": room_id }));
 }
 
 /// El WebSocket se cortó: se guarda el puesto 20 s por si vuelve (la media P2P sigue fluyendo).

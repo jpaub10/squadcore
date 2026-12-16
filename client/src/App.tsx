@@ -26,6 +26,7 @@ import { initPresence } from "./lib/presence";
 import { initCallBackground } from "./lib/callbg";
 import { CallBubble } from "./components/CallBubble";
 import { RemoteLayer } from "./components/RemoteDesktop";
+import { AndroidCallsPrompt } from "./components/AndroidCalls";
 
 function useThemeEngine() {
   const prefs = useApp((s) => s.prefs);
@@ -193,6 +194,7 @@ export default function App() {
       <IncomingCall />
       <CallBubble />
       <RemoteLayer />
+      <AndroidCallsPrompt />
     </div>
   );
 }

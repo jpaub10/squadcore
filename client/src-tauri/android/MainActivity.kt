@@ -1,5 +1,6 @@
 package com.squadcore.app
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.view.View
@@ -31,6 +32,40 @@ class MainActivity : TauriActivity() {
       WindowInsetsCompat.CONSUMED
     }
     ViewCompat.requestApplyInsets(root)
+    ScCall.takeIntent(this, intent)
+    ScCall.activityAlive = true
+  }
+
+  // 📞 contestar / abrir un chat desde una notificación nativa (ver ScCall.kt / ScListen.kt)
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    ScCall.takeIntent(this, intent)
+  }
+
+  // 🖥️ permiso del sistema para compartir la pantalla del teléfono (ver ScScreen.kt)
+  @Deprecated("startActivityForResult")
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    @Suppress("DEPRECATION")
+    super.onActivityResult(requestCode, resultCode, data)
+    if (requestCode == ScScreen.REQ) ScScreen.onResult(this, resultCode, data)
+  }
+
+  override fun onResume() {
+    super.onResume()
+    ScCall.visible = true
+    ScNotif.cancelAllIncoming(this)
+  }
+
+  override fun onPause() {
+    ScCall.visible = false
+    super.onPause()
+  }
+
+  override fun onDestroy() {
+    ScCall.activityAlive = false
+    ScCall.instance = null
+    super.onDestroy()
   }
 
   /** Auto-actualización del APK (ver ScUpdater.kt): expuesta a la web como `window.SCAndroid`. */
@@ -39,5 +74,6 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(ScUpdater(this, webView), "SCAndroid")
     webView.addJavascriptInterface(ScFiles(this), "SCFiles")
     webView.addJavascriptInterface(ScCall(this, webView), "SCCall")
+    webView.addJavascriptInterface(ScScreen(this, webView), "SCScreen")
   }
 }

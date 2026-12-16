@@ -19,7 +19,7 @@
 // - Detector de voz ligero (cada 120 ms; 400 ms con la app en segundo plano).
 // - Pulsar para hablar y atajos globales (escritorio): funcionan con el juego en primer plano.
 import { api } from "./api";
-import { loopSfx, playSfx } from "./sounds";
+import { chatRing, loopChoice, loopSfx, playSfx, soundPrefs } from "./sounds";
 import { socket } from "./ws";
 
 // ---------------- tipos y estado ----------------
@@ -952,7 +952,68 @@ export async function toggleCamera() {
   sendState();
 }
 
-export const canShareScreen = () => !!navigator.mediaDevices?.getDisplayMedia && !/android|iphone|ipad/i.test(navigator.userAgent);
+const androidScreen = (): { start(side: number, fps: number): void; stop(): void; active(): boolean } | undefined => (window as any).SCScreen;
+export const canShareScreen = () => !!androidScreen() || (!!navigator.mediaDevices?.getDisplayMedia && !/android|iphone|ipad/i.test(navigator.userAgent));
+
+/** Android (APK): la pantalla llega como JPEG desde MediaProjection (ScScreen.kt) → canvas → pista. */
+export const hasAndroidScreen = () => !!androidScreen();
+export function androidScreenStream(side: number, fps: number): Promise<MediaStream> {
+  const A = androidScreen()!;
+  return new Promise((resolve, reject) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 2;
+    canvas.height = 2;
+    const g = canvas.getContext("2d", { alpha: false })!;
+    const stream = canvas.captureStream(fps);
+    const track = stream.getVideoTracks()[0]!;
+    let first = true;
+    let busy = false;
+    const w = window as any;
+    w.__scScreenFrame = (b64: string) => {
+      if (busy) return; // si el anterior aún se decodifica, se salta este cuadro
+      busy = true;
+      const bin = atob(b64);
+      const u = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      void createImageBitmap(new Blob([u], { type: "image/jpeg" }))
+        .then((bmp) => {
+          if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
+            canvas.width = bmp.width;
+            canvas.height = bmp.height;
+          }
+          g.drawImage(bmp, 0, 0);
+          bmp.close();
+          (track as any).requestFrame?.();
+          if (first) {
+            first = false;
+            resolve(stream);
+          }
+        })
+        .catch(() => {})
+        .finally(() => (busy = false));
+    };
+    const onEv = (e: Event) => {
+      const t = (e as CustomEvent).detail?.type;
+      if (t === "denied" && first) {
+        window.removeEventListener("sc-screen", onEv);
+        reject(Object.assign(new Error("denied"), { name: "NotAllowedError" }));
+      }
+      if (t === "ended") {
+        window.removeEventListener("sc-screen", onEv);
+        w.__scScreenFrame = null;
+        track.stop();
+        track.dispatchEvent(new Event("ended"));
+      }
+    };
+    window.addEventListener("sc-screen", onEv);
+    const stopNative = track.stop.bind(track);
+    track.stop = () => {
+      stopNative();
+      if (A.active()) A.stop();
+    };
+    A.start(side, fps);
+  });
+}
 
 export async function startScreen(preset: ScreenPreset, withAudio: boolean) {
   if (!state.current) return;
@@ -960,6 +1021,17 @@ export async function startScreen(preset: ScreenPreset, withAudio: boolean) {
   const pr = SCREEN_PRESETS[preset];
   saveSettings({ screenPreset: preset, screenAudio: withAudio });
   try {
+    if (androidScreen()) {
+      // teléfono: lado máx. y fps según el preset (más bajos para no calentar el celular)
+      const s = await androidScreenStream(Math.min(1280, Math.max(pr.w, pr.h)), Math.min(15, pr.fps));
+      const v = s.getVideoTracks()[0]!;
+      v.contentHint = pr.motion ? "motion" : "detail";
+      v.onended = () => stopScreen();
+      set({ localScreen: s, screen: true });
+      for (const p of Object.values(peers)) void p.syncScreen();
+      sendState();
+      return;
+    }
     const s = await navigator.mediaDevices.getDisplayMedia({
       video: { width: { ideal: pr.w, max: pr.w }, height: { ideal: pr.h, max: pr.h }, frameRate: { ideal: pr.fps, max: pr.fps } },
       audio: withAudio ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false,
@@ -1054,10 +1126,17 @@ export function declineCall() {
 // ---------------- sonidos (estilo póker, ver sounds.ts) ----------------
 
 let stopRingLoop: (() => void) | null = null;
-function startRing(outgoing: boolean) {
+function startRing(outgoing: boolean, room?: string) {
   stopRing();
   // la llamada entrante respeta "No molestar"; el tono de "llamando…" siempre suena
-  stopRingLoop = loopSfx(outgoing ? "dial" : "ring", outgoing ? 2600 : 2000, outgoing);
+  if (outgoing) stopRingLoop = loopSfx("dial", 2600, true);
+  else if (document.visibilityState === "hidden" && (window as any).SCCall?.listening?.()) {
+    // Android en segundo plano: ya suena el tono del sistema (notificación nativa)
+  } else {
+    // tono propio de ese contacto (Personalizar chat) o el general (Ajustes → Sonidos)
+    const choice = (room && chatRing(room)) || soundPrefs().ring;
+    stopRingLoop = loopChoice(choice, "ring", 2000, false);
+  }
 }
 function stopRing() {
   stopRingLoop?.();
@@ -1125,7 +1204,7 @@ socket.on((ev: any) => {
     case "call_ring":
       if (state.current === ev.room) break;
       set({ ringing: { room: ev.room, from: ev.from, video: !!ev.video } });
-      startRing(false);
+      startRing(false, ev.room);
       window.setTimeout(() => state.ringing?.room === ev.room && (stopRing(), set({ ringing: null })), 40_000);
       break;
     case "call_ended":
@@ -1166,7 +1245,7 @@ function checkCallParam(snap: Record<string, VMember[]>) {
   const m = snap[room];
   if (m?.length && state.current !== room) {
     set({ ringing: { room, from: m[0]!.user_id, video: m.some((x) => x.video) } });
-    startRing(false);
+    startRing(false, room);
   }
 }
 

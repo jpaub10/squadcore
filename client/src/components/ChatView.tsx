@@ -6,6 +6,8 @@ import { attachmentSrc, openMessage } from "../lib/e2ee";
 import { playSfx } from "../lib/sounds";
 import { ChatCustomize } from "./ChatCustomize";
 import { RemoteMenu } from "./RemoteDesktop";
+import { RaffleCardView, RaffleCreate, RaffleResultView } from "./Raffle";
+import { BondBadge, BondView } from "./Bonds";
 import { LockedBubble, LockSetupModal } from "./Locked";
 import { hasLockKey, sealLocked } from "../lib/lockmsg";
 import { activityLine, presenceLabel } from "../lib/presence";
@@ -193,11 +195,15 @@ function Chat({ room }: { room: Room }) {
         : room.topic;
   const [customize, setCustomize] = useState(false);
   const [remote, setRemote] = useState(false);
+  const [raffle, setRaffle] = useState(false);
+  const [bond, setBond] = useState(false);
   const cprefs = useApp((s) => s.prefs.chat?.[room.id]);
   const chatVars = useMemo(() => ({ ...(cprefs?.mine ? { "--sc-mine": cprefs.mine, "--color-mine": cprefs.mine } : {}), ...(cprefs?.theirs ? { "--sc-theirs": cprefs.theirs, "--color-theirs": cprefs.theirs } : {}) }) as React.CSSProperties, [cprefs?.mine, cprefs?.theirs]);
   const headerActions: { icon: IconName; title: string; label: string; run: () => void; disabled?: boolean; spin?: boolean }[] = [
     { icon: "search", title: "Buscar en el chat", label: "Buscar en el chat", run: () => setSearch(search === null ? "" : null) },
     { icon: "palette", title: "Personalizar este chat", label: "Personalizar chat", run: () => setCustomize(true) },
+    ...(room.kind !== "self" ? [{ icon: "ticket" as IconName, title: "Crear una rifa", label: "Crear rifa", run: () => setRaffle(true) }] : []),
+    ...(room.kind === "dm" && other ? [{ icon: "medal" as IconName, title: "Amistad y medallas", label: "Amistad y medallas", run: () => setBond(true) }] : []),
     ...(room.kind === "dm" && other ? [{ icon: "monitor" as IconName, title: "Escritorio remoto", label: "Escritorio remoto", run: () => setRemote(true) }] : []),
     ...(room.kind !== "self"
       ? [
@@ -236,6 +242,11 @@ function Chat({ room }: { room: Room }) {
           <div className="min-w-0">
             <div className="flex items-center gap-2 truncate font-semibold">
               {title}
+              {room.kind === "dm" && other && (
+                <button className="contents" onClick={() => setBond(true)}>
+                  <BondBadge other={other.id} />
+                </button>
+              )}
               {other?.clone_enabled && !other.online && <span className="rounded bg-accent2/20 px-1.5 text-[10px] text-accent2" title="Mientras está desconectado, su gemelo digital puede responder por él/ella"><Icon name="bot" className="sc-lead" /> Gemelo activo</span>}
             </div>
             <div className={`truncate text-xs ${typers.length ? "text-accent" : other?.online ? "text-accent/90" : "text-mute"}`}>
@@ -422,6 +433,8 @@ function Chat({ room }: { room: Room }) {
       <Composer room={room} editing={editing} onDoneEdit={() => setEditing(null)} onStartEdit={setEditing} />
       {customize && <ChatCustomize room={room} onClose={() => setCustomize(false)} />}
       {remote && other && <RemoteMenu room={room} peer={other.id} onClose={() => setRemote(false)} />}
+      {raffle && <RaffleCreate room={room} onClose={() => setRaffle(false)} />}
+      {bond && other && <BondView other={other} onClose={() => setBond(false)} />}
       {sheet && <ActionSheet m={sheet} me={me} onClose={() => setSheet(null)} onEdit={setEditing} room={room} />}
     </div>
   );
@@ -579,8 +592,10 @@ function MessageRowInner(props: {
       )}
       {m.card?.type === "reminder" && <ReminderCardView m={m} mine={m.author_id === me.id} />}
       {m.card?.type === "call" && <CallCardView c={m.card} room={room} meId={me.id} users={users} />}
+      {m.card?.type === "raffle" && <RaffleCardView m={m} room={room} />}
+      {m.card?.type === "raffle_result" && <RaffleResultView m={m} />}
       {m.lock && <LockedBubble m={m} />}
-      {m.text && m.card?.type !== "call" && <span className="msg-html break-words whitespace-pre-wrap" dangerouslySetInnerHTML={clean(html)} />}
+      {m.text && m.card?.type !== "call" && m.card?.type !== "raffle" && m.card?.type !== "raffle_result" && <span className="msg-html break-words whitespace-pre-wrap" dangerouslySetInnerHTML={clean(html)} />}
     </>
   );
 

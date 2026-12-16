@@ -42,6 +42,7 @@ export type SecStatus = "e2ee" | "plain" | "nokey" | "bad";
 
 const msgAad = (room: string, author: string, id: string, epoch: number) => `sc-msg-v1|${room}|${author}|${id}|${epoch}`;
 const remAad = (room: string, owner: string, epoch: number) => `sc-rem-v1|${room}|${owner}|${epoch}`;
+const rafAad = (room: string, owner: string, epoch: number) => `sc-raffle-v1|${room}|${owner}|${epoch}`;
 
 async function encryptJson(aad: string, epoch: number, key: Uint8Array, obj: unknown): Promise<Enc> {
   const me = identity();
@@ -92,6 +93,17 @@ export function encryptReminder(roomId: string, epoch: number, key: Uint8Array, 
 
 export function decryptReminder(roomId: string, ownerId: string, enc: Enc, ownerEd: SignerEd) {
   return decryptJson<ReminderPayload>((e) => remAad(roomId, ownerId, e), roomId, enc, ownerEd);
+}
+
+export interface RafflePayload {
+  title: string;
+  prize: string;
+}
+export function encryptRaffle(roomId: string, epoch: number, key: Uint8Array, p: RafflePayload): Promise<Enc> {
+  return encryptJson(rafAad(roomId, identity()!.uid, epoch), epoch, key, p);
+}
+export function decryptRaffle(roomId: string, ownerId: string, enc: Enc, ownerEd: SignerEd) {
+  return decryptJson<RafflePayload>((e) => rafAad(roomId, ownerId, e), roomId, enc, ownerEd);
 }
 
 // ---------------- datos personales (solo yo): perfil del clon ----------------

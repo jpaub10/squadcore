@@ -10,6 +10,7 @@ pub fn spawn(state: AppState) {
         loop {
             tick.tick().await;
             run_reminders(&s1).await;
+            crate::routes::raffles::run_due(&s1).await;
         }
     });
     let s2 = state.clone();

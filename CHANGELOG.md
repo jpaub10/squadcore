@@ -6,6 +6,33 @@ Las apps se actualizan solas (web, escritorio y, en Android, tras activar una ca
 <!-- Formato: "## vX.Y.Z — AAAA-MM-DD" + un resumen en cursiva + viñetas. La app y las notas de
      cada Release de GitHub leen este archivo: mantenlo así para que se vea bien en todos lados. -->
 
+## v1.9.0 — 2026-12-16
+
+_Rifas en los chats, medallas de amistad, sonidos de notificación a tu gusto, pantalla compartida a pantalla completa, compartir pantalla desde el teléfono y llamadas que por fin llegan con la app cerrada en Android (Samsung incluido)._
+
+- 🎟️ **Rifas**: en cualquier chat → «Crear rifa». Pones qué se rifa, el premio, cuántos ganadores y, si
+  quieres, una hora de sorteo automático. Todos se apuntan con un toque y, al sortear, sale una
+  **ruleta** con los participantes y el anuncio del ganador. El sorteo es **justo y verificable**: nadie
+  (ni quien la crea, ni el servidor) puede elegir al ganador, y tu app lo comprueba (✔). Título y premio
+  van cifrados.
+- 🏅 **Amistad y medallas**: mientras más chatean dos personas, más sube su **nivel de amistad**
+  (Conocidos → Compas → Amigos → Mejores amigos → Hermanos → Leyendas) y ganan **21 medallas**: por
+  mensajes, **rachas** de días seguidos hablando, días juntos, horas en llamada, aniversario y
+  «conversación pareja». Aviso al ganar una nueva, 🔥 racha junto al nombre del chat y ranking en
+  Ajustes → Mis amistades.
+- 🔔 **Sonidos de notificación personalizados**: 12 tonos nuevos (pop, burbuja, campanitas, marimba,
+  moneda, arpa…), o **sube los tuyos**. Elige uno para mensajes, menciones, grupos y **tono de llamada**,
+  y otro distinto **por contacto** (Personalizar chat → sonido de mensajes y tono de llamada propios).
+- 🖥️ **Pantalla compartida a pantalla completa** en PC y teléfono: botón ⛶ o doble clic. En el teléfono
+  oculta las barras y gira a horizontal; **pellizca para hacer zoom** y arrastra para moverte (en PC,
+  rueda del ratón).
+- 📱 **Compartir pantalla desde el teléfono** (app de Android) en llamadas y en el escritorio remoto.
+- 📞 **Llamadas con la app cerrada en Android**: ahora te llegan aunque la app esté cerrada, el teléfono
+  bloqueado o Samsung la haya dormido: pantalla completa con **tono de llamada** hasta que contestes o
+  rechaces, y arranca sola al encender el teléfono. También llegan avisos de mensajes con la app cerrada.
+  Si a tu teléfono le falta un permiso, la app te muestra cuál y te lleva a activarlo (Ajustes → Llamadas
+  con la app cerrada), con los pasos para Samsung.
+
 ## v1.8.0 — 2026-12-16
 
 _La versión estable: más fluida, llamadas en segundo plano con burbuja, perfiles de audio y video para exigentes, escritorio remoto, mensajes con clave, cada chat a tu gusto, fotos de perfil que ya no se pierden y marcos nuevos para el mural._

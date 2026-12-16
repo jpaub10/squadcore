@@ -22,6 +22,9 @@ export function setBearer(t: string | null) {
   if (!isTauri) return; // en web el token vive solo en la cookie HttpOnly
   if (t) localStorage.setItem(TOKEN_KEY, t);
   else localStorage.removeItem(TOKEN_KEY);
+  // Android: el servicio que recibe llamadas con la app cerrada usa el mismo token
+  const B = (window as any).SCCall;
+  if (t && B?.listen && localStorage.getItem("sc_bg_listen") !== "0") B.listen(serverUrl(), t);
 }
 
 export function mediaUrl(u: string | null | undefined): string {

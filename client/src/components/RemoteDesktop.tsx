@@ -136,6 +136,8 @@ function Viewer() {
   useEffect(() => {
     if (s.control) box.current?.focus();
   }, [s.control]);
+  // al cerrar el visor, devolver barras del sistema y orientación (APK)
+  useEffect(() => () => (window as any).SCCall?.immersive?.(false, 0), []);
   // coordenadas normalizadas sobre la imagen real (descontando las bandas negras de object-contain)
   const norm = (e: React.PointerEvent | React.WheelEvent) => {
     const v = vref.current!;
@@ -169,7 +171,9 @@ function Viewer() {
           className="btn btn-ghost px-2"
           title="Pantalla completa"
           onClick={() => {
-            if (document.fullscreenElement) void document.exitFullscreen();
+            const B = (window as any).SCCall;
+            if (B?.immersive) B.immersive(!fs, !fs ? 1 : 0);
+            else if (document.fullscreenElement) void document.exitFullscreen();
             else void box.current?.parentElement?.requestFullscreen?.();
             setFs(!fs);
           }}

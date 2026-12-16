@@ -29,6 +29,7 @@ import {
 import { globalSafe, keyLabel } from "../lib/voice-keys";
 import { isTauri } from "../lib/api";
 import { CallProfiles } from "./CallProfiles";
+import { ScreenViewer } from "./ScreenViewer";
 import { bubbleOn, callBridge, setBubbleOn } from "../lib/callbg";
 import { canRecord, onRecordingsChange, recordingNow, startRecording, stopRecording } from "../lib/recorder";
 import { roomTitle } from "../lib/util";
@@ -388,14 +389,16 @@ function TileView({ t, users, speaking, big, compact, onClick }: { t: Tile; user
   const v = useVoice();
   const u = users[t.user_id];
   const [vol, setVol] = useState(false);
+  const [full, setFull] = useState(false);
   const name = (t.me ? "Tú" : u?.display_name || "…") + (t.kind === "screen" ? " · pantalla" : "");
   const isScreen = t.kind === "screen";
   const watching = t.me || !!t.peer?.watching;
   return (
     <div
       className={`group relative h-full min-h-0 overflow-hidden rounded-xl bg-neutral-900 ring-2 transition ${speaking && !isScreen ? "ring-green-400" : "ring-transparent"}`}
-      onDoubleClick={onClick}
+      onDoubleClick={() => (t.kind === "screen" && t.stream && !t.me ? setFull(true) : onClick())}
     >
+      {full && t.stream && <ScreenViewer stream={t.stream} title={`Pantalla de ${u?.display_name || "…"}`} onClose={() => setFull(false)} />}
       {isScreen && !watching ? (
         <div className="flex h-full flex-col items-center justify-center gap-2 p-2 text-center text-white">
           <span className="rounded bg-red-500 px-1.5 text-[10px] font-bold">EN VIVO</span>
@@ -424,6 +427,11 @@ function TileView({ t, users, speaking, big, compact, onClick }: { t: Tile; user
         {!t.me && !isScreen && (
           <button className="rounded bg-black/60 p-1 text-white" title="Volumen" onClick={() => setVol(!vol)}>
             <Icon name="sound" />
+          </button>
+        )}
+        {isScreen && !t.me && watching && t.stream && (
+          <button className="sc-screen-full rounded bg-black/60 p-1 text-white" title="Ver en pantalla completa" onClick={() => setFull(true)}>
+            <Icon name="frame" />
           </button>
         )}
         {isScreen && !t.me && watching && (

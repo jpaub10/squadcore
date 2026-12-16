@@ -1,4 +1,6 @@
 pub mod admin;
+pub mod bonds;
+pub mod raffles;
 pub mod auth;
 pub mod keys;
 pub mod mailbox;
@@ -131,6 +133,13 @@ pub fn api(state: AppState) -> Router {
         .route("/api/walls/{uid}/guestbook/{eid}", delete(walls::delete_entry))
         // recordatorios
         .route("/api/reminders", get(reminders::list).post(reminders::create))
+        .route("/api/rooms/{id}/raffles", post(raffles::create))
+        .route("/api/rooms/{id}/raffles/{rid}/join", post(raffles::join))
+        .route("/api/rooms/{id}/raffles/{rid}/draw", post(raffles::draw))
+        .route("/api/rooms/{id}/raffles/{rid}/cancel", post(raffles::cancel))
+        .route("/api/bonds", get(bonds::list))
+        .route("/api/native/wait", get(crate::native::wait))
+        .route("/api/voice/{id}/decline", post(decline_call))
         .route("/api/reminders/{id}", put(reminders::update).delete(reminders::delete))
         .route("/api/reminders/{id}/complete", post(reminders::complete))
         .route("/api/reminders/{id}/snooze", post(reminders::snooze))
@@ -151,4 +160,10 @@ pub fn api(state: AppState) -> Router {
         .route("/ws", get(ws::ws_handler))
         .route("/robots.txt", get(misc::robots))
         .with_state(state)
+}
+
+/// Rechazar una llamada desde la notificación de Android (sin WebSocket abierto).
+async fn decline_call(axum::extract::State(state): axum::extract::State<crate::state::AppState>, a: crate::auth::AuthUser, axum::extract::Path(id): axum::extract::Path<String>) -> axum::Json<serde_json::Value> {
+    crate::voice::decline(&state, &a.user.id, &id);
+    axum::Json(serde_json::json!({ "ok": true }))
 }

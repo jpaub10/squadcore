@@ -1,9 +1,8 @@
 // 🎨 Personalizar un chat: apodo del contacto, sonido propio, colores, privacidad de avisos…
 import { useState } from "react";
-import { playChatSound, saveCustomSound, SFX_CHOICES } from "../lib/sounds";
-import { getState, toast, updatePrefs, useApp } from "../lib/store";
+import { SoundPicker } from "./SoundPicker";
+import { getState, updatePrefs, useApp } from "../lib/store";
 import type { ChatPrefs, Room } from "../lib/types";
-import { Icon } from "./Icon";
 import { Modal } from "./Voice";
 
 const QUICK = ["❤️", "👍", "😂", "🔥", "😮", "😢", "🃏", "♠️"];
@@ -30,7 +29,6 @@ export function ChatCustomize({ room, onClose }: { room: Room; onClose: () => vo
     else delete a[other];
     updatePrefs({ alias: a });
   };
-  const isCustom = cp.sound?.startsWith("custom:");
   return (
     <Modal title="Personalizar este chat" onClose={onClose}>
       <div className="space-y-4 text-sm">
@@ -45,40 +43,15 @@ export function ChatCustomize({ room, onClose }: { room: Room; onClose: () => vo
         )}
         <div>
           <span className="mb-1 block font-medium">Sonido de los mensajes</span>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <select className="input w-auto! min-w-0 flex-1" value={isCustom ? "custom" : cp.sound || ""} onChange={(e) => e.target.value !== "custom" && set({ sound: e.target.value })}>
-              {SFX_CHOICES.map(([k, l]) => (
-                <option key={k} value={k}>
-                  {l}
-                </option>
-              ))}
-              {isCustom && <option value="custom">Tu sonido</option>}
-            </select>
-            <button className="btn btn-ghost px-2" title="Probar" onClick={() => void playChatSound(cp.sound, "receive", true)}>
-              <Icon name="play" />
-            </button>
-            <label className="btn btn-ghost cursor-pointer text-xs">
-              <Icon name="upload" /> Subir sonido
-              <input
-                type="file"
-                hidden
-                accept="audio/*"
-                onChange={async (e) => {
-                  const f = e.target.files?.[0];
-                  if (!f) return;
-                  try {
-                    const id = await saveCustomSound(f);
-                    set({ sound: id });
-                    void playChatSound(id, "receive", true);
-                  } catch (err) {
-                    toast(err instanceof Error ? err.message : String(err));
-                  }
-                }}
-              />
-            </label>
-          </div>
-          <span className="mt-0.5 block text-xs text-mute">Tu sonido (mp3/ogg/wav, máx. 1 MB y 4 s) se guarda en este dispositivo.</span>
+          <SoundPicker value={cp.sound} onChange={(v) => set({ sound: v })} fallback="receive" />
+          <span className="mt-0.5 block text-xs text-mute">Tus sonidos (mp3/ogg/wav) se guardan en este dispositivo.</span>
         </div>
+        {room.kind !== "self" && (
+          <div>
+            <span className="mb-1 block font-medium">Tono de llamada{other ? " de este contacto" : " de este grupo"}</span>
+            <SoundPicker value={cp.ring} onChange={(v) => set({ ring: v })} fallback="ring" ring defaultLabel="El general (Ajustes → Sonidos)" />
+          </div>
+        )}
         <div className="flex flex-wrap gap-4">
           <ColorPick label="Mis burbujas" v={cp.mine} on={(c) => set({ mine: c })} />
           <ColorPick label={other ? "Sus burbujas" : "Burbujas de los demás"} v={cp.theirs} on={(c) => set({ theirs: c })} />

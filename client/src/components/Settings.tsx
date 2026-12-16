@@ -1,4 +1,7 @@
 import { useEffect, useState } from "react";
+import { BondsPanel } from "./Bonds";
+import { AndroidCallsPanel } from "./AndroidCalls";
+import { callBridge } from "../lib/callbg";
 import { api, upload } from "../lib/api";
 import { disablePush, enablePush, pushStatus } from "../lib/push";
 import { setPushOn } from "../lib/notify";
@@ -208,6 +211,14 @@ export default function Settings() {
         <NotifyPanel push={push} togglePush={togglePush} />
       </Section>
 
+      {callBridge()?.status && (
+        <Section title="📱 Llamadas con la app cerrada">
+          <AndroidCallsPanel />
+        </Section>
+      )}
+      <Section title="🏅 Mis amistades">
+        <BondsPanel />
+      </Section>
       <Section title="🟢 Estado y actividad">
         <StatusSettings />
       </Section>

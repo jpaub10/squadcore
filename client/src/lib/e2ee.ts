@@ -1,7 +1,7 @@
 // Puente entre el cifrado E2EE y el estado de la app: todo se descifra al llegar
 // (carga, WebSocket) y todo se cifra antes de salir del dispositivo.
 import { isLocked } from "./lockmsg";
-import { decryptFileBytes, decryptFileUrl, decryptMessage, decryptReminder, encryptFile, encryptMessage, encryptReminder, newMessageId, type Enc, type EncAttachment, type MsgPayload } from "../crypto/messages";
+import { decryptFileBytes, decryptFileUrl, decryptMessage, decryptRaffle, decryptReminder, encryptFile, encryptMessage, encryptRaffle, encryptReminder, newMessageId, type Enc, type EncAttachment, type MsgPayload } from "../crypto/messages";
 import { fetchP2P, fetchVerified, getLocal, hashOf, mailboxStash, prefetchP2P, putLocal, type P2PStatus } from "./p2p";
 import { b64 } from "../crypto/core";
 import { currentKey, ensureRoomKey, identity } from "../crypto/keyring";
@@ -45,8 +45,12 @@ export async function openMessage(m: Message, users: Users): Promise<Message> {
     }
   } else if (!m.deleted) {
     // registros de llamada: mensaje del sistema (sin candado)
-    out.sec = m.card?.type === "call" || (m.card?.type === "reminder" && m.card.enc) ? undefined : "plain";
+    out.sec = m.card?.type === "call" || m.card?.type === "raffle" || m.card?.type === "raffle_result" || (m.card?.type === "reminder" && m.card.enc) ? undefined : "plain";
     out.raw = stripTags(m.text);
+  }
+  if ((m.card?.type === "raffle" || m.card?.type === "raffle_result") && m.card.enc) {
+    const r = await decryptRaffle(m.room_id, m.card.by, m.card.enc as Enc, edOf(m.card.by, users));
+    out = { ...out, card: { ...m.card, title: r.data?.title ?? "🔒 Rifa", prize: r.data?.prize ?? "" } as typeof m.card };
   }
   if (m.card?.type === "reminder" && m.card.enc) {
     const r = await decryptReminder(m.room_id, m.author_id, m.card.enc as Enc, edOf(m.author_id, users));
@@ -165,6 +169,11 @@ export function attachmentSrc(a: Attachment, roomId?: string, peerOnline = false
 }
 
 // ---------------- recordatorios ----------------
+
+export async function sealRaffle(roomId: string, title: string, prize: string) {
+  const { epoch, key } = await ensureRoomKey(roomId);
+  return encryptRaffle(roomId, epoch, key, { title, prize });
+}
 
 export async function sealReminder(roomId: string, title: string, notes: string) {
   const { epoch, key } = await ensureRoomKey(roomId);

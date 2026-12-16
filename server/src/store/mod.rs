@@ -32,6 +32,8 @@ pub const SYSTEM: &str = "system";
 /// buzón cifrado temporal de adjuntos (metadatos) y sus trozos
 pub const MAILBOX: &str = "mailbox";
 pub const MAILBOX_CHUNKS: &str = "mailbox_chunks";
+pub const RAFFLES: &str = "raffles";
+pub const BONDS: &str = "bonds";
 
 const MSG_CACHE_PER_ROOM: usize = 400;
 
@@ -98,6 +100,8 @@ pub struct Store {
     pub themes: DashMap<String, Theme>,
     pub system: RwLock<SystemConfig>,
     pub mailbox: DashMap<String, MailMeta>,
+    pub raffles: DashMap<String, Raffle>,
+    pub bonds: DashMap<String, Bond>,
     messages: moka::sync::Cache<String, MsgBuf>,
     dirty: DashSet<(&'static str, String)>,
 }
@@ -143,6 +147,8 @@ impl Store {
             themes: load(b, THEMES).await?,
             system: RwLock::new(system),
             mailbox: load(b, MAILBOX).await?,
+            raffles: load(b, RAFFLES).await?,
+            bonds: load(b, BONDS).await?,
             messages: moka::sync::Cache::builder()
                 .max_capacity(300)
                 .time_to_idle(std::time::Duration::from_secs(60 * 60 * 6))
@@ -253,6 +259,7 @@ impl Store {
                 CLONES => self.clones.get(&id).map(|r| serde_json::to_value(r.value())),
                 SESSIONS => self.sessions.get(&id).map(|r| serde_json::to_value(r.value())),
                 USERS => self.users.get(&id).map(|r| serde_json::to_value(r.value())),
+                BONDS => self.bonds.get(&id).map(|r| serde_json::to_value(r.value())),
                 _ => None,
             };
             if let Some(Ok(v)) = val {

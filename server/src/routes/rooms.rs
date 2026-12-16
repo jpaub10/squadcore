@@ -15,7 +15,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-fn room_for(state: &AppState, id: &str, uid: &str) -> AppResult<Room> {
+pub(crate) fn room_for(state: &AppState, id: &str, uid: &str) -> AppResult<Room> {
     let r = state.store.rooms.get(id).map(|r| r.clone()).ok_or(AppError::NotFound)?;
     if !state.can_access(&r, uid) {
         // misma respuesta que "no existe" para no filtrar IDs (anti-IDOR)
@@ -452,6 +452,10 @@ pub async fn post_message(
         r.last_msg_at = now;
         let preview = if enc.is_some() {
             "🔒 Mensaje cifrado".to_string()
+        } else if card.as_ref().is_some_and(|c| c["type"] == "raffle") {
+            "🎟️ Rifa".to_string()
+        } else if card.as_ref().is_some_and(|c| c["type"] == "raffle_result") {
+            util::clamp_str(&sanitize::strip_tags(&html), 80)
         } else if card.as_ref().map(|c| c.get("enc").is_some()).unwrap_or(false) {
             "⏰ Recordatorio".to_string()
         } else if html.is_empty() && !attachments.is_empty() {
@@ -486,6 +490,10 @@ pub async fn post_message(
     };
     state.store.add_message(msg.clone()).await?;
     state.store.mark_dirty(ROOMS, &room.id);
+    // 🏅 amistad: solo mensajes de personas (no tarjetas del sistema ni del gemelo)
+    if !bot && msg.card.is_none() {
+        crate::routes::bonds::on_message(state, &room_snapshot, author_id, now);
+    }
 
     let audience = state.room_audience(&room_snapshot);
     state.hub.send_to_users(&audience, &json!({ "type": "message.new", "message": msg, "room": room_view_light(&room_snapshot) }));

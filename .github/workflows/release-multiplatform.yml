@@ -202,6 +202,8 @@ jobs:
           cp src-tauri/android/ScUpdater.kt "$(dirname "$MA")/ScUpdater.kt"
           cp src-tauri/android/ScFiles.kt "$(dirname "$MA")/ScFiles.kt"
           cp src-tauri/android/ScCall.kt "$(dirname "$MA")/ScCall.kt"
+          cp src-tauri/android/ScListen.kt "$(dirname "$MA")/ScListen.kt"
+          cp src-tauri/android/ScScreen.kt "$(dirname "$MA")/ScScreen.kt"
           # notificaciones (Android 13+ pide permiso en tiempo de ejecución)
           MF=src-tauri/gen/android/app/src/main/AndroidManifest.xml
           grep -q POST_NOTIFICATIONS "$MF" || sed -i 's#<application#<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <application#' "$MF"
@@ -213,6 +215,9 @@ jobs:
           # llamadas en segundo plano: servicio en primer plano (micrófono), llamada entrante a pantalla completa, burbuja
           grep -q FOREGROUND_SERVICE_MICROPHONE "$MF" || sed -i 's#<application#<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />\n    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />\n    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <application#' "$MF"
           grep -q CallService "$MF" || sed -i 's#</application>#    <service android:name=".CallService" android:exported="false" android:foregroundServiceType="microphone" />\n    </application>#' "$MF"
+          # recibir llamadas con la app cerrada (sin FCM): servicio ScListen + arranque al encender + permisos
+          grep -q FOREGROUND_SERVICE_REMOTE_MESSAGING "$MF" || sed -i 's#<application#<uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />\n    <application#' "$MF"
+          grep -q ScListen "$MF" || sed -i 's#</application>#    <service android:name=".ScListen" android:exported="false" android:foregroundServiceType="remoteMessaging" />\n        <service android:name=".ScScreenService" android:exported="false" android:foregroundServiceType="mediaProjection" />\n        <receiver android:name=".ScCallReceiver" android:exported="false" />\n        <receiver android:name=".ScBootReceiver" android:exported="true">\n            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>\n        </receiver>\n    </application>#' "$MF"
           grep -n "uses-permission\|receiver" "$MF"
           grep -n "uses-permission" "$MF"
 

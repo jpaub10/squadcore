@@ -597,3 +597,54 @@ pub struct MailMeta {
     #[serde(default)]
     pub done_at: Option<i64>,
 }
+
+/// 🎟️ Rifa: el secreto del sorteo se guarda aparte (la tarjeta del chat solo muestra su hash
+/// hasta sortear, así nadie —ni quien la crea— puede saber antes quién ganará).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Raffle {
+    /// = id del mensaje con la tarjeta
+    pub id: String,
+    pub room_id: String,
+    pub by: String,
+    pub seed: String,
+    #[serde(default)]
+    pub ends_at: Option<i64>,
+    #[serde(default)]
+    pub open: bool,
+}
+
+/// 🏅 Amistad entre dos personas (estadísticas de sus chats directos; las medallas las
+/// calcula la app). id = "a|b" con a < b.
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct Bond {
+    pub id: String,
+    pub a: String,
+    pub b: String,
+    #[serde(default)]
+    pub msgs: i64,
+    #[serde(default)]
+    pub msgs_a: i64,
+    #[serde(default)]
+    pub msgs_b: i64,
+    /// días en que los DOS escribieron
+    #[serde(default)]
+    pub days: i64,
+    #[serde(default)]
+    pub streak: i64,
+    #[serde(default)]
+    pub best_streak: i64,
+    #[serde(default)]
+    pub last_day_a: i64,
+    #[serde(default)]
+    pub last_day_b: i64,
+    #[serde(default)]
+    pub last_both_day: i64,
+    #[serde(default)]
+    pub calls: i64,
+    #[serde(default)]
+    pub call_ms: i64,
+    #[serde(default)]
+    pub first_ts: i64,
+    #[serde(default)]
+    pub last_ts: i64,
+}

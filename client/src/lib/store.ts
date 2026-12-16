@@ -9,7 +9,7 @@ import { editMessage, openMessage, openMessages, openPreview, openReminders, pre
 import { generateReply, isAway, learn as cloneLearn, learnBatch, loadClone, peerKey, settings as cloneSettings, type Ctx } from "./clone";
 import { plainText } from "./markdown";
 import { stripTags } from "./sanitize";
-import { playChatSound, playSfx, setSoundDnd, soundPrefs } from "./sounds";
+import { messageChoice, playChatSound, playSfx, setChatRings, setSoundDnd, soundPrefs } from "./sounds";
 import { shouldPrefetch } from "./perf";
 import { setAliases } from "./util";
 import { loadTheme, type UiState } from "./theme-engine";
@@ -98,10 +98,12 @@ export function getState() {
 export function setState(patch: Partial<AppState> | ((s: AppState) => Partial<AppState>)) {
   const p = typeof patch === "function" ? patch(state) : patch;
   if (p.prefs && p.prefs.alias !== state.prefs.alias) setAliases(p.prefs.alias);
+  if (p.prefs && p.prefs.chat !== state.prefs.chat) setChatRings(p.prefs.chat);
   state = { ...state, ...p };
   listeners.forEach((l) => l());
 }
 setAliases(state.prefs.alias);
+setChatRings(state.prefs.chat);
 function subscribe(l: () => void) {
   listeners.add(l);
   return () => listeners.delete(l);
@@ -130,6 +132,7 @@ setUnauthorizedHandler(() => {
 function resetSession() {
   socket.close();
   setBearer(null);
+  (window as any).SCCall?.unlisten?.();
   forgetDevice();
   window.clearInterval(refreshTimer);
   localStorage.removeItem("sc_theme_cache");
@@ -555,7 +558,7 @@ async function onNewMessage(ev: any) {
   // (escritorio: también con la ventana oculta en la bandeja)
   if (!mine && (document.visibilityState === "visible" || isTauri) && st.me) {
     const mentioned = !!m.text && new RegExp(`@${st.me.handle}\\b`, "i").test(stripTags(m.text));
-    const custom = st.prefs.chat?.[m.room_id]?.sound;
+    const custom = messageChoice(st.prefs.chat?.[m.room_id]?.sound, mentioned, (st.rooms[m.room_id] || room)?.kind === "group");
     if (active) soundPrefs().chat && void playChatSound(custom, mentioned ? "mention" : "receive");
     else if (!(st.prefs.muted || []).includes(m.room_id) || mentioned) void playChatSound(custom, mentioned ? "mention" : "notify");
     if (st.prefs.chat?.[m.room_id]?.vibrate && !active) navigator.vibrate?.([60, 40, 60]);

@@ -102,6 +102,51 @@ export interface ReminderCard {
   enc?: EncBlob | null;
 }
 
+/** 🎟️ Rifa (título y premio cifrados E2EE por quien la crea). */
+export interface RaffleCard {
+  type: "raffle";
+  by: string;
+  enc?: EncBlob | null;
+  winners: number;
+  ends_at: number | null;
+  entrants: string[];
+  status: "open" | "drawn" | "cancelled";
+  picked: string[];
+  commit: string;
+  seed: string | null;
+  drawn_at: number | null;
+  /** descifrado en el dispositivo */
+  title?: string;
+  prize?: string;
+}
+export interface RaffleResultCard {
+  type: "raffle_result";
+  raffle: string;
+  by: string;
+  enc?: EncBlob | null;
+  picked: string[];
+  title?: string;
+  prize?: string;
+}
+
+/** 🏅 Amistad entre dos personas (cifras del servidor; medallas en la app). */
+export interface Bond {
+  id: string;
+  a: string;
+  b: string;
+  msgs: number;
+  msgs_a: number;
+  msgs_b: number;
+  days: number;
+  streak: number;
+  best_streak: number;
+  last_both_day: number;
+  calls: number;
+  call_ms: number;
+  first_ts: number;
+  last_ts: number;
+}
+
 /** Registro de una llamada (lo publica el servidor al terminar). */
 export interface CallCard {
   type: "call";
@@ -129,7 +174,7 @@ export interface Message {
   edited_at: number | null;
   deleted: boolean;
   bot: boolean;
-  card: ReminderCard | CallCard | null;
+  card: ReminderCard | CallCard | RaffleCard | RaffleResultCard | null;
   enc?: EncBlob | null;
   /** texto original (markdown) tras descifrar */
   raw?: string;
@@ -224,6 +269,8 @@ export interface Prefs {
 export interface ChatPrefs {
   /** sonido al llegar un mensaje: "" = predeterminado, "none", un sonido de la app o "custom:<id>" */
   sound?: string;
+  /** tono de llamada de este contacto/chat */
+  ring?: string;
   /** color de mis burbujas en este chat */
   mine?: string;
   /** color de las burbujas del otro */

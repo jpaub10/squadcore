@@ -5,6 +5,7 @@ mod sig;
 mod error;
 mod media;
 mod media_store;
+mod native;
 mod models;
 mod push;
 mod routes;

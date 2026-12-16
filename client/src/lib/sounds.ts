@@ -22,6 +22,11 @@ export interface SoundPrefs {
   volume: number; // 0..1
   /** sonidos de mensajes del chat abierto */
   chat: boolean;
+  /** 🔔 sonidos elegidos por tipo ("" = el del paquete, "none", "tone:x" o "custom:id") */
+  msg?: string;
+  mention?: string;
+  group?: string;
+  ring?: string;
 }
 const KEY = "sc_sounds";
 export function soundPrefs(): SoundPrefs {
@@ -351,6 +356,83 @@ export function loopSfx(s: Sfx, ms: number, force = true): () => void {
   return () => window.clearInterval(id);
 }
 
+// ---------------- tonos extra (originales, sintetizados) ----------------
+export const TONES: [string, string][] = [
+  ["tone:pop", "Pop"],
+  ["tone:bubble", "Burbuja"],
+  ["tone:chime", "Campanitas"],
+  ["tone:marimba", "Marimba"],
+  ["tone:bell", "Campana"],
+  ["tone:coin", "Moneda"],
+  ["tone:harp", "Arpa"],
+  ["tone:drop", "Gota"],
+  ["tone:knock", "Toc toc"],
+  ["tone:whistle", "Silbido"],
+  ["tone:synth", "Synthwave"],
+  ["tone:bloop", "Bloop retro"],
+];
+function sine(t: number, f: number, d: number, vol = 0.25, type: OscillatorType = "sine", slide = 0) {
+  const c = ctx!;
+  const o = c.createOscillator();
+  o.type = type;
+  o.frequency.setValueAtTime(f, t);
+  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, f + slide), t + d);
+  const g = c.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  o.connect(g).connect(master!);
+  o.start(t);
+  o.stop(t + d + 0.02);
+}
+function playTone(name: string, t: number) {
+  switch (name) {
+    case "pop":
+      sine(t, 520, 0.09, 0.35, "sine", 380);
+      break;
+    case "bubble":
+      sine(t, 300, 0.12, 0.3, "sine", 600);
+      sine(t + 0.1, 450, 0.12, 0.25, "sine", 700);
+      break;
+    case "chime":
+      [1319, 1568, 2093].forEach((f, i) => sine(t + i * 0.09, f, 0.9, 0.14, "triangle"));
+      break;
+    case "marimba":
+      [523, 659, 784].forEach((f, i) => (sine(t + i * 0.11, f, 0.35, 0.3), sine(t + i * 0.11, f * 4, 0.08, 0.08)));
+      break;
+    case "bell":
+      sine(t, 880, 1.6, 0.22);
+      sine(t, 880 * 2.76, 0.9, 0.08);
+      sine(t, 880 * 5.4, 0.4, 0.04);
+      break;
+    case "coin":
+      sine(t, 988, 0.08, 0.2, "square");
+      sine(t + 0.08, 1319, 0.35, 0.18, "square");
+      break;
+    case "harp":
+      [392, 494, 587, 784, 988].forEach((f, i) => sine(t + i * 0.06, f, 0.7, 0.16, "triangle"));
+      break;
+    case "drop":
+      sine(t, 1400, 0.18, 0.3, "sine", -900);
+      break;
+    case "knock":
+      sine(t, 180, 0.08, 0.5, "sine", -60);
+      sine(t + 0.16, 180, 0.08, 0.5, "sine", -60);
+      break;
+    case "whistle":
+      sine(t, 1200, 0.18, 0.18, "sine", 700);
+      sine(t + 0.22, 1000, 0.3, 0.18, "sine", 900);
+      break;
+    case "synth":
+      [220, 277, 330, 440].forEach((f, i) => sine(t + i * 0.08, f, 0.5, 0.12, "sawtooth"));
+      break;
+    case "bloop":
+      sine(t, 660, 0.1, 0.25, "square", -300);
+      sine(t + 0.12, 880, 0.12, 0.22, "square", 200);
+      break;
+  }
+}
+
 // ---------------- sonidos por chat (Personalizar chat) ----------------
 export const SFX_CHOICES: [string, string][] = [
   ["", "Predeterminado"],
@@ -361,6 +443,7 @@ export const SFX_CHOICES: [string, string][] = [
   ["join", "Barajada"],
   ["ring", "All-in"],
   ["rec", "Campanita del crupier"],
+  ...TONES,
   ["none", "Ninguno"],
 ];
 
@@ -373,8 +456,8 @@ function customDb(): Promise<IDBDatabase> {
     r.onerror = () => rej(r.error);
   });
 }
-export async function saveCustomSound(file: File): Promise<string> {
-  if (file.size > 1024 * 1024) throw new Error("El sonido pesa demasiado (máx. 1 MB)");
+export async function saveCustomSound(file: File, maxMb = 1): Promise<string> {
+  if (file.size > maxMb * 1024 * 1024) throw new Error(`El sonido pesa demasiado (máx. ${maxMb} MB)`);
   if (!/^audio\//.test(file.type)) throw new Error("Elige un archivo de audio (mp3, ogg, wav…)");
   const id = `custom:${Date.now().toString(36)}`;
   const db = await customDb();
@@ -406,8 +489,15 @@ async function customBuffer(id: string): Promise<AudioBuffer | null> {
 export async function playChatSound(choice: string | undefined, fallback: Sfx, force = false) {
   if (choice === "none") return;
   if (!choice) return playSfx(fallback, force);
-  if (!choice.startsWith("custom:")) return playSfx(choice as Sfx, force);
   const p = soundPrefs();
+  if (choice.startsWith("tone:")) {
+    if (!p.on || p.volume <= 0 || (dnd && !force)) return;
+    const c = ac();
+    if (!c || !master) return;
+    master.gain.value = p.volume;
+    return playTone(choice.slice(5), c.currentTime + 0.01);
+  }
+  if (!choice.startsWith("custom:")) return playSfx(choice as Sfx, force);
   if (!p.on || (dnd && !force)) return;
   const buf = await customBuffer(choice);
   const c = ac();
@@ -419,3 +509,86 @@ export async function playChatSound(choice: string | undefined, fallback: Sfx, f
   s.start();
   s.stop(c.currentTime + Math.min(buf.duration, 4));
 }
+
+/** Sonido de un mensaje según el chat y su tipo: lo del chat > mención > grupo > mensajes. */
+export function messageChoice(chatChoice: string | undefined, mentioned: boolean, group: boolean): string | undefined {
+  if (chatChoice) return chatChoice;
+  const p = soundPrefs();
+  if (mentioned && p.mention) return p.mention;
+  if (group && p.group) return p.group;
+  return p.msg || undefined;
+}
+
+/** Tono de llamada en bucle (paquete, tono o archivo propio). Devuelve la función para pararlo. */
+export function loopChoice(choice: string | undefined, fallback: Sfx, ms: number, force = true): () => void {
+  if (choice === "none") return () => {};
+  if (!choice || (!choice.startsWith("custom:") && !choice.startsWith("tone:"))) return loopSfx((choice as Sfx) || fallback, ms, force);
+  if (choice.startsWith("tone:")) {
+    void playChatSound(choice, fallback, force);
+    const id = window.setInterval(() => void playChatSound(choice, fallback, force), ms);
+    return () => window.clearInterval(id);
+  }
+  // archivo propio: suena entero y se repite
+  let src: AudioBufferSourceNode | null = null;
+  let stopped = false;
+  const p = soundPrefs();
+  if (!p.on || (dnd && !force)) return () => {};
+  void customBuffer(choice).then((buf) => {
+    const c = ac();
+    if (stopped || !c || !master) return;
+    if (!buf) {
+      stopped = true;
+      fallbackStop = loopSfx(fallback, ms, force);
+      return;
+    }
+    master.gain.value = p.volume;
+    src = c.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    src.connect(master);
+    src.start();
+  });
+  let fallbackStop: (() => void) | null = null;
+  return () => {
+    stopped = true;
+    try {
+      src?.stop();
+    } catch {
+      /* */
+    }
+    fallbackStop?.();
+  };
+}
+
+// ---------------- mis sonidos (biblioteca de este dispositivo) ----------------
+export async function listCustomSounds(): Promise<{ id: string; name: string }[]> {
+  const db = await customDb();
+  return new Promise((res) => {
+    const out: { id: string; name: string }[] = [];
+    const cur = db.transaction("s").objectStore("s").openCursor();
+    cur.onsuccess = () => {
+      const c = cur.result;
+      if (!c) return res(out.sort((a, b) => (a.id < b.id ? 1 : -1)));
+      out.push({ id: String(c.key), name: (c.value as { name: string }).name });
+      c.continue();
+    };
+    cur.onerror = () => res(out);
+  });
+}
+export async function deleteCustomSound(id: string) {
+  const db = await customDb();
+  decoded.delete(id);
+  await new Promise((res) => {
+    const t = db.transaction("s", "readwrite");
+    t.objectStore("s").delete(id);
+    t.oncomplete = res;
+    t.onerror = res;
+  });
+}
+
+// tonos de llamada por chat (los pone store.ts al cambiar las preferencias)
+let rings: Record<string, string> = {};
+export function setChatRings(chat: Record<string, { ring?: string }> | undefined) {
+  rings = Object.fromEntries(Object.entries(chat || {}).flatMap(([k, v]) => (v?.ring ? [[k, v.ring]] : [])));
+}
+export const chatRing = (room: string) => rings[room];
