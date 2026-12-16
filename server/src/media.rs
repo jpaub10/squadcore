@@ -20,7 +20,7 @@ pub fn sniff(bytes: &[u8]) -> AppResult<(&'static str, &'static str)> {
     }
 }
 
-pub async fn upload(state: &AppState, bytes: Vec<u8>, purpose: &str) -> AppResult<Attachment> {
+pub async fn upload(state: &AppState, bytes: Vec<u8>, purpose: &str, owner: &str) -> AppResult<Attachment> {
     if bytes.len() > state.cfg.max_upload_mb * 1024 * 1024 {
         return Err(AppError::Payload(format!("máximo {} MB", state.cfg.max_upload_mb)));
     }
@@ -44,10 +44,11 @@ pub async fn upload(state: &AppState, bytes: Vec<u8>, purpose: &str) -> AppResul
                 })
             }
             // Cloudinary caído o mal configurado: no dejar a nadie sin poder subir → copia local
-            Err(e) => tracing::warn!("Cloudinary falló, guardando en disco local: {e}"),
+            Err(e) => tracing::warn!("Cloudinary falló, guardando en Firestore: {e}"),
         }
     }
-    let url = save_local(state, &bytes, ext).await?;
+    // el disco de Render se borra al reiniciar: guardar en Firestore para que no desaparezca
+    let url = crate::media_store::save(state, &bytes, ext, owner).await?;
     Ok(Attachment { url, kind: kind.into(), width: None, height: None })
 }
 

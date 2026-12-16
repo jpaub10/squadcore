@@ -23,6 +23,9 @@ import { ChangelogModal } from "./components/Changelog";
 import { IncomingCall } from "./components/Voice";
 import { recoverRecordings } from "./lib/recorder";
 import { initPresence } from "./lib/presence";
+import { initCallBackground } from "./lib/callbg";
+import { CallBubble } from "./components/CallBubble";
+import { RemoteLayer } from "./components/RemoteDesktop";
 
 function useThemeEngine() {
   const prefs = useApp((s) => s.prefs);
@@ -34,7 +37,10 @@ function useThemeEngine() {
   useEffect(() => onThemeChange(() => setRev((r) => r + 1)), []);
   useEffect(() => void recoverRecordings(), []);
   useEffect(() => {
-    if (meId) initPresence();
+    if (meId) {
+      initPresence();
+      initCallBackground();
+    }
   }, [meId]);
   const ctxRoom = view === "chat" ? room : null;
   const peerId = ctxRoom?.kind === "dm" ? ctxRoom.members.find((u) => u !== meId) : undefined;
@@ -185,6 +191,8 @@ export default function App() {
       <NotifyPrompt />
       <ChangelogModal />
       <IncomingCall />
+      <CallBubble />
+      <RemoteLayer />
     </div>
   );
 }

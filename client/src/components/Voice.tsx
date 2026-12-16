@@ -28,6 +28,8 @@ import {
 } from "../lib/voice";
 import { globalSafe, keyLabel } from "../lib/voice-keys";
 import { isTauri } from "../lib/api";
+import { CallProfiles } from "./CallProfiles";
+import { bubbleOn, callBridge, setBubbleOn } from "../lib/callbg";
 import { canRecord, onRecordingsChange, recordingNow, startRecording, stopRecording } from "../lib/recorder";
 import { roomTitle } from "../lib/util";
 import { Avatar } from "./Avatar";
@@ -403,7 +405,7 @@ function TileView({ t, users, speaking, big, compact, onClick }: { t: Tile; user
           </button>
         </div>
       ) : t.stream ? (
-        <StreamVideo stream={t.stream} mirror={t.me && !isScreen} fit={isScreen || big ? "contain" : "cover"} />
+        <StreamVideo stream={t.stream} mirror={t.me && !isScreen && v.settings.mirror !== false} fit={isScreen || big ? "contain" : "cover"} />
       ) : isScreen ? (
         <div className="flex h-full items-center justify-center text-xs text-white/70">{t.me ? "Compartiendo…" : "Cargando stream…"}</div>
       ) : (
@@ -490,7 +492,7 @@ function ScreenDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3" onClick={onClose}>
       <div className="pop card scroll-thin max-h-[90vh] w-full max-w-md overflow-y-auto p-4 text-fg shadow-2xl" onClick={(e) => e.stopPropagation()}>
@@ -617,6 +619,8 @@ function VoiceSettingsModal({ onClose }: { onClose: () => void }) {
             <p className="text-xs text-mute">Ctrl+Shift+M silenciar · Ctrl+Shift+D ensordecer{s.mode === "ptt" && globalSafe(s.pttKey) ? ` · ${keyLabel(s.pttKey)} hablar` : ""}</p>
           </div>
         )}
+        {callBridge() && <Check label="Burbuja flotante al salir de la app durante una llamada" v={bubbleOn()} on={(x) => (setBubbleOn(x), setDevs([...devs]))} />}
+        <CallProfiles s={s} />
         <p className="text-xs text-mute">Las llamadas van directo entre los dispositivos (P2P, cifradas DTLS-SRTP). El servidor solo sabe quién está en la llamada.</p>
       </div>
     </Modal>

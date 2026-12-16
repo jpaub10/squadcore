@@ -506,7 +506,7 @@ pub async fn post_message(
             continue;
         }
         // el servidor no conoce el texto (E2EE): nunca lleva contenido, solo quién y dónde
-        let discreet = prefs.get("notify").and_then(|v| v.as_str()) == Some("discreet");
+        let discreet = prefs.get("notify").and_then(|v| v.as_str()) == Some("discreet") || prefs["chat"][room_snapshot.id.as_str()]["hidePreview"].as_bool() == Some(true);
         let body = if msg.enc.is_some() || msg.card.is_some() {
             format!("🔒 Nuevo mensaje de {author_name}")
         } else if discreet {

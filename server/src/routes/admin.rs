@@ -129,6 +129,7 @@ pub async fn create_user(State(state): State<AppState>, _a: AdminUser, Json(req)
         pending_links: req.links.map(|l| clean_links(&state, l)),
         clone_ghost: false,
         presence: Default::default(),
+        lock: None,
     };
     state.store.save_user(user.clone()).await?;
     let inv = new_invite(&state, &id).await?;

@@ -30,11 +30,11 @@ pub struct UploadQ {
     pub purpose: String,
 }
 
-pub async fn upload(State(state): State<AppState>, _a: AuthUser, Query(q): Query<UploadQ>, mut mp: Multipart) -> AppResult<Json<Value>> {
+pub async fn upload(State(state): State<AppState>, a: AuthUser, Query(q): Query<UploadQ>, mut mp: Multipart) -> AppResult<Json<Value>> {
     while let Some(field) = mp.next_field().await.map_err(|e| bad(e.to_string()))? {
         if field.name() == Some("file") {
             let bytes = field.bytes().await.map_err(|e| bad(e.to_string()))?;
-            let at = media::upload(&state, bytes.to_vec(), &q.purpose).await?;
+            let at = media::upload(&state, bytes.to_vec(), &q.purpose, &a.user.id).await?;
             return Ok(Json(json!(at)));
         }
     }

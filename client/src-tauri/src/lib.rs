@@ -7,12 +7,14 @@
 mod activity;
 #[cfg(desktop)]
 mod files;
+#[cfg(desktop)]
+mod remote;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   let builder = tauri::Builder::default();
   #[cfg(desktop)]
-  let builder = builder.invoke_handler(tauri::generate_handler![activity::detect_activity, files::save_recording, files::open_recordings]);
+  let builder = builder.invoke_handler(tauri::generate_handler![activity::detect_activity, files::save_recording, files::open_recordings, remote::rd_input, remote::rd_stop]);
   builder
     .plugin(tauri_plugin_notification::init())
     .plugin(tauri_plugin_opener::init())

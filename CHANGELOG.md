@@ -6,6 +6,47 @@ Las apps se actualizan solas (web, escritorio y, en Android, tras activar una ca
 <!-- Formato: "## vX.Y.Z — AAAA-MM-DD" + un resumen en cursiva + viñetas. La app y las notas de
      cada Release de GitHub leen este archivo: mantenlo así para que se vea bien en todos lados. -->
 
+## v1.8.0 — 2026-12-16
+
+_La versión estable: más fluida, llamadas en segundo plano con burbuja, perfiles de audio y video para exigentes, escritorio remoto, mensajes con clave, cada chat a tu gusto, fotos de perfil que ya no se pierden y marcos nuevos para el mural._
+
+- ⚡ **Rendimiento avanzado** (Ajustes → Rendimiento): modos **Automático**, **Máxima calidad**,
+  **Equilibrado** y **Ahorro / juego** (apaga animaciones, fondos animados y desenfoques para que el
+  juego tenga toda la máquina), o a tu medida. También: cuándo precargar fotos y videos (siempre, solo
+  con Wi‑Fi, nunca), calidad de las fotos que envías, espacio usado con botón para **liberar caché**, y
+  un medidor de FPS. Los chats largos se desplazan más suave.
+- 📞 **Llamadas en segundo plano**: en Android la llamada **sigue con la pantalla bloqueada** y deja una
+  notificación fija con **Silenciar** y **Colgar**; las **llamadas entrantes aparecen en la pantalla
+  bloqueada** con Contestar / Rechazar; y al salir de la app aparece una **burbuja flotante** sobre otras
+  apps (se activa en los ajustes de la llamada). En PC y web, si miras otro chat durante una llamada,
+  aparece una **burbuja que se arrastra** con silenciar y colgar, y una **mini ventana siempre encima**.
+- 🎛️ **Perfiles de llamada** para los quisquillosos: Equilibrado, Gaming (mínima CPU), Alta fidelidad,
+  Conexión mala, Lugar ruidoso, o crea y guarda los tuyos. Ajustes avanzados: ganancia del micro,
+  **puerta de ruido** con medidor, filtro de graves, compresor, sensibilidad de voz, calidad Opus (kbps,
+  FEC, DTX), volumen de salida, y para la cámara: resolución, FPS, bitrate, códec (VP8/VP9/H.264/AV1),
+  qué priorizar si la red va mal y efecto espejo.
+- 🖥️ **Escritorio remoto** (en un chat directo → Escritorio remoto): **pide ver** la pantalla de un amigo
+  o **pide controlar** su equipo, o al revés: **muéstrale la tuya** o **dale el control para que te
+  ayude**. Siempre con permiso: quien comparte ve un **aviso rojo fijo** con «Quitar control» y
+  «Terminar», y en PC **Ctrl+Shift+F12** corta al instante. Va directo entre los dos equipos, cifrado y
+  sin grabarse. Controlar el ratón y el teclado requiere que quien comparte use la app de PC.
+- 🔐 **Mensajes con clave**: como los efímeros, pero se pueden abrir **cuando quieras** poniendo una clave.
+  **Cada persona tiene su propia clave** (tú abres con la tuya y tu amigo con la suya). Se vuelven a
+  cerrar solos al salir; en la lista de chats solo se ve «🔐 Mensaje con clave». Se crea o cambia en
+  Ajustes → Mensajes con clave, o con el botón del candado al escribir.
+- 🎨 **Cada chat a tu gusto** (botón «Personalizar chat»): **apodo** para el contacto (solo lo ves tú),
+  **sonido de notificación propio** para ese chat (elige uno o sube el tuyo), colores de tus burbujas y
+  las suyas, reacción rápida del doble toque, **ocultar el contenido** en las notificaciones de ese chat
+  y vibración.
+- 🖼️ **Fotos de perfil arregladas**: ya se pueden poner y **no se pierden** (antes desaparecían cuando el
+  servidor se reiniciaba). Se reducen solas para cargar rápido; los GIF animados siguen funcionando.
+- 🪟 **12 marcos nuevos para el mural**: Galería, Oro, Madera, Holográfico, RGB gamer, Película, Cyber,
+  Sello postal, Sticker, TV retro, Boceto y Aurora.
+- 🔊 **Nuevo paquete de sonidos «Clásico de celular»**: fichas, cartas y avisos al estilo de los juegos de
+  póker de los celulares de antes (sonidos originales de 8 bits; Ajustes → Sonidos).
+- 🧹 Pulido general: correcciones en llamadas, vistas previas y notificaciones, y menos trabajo para el
+  equipo mientras usas la app.
+
 ## v1.7.0 — 2026-12-16
 
 _Graba tus llamadas, mira el historial de llamadas en el chat, estados a tu gusto con "Jugando a…" y "Escuchando en Spotify", y sonidos de mesa de póker._

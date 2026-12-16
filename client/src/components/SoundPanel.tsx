@@ -30,6 +30,19 @@ export function SoundPanel() {
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={p.chat} disabled={!p.on} onChange={(e) => set({ chat: e.target.checked })} /> Sonar al enviar y recibir en el chat abierto
       </label>
+      <div className="flex flex-wrap gap-1.5">
+        {(
+          [
+            ["mesa", "🎰 Mesa de póker", "fichas de arcilla, cartas, barajas"],
+            ["retro", "📱 Clásico de celular", "como los póker de los teléfonos de antes"],
+          ] as const
+        ).map(([k, l, h]) => (
+          <button key={k} className={`rounded-lg border px-3 py-1.5 text-left ${(p.pack || "mesa") === k ? "border-accent bg-accent/10" : "border-line hover:bg-panel2"}`} disabled={!p.on} onClick={() => (set({ pack: k }), setTimeout(() => playSfx("ring", true), 50))}>
+            <span className="block">{l}</span>
+            <span className="block text-[11px] text-mute">{h}</span>
+          </button>
+        ))}
+      </div>
       <label className="flex items-center gap-3">
         Volumen
         <input type="range" min={0} max={100} value={Math.round(p.volume * 100)} disabled={!p.on} onChange={(e) => set({ volume: Number(e.target.value) / 100 })} onPointerUp={() => playSfx("send")} />

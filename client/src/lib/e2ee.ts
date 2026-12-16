@@ -1,5 +1,6 @@
 // Puente entre el cifrado E2EE y el estado de la app: todo se descifra al llegar
 // (carga, WebSocket) y todo se cifra antes de salir del dispositivo.
+import { isLocked } from "./lockmsg";
 import { decryptFileBytes, decryptFileUrl, decryptMessage, decryptReminder, encryptFile, encryptMessage, encryptReminder, newMessageId, type Enc, type EncAttachment, type MsgPayload } from "../crypto/messages";
 import { fetchP2P, fetchVerified, getLocal, hashOf, mailboxStash, prefetchP2P, putLocal, type P2PStatus } from "./p2p";
 import { b64 } from "../crypto/core";
@@ -30,6 +31,12 @@ export async function openMessage(m: Message, users: Users): Promise<Message> {
     if (r.data) {
       out.raw = r.data.text;
       out.text = r.data.text ? renderRich(r.data.text) : "";
+      // 🔐 mensaje con clave: el contenido real solo se ve al abrirlo con la clave propia
+      if (isLocked(r.data.text)) {
+        out.lock = r.data.text;
+        out.raw = "🔐 Mensaje con clave";
+        out.text = "";
+      }
       out.attachments = (r.data.att || []).map((a) => ({ url: a.url, kind: a.kind, width: a.w, height: a.h, enc: { k: a.k, n: a.n, mime: a.mime, h: a.fh, t: typeof a.t === "string" && a.t.startsWith("data:image/jpeg;base64,") && a.t.length <= 4096 ? a.t : undefined } }));
       if (out.reply_to && r.data.reply) out.reply_to = { ...out.reply_to, excerpt: r.data.reply.excerpt };
     } else {
@@ -58,7 +65,7 @@ export async function openPreview(room: Room, users: Users): Promise<string> {
   if (!lm) return room.last_preview;
   const r = await decryptMessage(room.id, lm.author_id, lm.id, lm.enc as Enc, edOf(lm.author_id, users));
   if (!r.data) return r.status === "nokey" ? "🔒 Mensaje cifrado" : "⚠️ Mensaje no verificable";
-  const t = plainText(r.data.text) || (r.data.att?.length ? "📎 imagen" : "");
+  const t = isLocked(r.data.text) ? "🔐 Mensaje con clave" : plainText(r.data.text) || (r.data.att?.length ? "📎 imagen" : "");
   return (lm.bot ? "🤖 " : "") + t.slice(0, 80);
 }
 

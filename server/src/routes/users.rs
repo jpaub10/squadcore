@@ -51,9 +51,14 @@ pub async fn update_me(State(state): State<AppState>, a: AuthUser, Json(req): Js
     if let Some(v) = req.mood {
         u.mood = sanitize::plain(&v, 80);
     }
+    let mut old_avatar = None;
     if let Some(v) = req.avatar_url {
         let v = sanitize::safe_url(&v);
-        u.avatar_url = if v.is_empty() { None } else { Some(v) };
+        let new = if v.is_empty() { None } else { Some(v) };
+        if new != u.avatar_url {
+            old_avatar = u.avatar_url.take();
+        }
+        u.avatar_url = new;
     }
     if let Some(v) = req.clone_enabled {
         u.clone_enabled = v;
@@ -63,6 +68,9 @@ pub async fn update_me(State(state): State<AppState>, a: AuthUser, Json(req): Js
     }
     state.store.save_user(u.clone()).await?;
     state.announce_user(&u);
+    if let Some(old) = old_avatar {
+        crate::media_store::delete_if_owned(&state, &old, &u.id).await;
+    }
     Ok(Json(json!(state.self_user(&u))))
 }
 
@@ -430,5 +438,23 @@ pub async fn put_activity(State(state): State<AppState>, a: AuthUser, Json(req):
     if !a.user.presence.invisible() {
         state.hub.send_to_users(&state.user_audience(&uid), &json!({ "type": "activity", "user_id": uid, "activity": act }));
     }
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// PUT /api/me/lock — crea o cambia la llave de "mensajes con clave".
+/// {pub_key: base64 X25519 (32 B), vault: base64 de la privada cifrada}
+pub async fn put_lock(State(state): State<AppState>, a: AuthUser, Json(req): Json<crate::models::LockKey>) -> AppResult<Json<Value>> {
+    use base64::{engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD}, Engine};
+    // el cliente usa base64url sin relleno; se acepta también el estándar
+    let dec = |s: &str| URL_SAFE_NO_PAD.decode(s.trim().trim_end_matches('=')).or_else(|_| STANDARD.decode(s.trim()));
+    let pk = dec(&req.pub_key).map_err(|_| bad("llave inválida"))?;
+    let vault = dec(&req.vault).map_err(|_| bad("bóveda inválida"))?;
+    if pk.len() != 32 || vault.len() < 40 || vault.len() > 512 {
+        return Err(bad("llave inválida"));
+    }
+    let mut u = a.user;
+    u.lock = Some(crate::models::LockKey { pub_key: req.pub_key.trim().to_string(), vault: req.vault.trim().to_string(), at: util::now_ms() });
+    state.store.save_user(u.clone()).await?;
+    state.announce_user(&u);
     Ok(Json(json!({ "ok": true })))
 }

@@ -1,6 +1,6 @@
 [package]
 name = "squadcore"
-version = "1.7.0"
+version = "1.8.0"
 description = "SquadCore — chat privado multiplataforma"
 authors = ["SquadCore"]
 license = ""
@@ -33,4 +33,6 @@ tauri-plugin-updater = "2"
 tauri-plugin-global-shortcut = "2"
 # actividad automática: a qué juegas (lista de procesos)
 sysinfo = { version = "0.33", default-features = false, features = ["system"] }
+# escritorio remoto: mover el ratón / teclear en el equipo de quien ACEPTÓ dar el control
+enigo = "0.6"
 tauri-plugin-process = "2"

@@ -26,7 +26,7 @@ export function setBearer(t: string | null) {
 
 export function mediaUrl(u: string | null | undefined): string {
   if (!u) return "";
-  return u.startsWith("/uploads/") ? serverUrl() + u : u;
+  return u.startsWith("/uploads/") || u.startsWith("/media/") ? serverUrl() + u : u;
 }
 
 export class ApiError extends Error {

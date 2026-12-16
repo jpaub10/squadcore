@@ -4,15 +4,16 @@
 //   a 2560 px de lado y se recodifica a WEBP (o JPEG). Así pesa mucho menos (envío más rápido) y se
 //   borran los metadatos (ubicación GPS, modelo del teléfono…).
 // - Si recodificar no ahorra nada (p. ej. una captura PNG ya pequeña), se envía el original.
+import { perfPrefs } from "./perf";
 const MAX_SIDE = 2560;
 const MAX_INPUT = 60 * 1024 * 1024;
 
-export async function prepareImage(f: File): Promise<Blob> {
+export async function prepareImage(f: File, maxSide = Math.min(MAX_SIDE, perfPrefs().imgMax || MAX_SIDE), maxGif = 25 * 1024 * 1024): Promise<Blob> {
   if (f.size > MAX_INPUT) throw new Error("La imagen pesa demasiado (máx. 60 MB)");
   const head = new Uint8Array(await f.slice(0, 12).arrayBuffer());
   const isGif = head[0] === 0x47 && head[1] === 0x49 && head[2] === 0x46;
   if (isGif) {
-    if (f.size > 25 * 1024 * 1024) throw new Error("El GIF pesa demasiado (máx. 25 MB)");
+    if (f.size > maxGif) throw new Error(`El GIF pesa demasiado (máx. ${Math.round(maxGif / 1048576)} MB)`);
     return f;
   }
   let bmp: ImageBitmap;
@@ -21,7 +22,7 @@ export async function prepareImage(f: File): Promise<Blob> {
   } catch {
     throw new Error(/heic|heif/i.test(f.type || f.name) ? "Este dispositivo no puede abrir fotos HEIC: compártela como JPG (Ajustes › Cámara › Formatos › Más compatible)" : "No se pudo leer la imagen (formato no soportado)");
   }
-  const s = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
+  const s = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
   const w = Math.max(1, Math.round(bmp.width * s));
   const h = Math.max(1, Math.round(bmp.height * s));
   const c = document.createElement("canvas");

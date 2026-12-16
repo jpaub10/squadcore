@@ -32,6 +32,8 @@ impl Inner {
             clone_ghost: u.clone_ghost,
             presence: if u.presence.invisible() { Presence::default() } else { u.presence.clone() },
             activity: if u.presence.invisible() { None } else { self.hub.activities.get(&u.id).map(|a| a.clone()) },
+            lock_pub: u.lock.as_ref().map(|l| l.pub_key.clone()),
+            lock_vault: None,
         }
     }
 
@@ -88,6 +90,7 @@ impl Inner {
         p.presence = u.presence.clone();
         p.online = self.hub.is_online(&u.id);
         p.activity = self.hub.activities.get(&u.id).map(|a| a.clone());
+        p.lock_vault = u.lock.as_ref().map(|l| l.vault.clone());
         p
     }
 

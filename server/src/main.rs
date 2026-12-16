@@ -4,6 +4,7 @@ mod css;
 mod sig;
 mod error;
 mod media;
+mod media_store;
 mod models;
 mod push;
 mod routes;
@@ -91,6 +92,7 @@ async fn seed(state: &AppState) -> anyhow::Result<()> {
                 pending_links: None,
                 clone_ghost: false,
                 presence: Default::default(),
+                lock: None,
             };
             st.save_user(u).await?;
             routes::walls::ensure_wall(state, &id).await?;
@@ -297,7 +299,9 @@ async fn main() -> anyhow::Result<()> {
         .allow_credentials(true)
         .max_age(Duration::from_secs(3600));
 
-    let mut app = routes::api(state.clone()).nest_service("/uploads", ServeDir::new(cfg.data_dir.join("uploads")));
+    let mut app = routes::api(state.clone())
+        .route("/media/{file}", axum::routing::get(media_store::serve).with_state(state.clone()))
+        .nest_service("/uploads", ServeDir::new(cfg.data_dir.join("uploads")));
     if cfg.static_dir.join("index.html").exists() {
         tracing::info!("sirviendo frontend desde {}", cfg.static_dir.display());
         app = app.fallback_service(

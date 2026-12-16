@@ -165,7 +165,7 @@ export async function notifyMessage(m: Message, room: Room, users: Record<string
   const author = users[m.author_id];
   const name = author?.display_name || "Alguien";
   const title = room.kind === "group" ? `${name} en #${room.name}` : room.kind === "self" ? "Yo a Yo" : name;
-  const text = m.sec === "nokey" || m.sec === "bad" || !m.text ? (m.attachments?.length ? "📎 Archivo" : "🔒 Mensaje cifrado") : m.text;
+  const text = m.lock ? "🔐 Mensaje con clave" : m.sec === "nokey" || m.sec === "bad" || !m.text ? (m.attachments?.length ? "📎 Archivo" : "🔒 Mensaje cifrado") : m.text;
   const body = mode === "discreet" ? `Nuevo mensaje de ${name}` : text.slice(0, 180);
   lastNotified = { room: room.id, at: Date.now() };
 

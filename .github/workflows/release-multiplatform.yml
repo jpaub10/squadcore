@@ -201,6 +201,7 @@ jobs:
           # auto-actualización del APK (casilla "Permitir de esta fuente" + PackageInstaller)
           cp src-tauri/android/ScUpdater.kt "$(dirname "$MA")/ScUpdater.kt"
           cp src-tauri/android/ScFiles.kt "$(dirname "$MA")/ScFiles.kt"
+          cp src-tauri/android/ScCall.kt "$(dirname "$MA")/ScCall.kt"
           # notificaciones (Android 13+ pide permiso en tiempo de ejecución)
           MF=src-tauri/gen/android/app/src/main/AndroidManifest.xml
           grep -q POST_NOTIFICATIONS "$MF" || sed -i 's#<application#<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <application#' "$MF"
@@ -209,6 +210,9 @@ jobs:
           # instalar sus propias actualizaciones (Android 12+: sin confirmar)
           grep -q REQUEST_INSTALL_PACKAGES "$MF" || sed -i 's#<application#<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />\n    <application#' "$MF"
           grep -q ScInstallReceiver "$MF" || sed -i 's#</application>#    <receiver android:name=".ScInstallReceiver" android:exported="false" />\n        <receiver android:name=".ScUpdatedReceiver" android:exported="true">\n            <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>\n        </receiver>\n    </application>#' "$MF"
+          # llamadas en segundo plano: servicio en primer plano (micrófono), llamada entrante a pantalla completa, burbuja
+          grep -q FOREGROUND_SERVICE_MICROPHONE "$MF" || sed -i 's#<application#<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />\n    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />\n    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <application#' "$MF"
+          grep -q CallService "$MF" || sed -i 's#</application>#    <service android:name=".CallService" android:exported="false" android:foregroundServiceType="microphone" />\n    </application>#' "$MF"
           grep -n "uses-permission\|receiver" "$MF"
           grep -n "uses-permission" "$MF"
 

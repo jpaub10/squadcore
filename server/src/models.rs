@@ -66,6 +66,9 @@ pub struct User {
     pub clone_ghost: bool,
     #[serde(default)]
     pub presence: Presence,
+    /// 🔐 mensajes con clave: llave pública X25519 + bóveda (privada cifrada con la clave del usuario)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock: Option<LockKey>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -187,6 +190,22 @@ pub struct UserPublic {
     /// lo que está haciendo ahora (🎮 jugando / 🎵 escuchando), si lo comparte
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity: Option<Value>,
+    /// llave pública de mensajes con clave (la bóveda solo se envía a su dueño)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_pub: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_vault: Option<String>,
+}
+
+/// Llave de "mensajes con clave". `vault` = privada cifrada con PBKDF2(clave personal): el
+/// servidor no puede abrirla; solo la guarda para que el usuario la tenga en todos sus dispositivos.
+#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq)]
+pub struct LockKey {
+    pub pub_key: String,
+    #[serde(default)]
+    pub vault: String,
+    #[serde(default)]
+    pub at: i64,
 }
 
 /// Estado de presencia estilo Discord, con nombre/emoji/color elegidos por cada usuario.

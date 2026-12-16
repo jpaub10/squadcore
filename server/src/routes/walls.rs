@@ -19,7 +19,9 @@ use serde_json::{json, Value};
 static VISITS: Lazy<DashMap<String, i64>> = Lazy::new(DashMap::new);
 
 const KINDS: &[&str] = &["gif", "image", "text", "song", "mood", "counter", "topfriends", "guestbook", "sticker", "marquee", "identity"];
-const FRAMES: &[&str] = &["", "none", "glass", "thin", "polaroid", "pixel", "neon", "tape", "glitter", "window95"];
+const FRAMES: &[&str] = &[
+    "", "none", "glass", "thin", "polaroid", "pixel", "neon", "tape", "glitter", "window95", "gallery", "gold", "wood", "holo", "rgb", "film", "cyber", "stamp", "sticker", "crt", "sketch", "aurora",
+];
 const FITS: &[&str] = &["cover", "contain", "tile", "fixed"];
 const PATTERNS: &[&str] = &["none", "dots", "grid", "diagonal", "noise", "scanlines"];
 const GRADS: &[&str] = &["linear", "radial", "mesh"];
@@ -92,7 +94,7 @@ pub fn clean_background(b: WallBackground) -> WallBackground {
     });
     let image = if !legacy_img.is_empty() { legacy_img.clone() } else { sanitize::safe_url(&b.image) };
     // solo https o archivos propios (nada de http en claro)
-    let image = if image.starts_with("https://") || image.starts_with("/uploads/") { image } else { String::new() };
+    let image = if image.starts_with("https://") || image.starts_with("/uploads/") || image.starts_with("/media/") { image } else { String::new() };
     WallBackground {
         value: if b.kind == "color" || b.kind == "gradient" { sanitize::safe_css(&b.value) } else { String::new() },
         kind,

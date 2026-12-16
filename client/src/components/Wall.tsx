@@ -7,8 +7,9 @@ import { fmtRelative } from "../lib/util";
 import { Avatar } from "./Avatar";
 import CodeEditor from "./CodeEditor";
 import { downloadText, pickCssFile, wallTemplate } from "../lib/css-templates";
-import { safeUrl as safeHttpsUrl, scopeWallCss } from "../lib/css-sanitize";
+import { safeUrl as safeHttpsUrl, scopeWallCss } from "../lib/css-sanitize";
 import { Icon, withIcon } from "./Icon";
+import { prepareImage } from "../lib/image-prep";
 import {
   GRADIENT_PRESETS,
   NEUTRAL,
@@ -39,6 +40,18 @@ const FRAMES: [string, string][] = [
   ["tape", "Cinta adhesiva"],
   ["pixel", "Pixel"],
   ["glitter", "Glitter"],
+  ["gallery", "Galería (paspartú)"],
+  ["gold", "Dorado barroco"],
+  ["wood", "Madera"],
+  ["holo", "Holográfico"],
+  ["rgb", "Gamer RGB"],
+  ["film", "Tira de película"],
+  ["cyber", "Cyberpunk"],
+  ["stamp", "Estampilla"],
+  ["sticker", "Sticker"],
+  ["crt", "Monitor CRT"],
+  ["sketch", "Dibujado a mano"],
+  ["aurora", "Aurora"],
 ];
 const FONTS = ["", "comic", "pixel", "gothic", "typewriter", "script", "impact", "mono"];
 
@@ -164,7 +177,7 @@ function WallPage({ uid, editable }: { uid: string; editable: boolean }) {
       if (!f) return;
       try {
         toast("Subiendo…");
-        const a = await upload(f, "walls");
+        const a = await upload(new File([await prepareImage(f, 1600, 8 * 1024 * 1024)], "wall"), "walls");
         const ratio = a.width && a.height ? a.height / a.width : 1;
         addItem(a.kind === "gif" && kind === "image" ? "gif" : kind, a.url, { h: Math.round((kind === "sticker" ? 120 : 260) * ratio) });
       } catch (e) {
@@ -877,7 +890,7 @@ function BackgroundPanel({ bg, set }: { bg: WallBg; set: (b: WallBg) => void }) 
       if (!f) return;
       try {
         toast("Subiendo fondo…");
-        const a = await upload(f, "walls");
+        const a = await upload(new File([await prepareImage(f, 1600, 8 * 1024 * 1024)], "wall"), "walls");
         patch({ image: a.url, fit: a.kind === "gif" && bg.fit === "cover" ? "cover" : bg.fit || "cover" });
         toast("🖼️ Fondo listo (recuerda 💾 Guardar)");
       } catch (e) {

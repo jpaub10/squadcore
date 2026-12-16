@@ -1,15 +1,19 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { clean, stripTags } from "../lib/sanitize";
 import { editChat, errMsg, getState, loadMessages, loadUsers, loadReminders, openWall, sendChat, setState, toast, toggleMute, upsertMessage, useApp } from "../lib/store";
 import { attachmentSrc, openMessage } from "../lib/e2ee";
 import { playSfx } from "../lib/sounds";
+import { ChatCustomize } from "./ChatCustomize";
+import { RemoteMenu } from "./RemoteDesktop";
+import { LockedBubble, LockSetupModal } from "./Locked";
+import { hasLockKey, sealLocked } from "../lib/lockmsg";
 import { activityLine, presenceLabel } from "../lib/presence";
 import { changedKeys, resyncRoom, roomInfo, trustNewKey } from "../crypto/keyring";
 import { fingerprint } from "../crypto/core";
 import type { Attachment, BubbleStyle, CallCard, Message, ReminderCard, Room, User } from "../lib/types";
 import { joinVoice } from "../lib/voice";
-import { fmtDay, fmtRelative, fmtTime, hashColor, QUICK_EMOJIS, roomIcon, roomTitle } from "../lib/util";
+import { fmtDay, fmtRelative, fmtTime, hashColor, QUICK_EMOJIS, displayName, roomIcon, roomTitle } from "../lib/util";
 import { socket } from "../lib/ws";
 import { Avatar } from "./Avatar";
 import { GroupEditor } from "./Connections";
@@ -177,7 +181,7 @@ function Chat({ room }: { room: Room }) {
   }
 
   const subtitle = typers.length
-    ? `${typers.map((u) => users[u]?.display_name || "alguien").join(", ")} está escribiendo…`
+    ? `${typers.map((u) => displayName(users[u]) || "alguien").join(", ")} está escribiendo…`
     : room.kind === "dm" && other
       ? other.online
         ? [other.activity ? activityLine(other.activity) : other.presence?.kind && other.presence.kind !== "online" ? presenceLabel(true, other.presence) : "en línea", other.presence?.text]
@@ -187,8 +191,14 @@ function Chat({ room }: { room: Room }) {
       : room.kind === "self"
         ? "Chat privado Yo a Yo · solo tú lo ves"
         : room.topic;
+  const [customize, setCustomize] = useState(false);
+  const [remote, setRemote] = useState(false);
+  const cprefs = useApp((s) => s.prefs.chat?.[room.id]);
+  const chatVars = useMemo(() => ({ ...(cprefs?.mine ? { "--sc-mine": cprefs.mine, "--color-mine": cprefs.mine } : {}), ...(cprefs?.theirs ? { "--sc-theirs": cprefs.theirs, "--color-theirs": cprefs.theirs } : {}) }) as React.CSSProperties, [cprefs?.mine, cprefs?.theirs]);
   const headerActions: { icon: IconName; title: string; label: string; run: () => void; disabled?: boolean; spin?: boolean }[] = [
     { icon: "search", title: "Buscar en el chat", label: "Buscar en el chat", run: () => setSearch(search === null ? "" : null) },
+    { icon: "palette", title: "Personalizar este chat", label: "Personalizar chat", run: () => setCustomize(true) },
+    ...(room.kind === "dm" && other ? [{ icon: "monitor" as IconName, title: "Escritorio remoto", label: "Escritorio remoto", run: () => setRemote(true) }] : []),
     ...(room.kind !== "self"
       ? [
           {
@@ -347,7 +357,7 @@ function Chat({ room }: { room: Room }) {
         </div>
       )}
 
-      <div className="chat-stage chat-bg flex min-h-0 flex-1 flex-col">
+      <div className="chat-stage chat-bg flex min-h-0 flex-1 flex-col" style={chatVars}>
       <div className="chat-aurora" aria-hidden />
       <div className="chat-doodles" aria-hidden />
       <div ref={scroller} onScroll={onScroll} className="messages-box scroll-thin min-h-0 flex-1 overflow-y-auto px-2 py-3 md:px-6">
@@ -381,6 +391,7 @@ function Chat({ room }: { room: Room }) {
                 run={grouped ? (joinsNext ? "run-mid" : "run-end") : joinsNext ? "run-start" : ""}
                 fresh={m.ts > mountedAt.current}
                 highlight={search && search.length >= 2 ? search : ""}
+                rs={m.author_id === me.id && !m.bot ? readState(m, room, audience) : null}
                 onEdit={setEditing}
                 onSheet={setSheet}
               />
@@ -409,6 +420,8 @@ function Chat({ room }: { room: Room }) {
       </div>
 
       <Composer room={room} editing={editing} onDoneEdit={() => setEditing(null)} onStartEdit={setEditing} />
+      {customize && <ChatCustomize room={room} onClose={() => setCustomize(false)} />}
+      {remote && other && <RemoteMenu room={room} peer={other.id} onClose={() => setRemote(false)} />}
       {sheet && <ActionSheet m={sheet} me={me} onClose={() => setSheet(null)} onEdit={setEditing} room={room} />}
     </div>
   );
@@ -455,8 +468,24 @@ async function remove(m: Message) {
   }
 }
 
-function MessageRow(props: {
+/** ⚡ Una fila solo se vuelve a dibujar si cambia algo que muestra (no con cada "escribiendo…",
+ *  cambio de estado de un amigo o mensaje nuevo de otra fila). */
+const sameUser = (a?: User, b?: User) => a === b || (!!a && !!b && a.display_name === b.display_name && a.avatar_url === b.avatar_url && a.handle === b.handle && a.clone_ghost === b.clone_ghost);
+function rowEqual(a: RowProps, b: RowProps) {
+  if (a.m !== b.m || a.rs !== b.rs || a.style !== b.style || a.grouped !== b.grouped || a.run !== b.run || a.fresh !== b.fresh || a.highlight !== b.highlight) return false;
+  if (a.me.id !== b.me.id || a.me.role !== b.me.role || a.room.id !== b.room.id || a.room.kind !== b.room.kind || !sameUser(a.author, b.author)) return false;
+  if (a.users !== b.users) {
+    const ids = [...Object.values(a.m.reactions || {}).flat(), a.m.reply_to?.author_id].filter(Boolean) as string[];
+    if (ids.some((u) => !sameUser(a.users[u], b.users[u]))) return false;
+  }
+  return a.audience.length === b.audience.length;
+}
+type RowProps = Parameters<typeof MessageRowInner>[0];
+const MessageRow = memo(MessageRowInner, rowEqual);
+
+function MessageRowInner(props: {
   m: Message;
+  rs: ReturnType<typeof readState> | null;
   me: User;
   author?: User;
   users: Record<string, User>;
@@ -474,7 +503,7 @@ function MessageRow(props: {
   const mine = m.author_id === me.id && !m.bot;
   const [dx, setDx] = useState(0);
   const gesture = useRef<{ x: number; y: number; t: number; timer?: number; moved: boolean } | null>(null);
-  const name = author?.display_name || "Usuario";
+  const name = displayName(author) || "Usuario";
   const linear = style === "discord" || style === "terminal";
   const right = mine && !linear;
 
@@ -509,7 +538,8 @@ function MessageRow(props: {
     gesture.current = null;
   }
 
-  const rs = mine ? readState(m, room, props.audience) : null;
+  const rs = props.rs;
+  const quick = useApp((s) => s.prefs.chat?.[room.id]?.quick || "❤️");
   const ticks = rs && (
     <span className={`sc-ticks ml-0.5 text-[13px] ${rs === "all" ? "read" : "opacity-70"}`} title={rs === "all" ? "Leído" : rs === "some" ? "Leído por algunos" : "Enviado"}>
       <Icon name={rs === "sent" ? "check" : "check-all"} />
@@ -549,6 +579,7 @@ function MessageRow(props: {
       )}
       {m.card?.type === "reminder" && <ReminderCardView m={m} mine={m.author_id === me.id} />}
       {m.card?.type === "call" && <CallCardView c={m.card} room={room} meId={me.id} users={users} />}
+      {m.lock && <LockedBubble m={m} />}
       {m.text && m.card?.type !== "call" && <span className="msg-html break-words whitespace-pre-wrap" dangerouslySetInnerHTML={clean(html)} />}
     </>
   );
@@ -587,7 +618,7 @@ function MessageRow(props: {
       <button className="rounded px-1 hover:bg-panel2" title="Responder" onClick={() => setState({ replyTo: m })}>
         <Icon name="reply" />
       </button>
-      {mine && (
+      {mine && !m.lock && (
         <button className="rounded px-1 hover:bg-panel2" title="Editar" onClick={() => props.onEdit(m)}>
           <Icon name="edit" />
         </button>
@@ -601,6 +632,12 @@ function MessageRow(props: {
   );
 
   const gestureProps = {
+    // doble toque = reacción rápida (la de "Personalizar chat")
+    onDoubleClick: (e: React.MouseEvent) => {
+      if (m.deleted || (e.target as HTMLElement).closest("button, a, img, video, input")) return;
+      window.getSelection()?.removeAllRanges();
+      void react(m, quick);
+    },
     onPointerDown: down,
     onPointerMove: move,
     onPointerUp: up,
@@ -818,7 +855,7 @@ function ActionSheet({ m, me, onClose, onEdit }: { m: Message; me: User; room: R
           <button className="btn btn-ghost justify-start" onClick={() => (navigator.clipboard?.writeText(m.raw ?? stripTags(m.text)), toast("Copiado"), onClose())}>
             ⧉ Copiar texto
           </button>
-          {m.author_id === me.id && !m.bot && (
+          {m.author_id === me.id && !m.bot && !m.lock && (
             <button className="btn btn-ghost justify-start" onClick={() => (onEdit(m), onClose())}>
               <Icon name="edit" className="sc-lead" /> Editar
             </button>
@@ -840,6 +877,8 @@ function Composer({ room, editing, onDoneEdit, onStartEdit }: { room: Room; edit
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [emoji, setEmoji] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [lockSetup, setLockSetup] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
@@ -885,7 +924,15 @@ function Composer({ room, editing, onDoneEdit, onStartEdit }: { room: Room; edit
         onDoneEdit();
       } else {
         // se cifra en este dispositivo (texto, adjuntos y cita) antes de salir
-        await sendChat(room.id, t, getState().replyTo, files);
+        let body = t;
+        if (locked && t) {
+          // 🔐 doble capa: con las llaves de clave de cada uno + el E2EE normal del chat
+          const { wire, missing } = await sealLocked(t, room.members.filter((u) => u !== getState().me?.id));
+          if (missing.length && room.kind === "dm") throw new Error(`${users[missing[0]!]?.display_name || "Esa persona"} aún no creó su clave de mensajes secretos: pídele que la cree en Ajustes → Mensajes con clave.`);
+          if (missing.length) toast(`🔐 ${missing.length} persona(s) sin clave no podrán abrirlo`);
+          body = wire;
+        }
+        await sendChat(room.id, body, getState().replyTo, files);
         setState({ replyTo: null });
         socket.send({ type: "typing", room: room.id, active: false });
       }
@@ -976,10 +1023,21 @@ function Composer({ room, editing, onDoneEdit, onStartEdit }: { room: Room; edit
               sendFiles(files);
             }
           }}
-          placeholder={room.kind === "self" ? "Escribe una nota…" : "Mensaje"}
+          placeholder={locked ? "🔐 Mensaje con clave…" : room.kind === "self" ? "Escribe una nota…" : "Mensaje"}
           title="**negrita**, _cursiva_, `código`"
           className="composer-input"
         />
+        {!editing && (
+          <button
+            className={`pill-btn ${locked ? "bg-accent/25 text-accent" : ""}`}
+            onClick={() => (hasLockKey() ? setLocked(!locked) : setLockSetup(true))}
+            title={locked ? "Mensaje con clave: activado" : "Enviar como mensaje con clave 🔐"}
+            disabled={busy}
+          >
+            <Icon name={locked ? "lock" : "key"} />
+          </button>
+        )}
+        {lockSetup && <LockSetupModal onClose={() => setLockSetup(false)} onDone={() => (setLockSetup(false), setLocked(true))} />}
         <button className="pill-btn" onClick={() => fileRef.current?.click()} title="Adjuntar GIF/imagen" disabled={busy}>
           <Icon name="attach" />
         </button>

@@ -9,7 +9,9 @@ import { editMessage, openMessage, openMessages, openPreview, openReminders, pre
 import { generateReply, isAway, learn as cloneLearn, learnBatch, loadClone, peerKey, settings as cloneSettings, type Ctx } from "./clone";
 import { plainText } from "./markdown";
 import { stripTags } from "./sanitize";
-import { playSfx, setSoundDnd, soundPrefs } from "./sounds";
+import { playChatSound, playSfx, setSoundDnd, soundPrefs } from "./sounds";
+import { shouldPrefetch } from "./perf";
+import { setAliases } from "./util";
 import { loadTheme, type UiState } from "./theme-engine";
 import { DEFAULT_PREFS, type Message, type Prefs, type Reminder, type Role, type Room, type User } from "./types";
 
@@ -95,9 +97,11 @@ export function getState() {
 }
 export function setState(patch: Partial<AppState> | ((s: AppState) => Partial<AppState>)) {
   const p = typeof patch === "function" ? patch(state) : patch;
+  if (p.prefs && p.prefs.alias !== state.prefs.alias) setAliases(p.prefs.alias);
   state = { ...state, ...p };
   listeners.forEach((l) => l());
 }
+setAliases(state.prefs.alias);
 function subscribe(l: () => void) {
   listeners.add(l);
   return () => listeners.delete(l);
@@ -276,7 +280,7 @@ export async function loadMessages(roomId: string, before?: number) {
   if (res.messages.some((m) => m.sec === "bad" || m.sec === "nokey")) healRoom(roomId);
   // empezar a traer P2P las imágenes del historial que aún no están en este dispositivo
   const meId = getState().me?.id;
-  for (const m of res.messages.slice(-25)) if (m.author_id !== meId) prefetchAttachments(m);
+  if (shouldPrefetch()) for (const m of res.messages.slice(-25)) if (m.author_id !== meId) prefetchAttachments(m);
   setState((s) => {
     const prev = before ? s.messages[roomId] || [] : [];
     const seen = new Set(prev.map((m) => m.id));
@@ -350,7 +354,7 @@ export async function sendChat(roomId: string, text: string, replyTo: Message | 
   if (soundPrefs().chat) playSfx("send");
   const room = getState().rooms[roomId];
   const me = getState().me;
-  if (room && me && room.kind !== "self" && text) {
+  if (room && me && room.kind !== "self" && text && !m.lock) {
     // aprende cómo respondes EN ESTE CHAT: tu mensaje + lo último que te escribieron antes
     const list = getState().messages[roomId] || [];
     const prev = [...list].reverse().find((x) => x.id !== m.id && x.author_id !== me.id && !x.bot && x.raw);
@@ -386,7 +390,7 @@ export async function learnFromHistory(onProgress?: (done: number, total: number
     let beforeOther: Message | undefined;
     let prevMsg: Message | undefined;
     for (const m of all) {
-      if (!m.raw || m.deleted) continue;
+      if (!m.raw || m.deleted || m.lock) continue;
       if (m.author_id === me.id && !m.bot) {
         const fresh = lastOther && m.ts - lastOther.ts < 30 * 60_000;
         items.push({
@@ -418,7 +422,7 @@ export function cloneContext(roomId: string, incoming: string): Ctx | null {
   if (!me || !room) return null;
   const other = room.kind === "dm" ? room.members.find((u) => u !== me.id) : undefined;
   const history = (s.messages[roomId] || [])
-    .filter((m) => m.raw && !m.deleted)
+    .filter((m) => m.raw && !m.deleted && !m.lock)
     .slice(-15)
     .map((m) => ({ author: s.users[m.author_id]?.display_name || "Alguien", mine: m.author_id === me.id, text: plainText(m.raw || "") }));
   return {
@@ -455,7 +459,7 @@ function maybeCloneReply(m: Message) {
   const s = getState();
   const me = s.me;
   const room = s.rooms[m.room_id];
-  if (!me?.clone_enabled || !room || m.author_id === me.id || m.bot || m.sec !== "e2ee" || !m.raw) return;
+  if (!me?.clone_enabled || !room || m.author_id === me.id || m.bot || m.sec !== "e2ee" || !m.raw || m.lock) return;
   const mentioned = room.kind === "group" && cloneSettings().groups && m.raw.toLowerCase().includes(`@${me.handle.toLowerCase()}`);
   if (!(room.kind === "dm" || mentioned) || !isAway() || cloneBusy.has(room.id)) return;
   // anti-bucle: máx. 8 respuestas por chat cada 10 min (sigue la conversación, pero no sin fin)
@@ -523,7 +527,7 @@ async function onNewMessage(ev: any) {
   const s = getState();
   const m: Message = await openMessage(ev.message, s.users);
   upsertMessage(m);
-  if (m.author_id !== s.me?.id || m.bot) prefetchAttachments(m); // las imágenes P2P empiezan a llegar ya
+  if ((m.author_id !== s.me?.id || m.bot) && shouldPrefetch()) prefetchAttachments(m); // las imágenes P2P empiezan a llegar ya
   if (m.sec === "bad" || m.sec === "nokey") healRoom(m.room_id);
   if (ev.room?.last_msg) ev.room.last_preview = await openPreview({ ...s.rooms[m.room_id], ...ev.room }, s.users).catch(() => ev.room.last_preview);
       const room = getState().rooms[m.room_id];
@@ -548,13 +552,16 @@ async function onNewMessage(ev: any) {
       if (active && !mine) markRead(m.room_id);
   const st = getState();
   // 🃏 sonidos de mesa de póker (con la app a la vista; en segundo plano suena la notificación del sistema)
-  if (!mine && document.visibilityState === "visible" && st.me) {
+  // (escritorio: también con la ventana oculta en la bandeja)
+  if (!mine && (document.visibilityState === "visible" || isTauri) && st.me) {
     const mentioned = !!m.text && new RegExp(`@${st.me.handle}\\b`, "i").test(stripTags(m.text));
-    if (active) soundPrefs().chat && playSfx(mentioned ? "mention" : "receive");
-    else if (!(st.prefs.muted || []).includes(m.room_id) || mentioned) playSfx(mentioned ? "mention" : "notify");
+    const custom = st.prefs.chat?.[m.room_id]?.sound;
+    if (active) soundPrefs().chat && void playChatSound(custom, mentioned ? "mention" : "receive");
+    else if (!(st.prefs.muted || []).includes(m.room_id) || mentioned) void playChatSound(custom, mentioned ? "mention" : "notify");
+    if (st.prefs.chat?.[m.room_id]?.vibrate && !active) navigator.vibrate?.([60, 40, 60]);
   }
   // 🔕 No molestar: sin avisos locales (el servidor tampoco manda push)
-  if (st.me && st.me.presence?.kind !== "dnd") notifyMessage(m, getState().rooms[m.room_id] || room, st.users, st.me.id, st.prefs.notify || "detailed", st.prefs.muted || [], active).catch(() => {});
+  if (st.me && st.me.presence?.kind !== "dnd") notifyMessage(m, getState().rooms[m.room_id] || room, st.users, st.me.id, st.prefs.chat?.[m.room_id]?.hidePreview ? "discreet" : st.prefs.notify || "detailed", st.prefs.muted || [], active).catch(() => {});
   maybeCloneReply(m);
 }
 

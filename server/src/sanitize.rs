@@ -76,7 +76,7 @@ pub fn safe_url(u: &str) -> String {
     if u.len() > 1000 || u.chars().any(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '(' | ')' | '\\')) {
         return String::new();
     }
-    if u.starts_with("https://") || u.starts_with("http://") || u.starts_with("/uploads/") {
+    if u.starts_with("https://") || u.starts_with("http://") || u.starts_with("/uploads/") || u.starts_with("/media/") {
         u.to_string()
     } else {
         String::new()

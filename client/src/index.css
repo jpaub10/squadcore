@@ -674,3 +674,74 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .rec-dot { animation: none; }
 }
+
+/* 🖼️ Marcos del mural v2 (CSS puro: escalan con el elemento) */
+.frame-gallery { background: #f4f1ea; padding: 7%; border: 10px solid #1b1b1b; box-shadow: inset 0 0 0 1px #0002, inset 0 2px 6px #0003, 0 14px 30px -8px #000a; }
+.frame-gallery > img { box-shadow: inset 0 0 0 1px #0003, 0 1px 3px #0004; }
+.frame-gold {
+  padding: 14px;
+  background:
+    linear-gradient(135deg, #7a5a12, #f7e08a 18%, #b8862b 32%, #fff3b0 50%, #a8761f 68%, #f2d478 82%, #6d4c0e);
+  box-shadow: inset 0 0 0 2px #5a3e08, inset 0 0 0 5px #f9e7a0aa, inset 0 0 0 7px #6d4c0e, inset 0 0 14px 7px #0006, 0 16px 34px -10px #000c;
+  border-radius: 4px;
+}
+.frame-gold::after { content: ""; position: absolute; inset: 9px; border: 1px solid #fff6c8aa; pointer-events: none; box-shadow: 0 0 0 1px #5a3e0899; }
+.frame-wood {
+  padding: 12px;
+  background:
+    repeating-linear-gradient(92deg, #0000 0 6px, #0000000d 6px 7px, #0000 7px 15px),
+    repeating-linear-gradient(88deg, #6b3f1d 0 22px, #7c4a24 22px 31px, #5e3618 31px 44px),
+    #6b3f1d;
+  box-shadow: inset 0 0 0 1px #2d1708, inset 0 0 8px 3px #0007, inset 0 0 0 11px #0000, 0 12px 26px -8px #000b;
+  border-radius: 3px;
+}
+.frame-wood > img { box-shadow: 0 0 0 2px #2d1708, 0 2px 6px #000a; }
+.frame-holo { padding: 5px; border-radius: 14px; background: conic-gradient(from var(--holo, 0deg), #ff7ad9, #7afcff, #b2ff7a, #ffe27a, #ff7a7a, #c77aff, #ff7ad9); animation: holo-spin 6s linear infinite; box-shadow: 0 10px 30px -8px #c77aff88; }
+.frame-holo > img { border-radius: 10px; }
+.frame-holo::after { content: ""; position: absolute; inset: 5px; border-radius: 10px; pointer-events: none; background: linear-gradient(115deg, #0000 30%, #ffffff40 45%, #0000 60%); background-size: 250% 100%; animation: holo-shine 3.5s ease-in-out infinite; mix-blend-mode: overlay; }
+@property --holo { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes holo-spin { to { --holo: 360deg; } }
+@keyframes holo-shine { 0%, 100% { background-position: 120% 0; } 50% { background-position: -20% 0; } }
+.frame-rgb { padding: 3px; border-radius: 12px; background: conic-gradient(from var(--holo, 0deg), #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); animation: holo-spin 2.5s linear infinite; }
+.frame-rgb::before { content: ""; position: absolute; inset: -6px; z-index: -1; border-radius: 16px; background: inherit; filter: blur(14px); opacity: 0.75; }
+.frame-rgb > img { border-radius: 9px; background: #000; }
+.frame-film {
+  padding: 22px 6px;
+  background:
+    radial-gradient(circle at 50% 50%, #e8e3d6 0 3.4px, #0000 3.8px) 0 4px / 16px 14px repeat-x,
+    radial-gradient(circle at 50% 50%, #e8e3d6 0 3.4px, #0000 3.8px) 0 calc(100% - 4px) / 16px 14px repeat-x,
+    #121212;
+  box-shadow: 0 10px 24px -8px #000c;
+}
+.frame-film::after { content: "SQUAD 400  ▸ 24"; position: absolute; left: 10px; bottom: 2px; font: 700 8px/1 ui-monospace, monospace; letter-spacing: 0.12em; color: #f6a623; opacity: 0.85; }
+.frame-cyber { padding: 4px; background: linear-gradient(135deg, #fcee0a, #00f0ff); clip-path: polygon(0 14px, 14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%); filter: drop-shadow(0 0 8px #00f0ff88); }
+.frame-cyber > img { clip-path: polygon(0 11px, 11px 0, 100% 0, 100% calc(100% - 11px), calc(100% - 11px) 100%, 0 100%); }
+.frame-cyber::after { content: "// SQUAD"; position: absolute; right: 18px; top: -1px; padding: 0 6px; font: 700 9px/12px ui-monospace, monospace; background: #fcee0a; color: #000; }
+.frame-stamp {
+  padding: 12px;
+  background: #fbf7ee;
+  -webkit-mask: linear-gradient(#000 0 0) 6px 6px / calc(100% - 12px) calc(100% - 12px) no-repeat, radial-gradient(circle 6px at 6px 6px, #0000 98%, #000) -6px -6px / 16px 16px round;
+  mask: linear-gradient(#000 0 0) 6px 6px / calc(100% - 12px) calc(100% - 12px) no-repeat, radial-gradient(circle 6px at 6px 6px, #0000 98%, #000) -6px -6px / 16px 16px round;
+  filter: drop-shadow(0 6px 10px #0007);
+}
+.frame-stamp > img { box-shadow: inset 0 0 0 1px #0002; }
+.frame-sticker { padding: 7px; background: #fff; border-radius: 18px; box-shadow: 0 1px 0 1px #0001, 0 10px 18px -6px #000a; transform: rotate(-1.2deg); }
+.frame-sticker > img { border-radius: 12px; }
+.frame-sticker::after { content: ""; position: absolute; right: 0; bottom: 0; width: 28px; height: 28px; border-radius: 0 0 18px 0; background: linear-gradient(135deg, #0000 50%, #e9e9e9 50%, #fff 70%); box-shadow: -2px -2px 4px #0002; }
+.frame-crt { padding: 18px 18px 30px; border-radius: 22px; background: linear-gradient(160deg, #d9d4c5, #a9a392); box-shadow: inset 0 2px 0 #fff8, inset 0 -3px 6px #0004, 0 14px 30px -10px #000c; }
+.frame-crt > img { border-radius: 18px / 26px; box-shadow: inset 0 0 0 3px #222, 0 0 0 3px #555; filter: saturate(1.15) contrast(1.05); }
+.frame-crt::before { content: ""; position: absolute; inset: 18px 18px 30px; border-radius: 18px / 26px; pointer-events: none; z-index: 1; background: repeating-linear-gradient(0deg, #0000 0 2px, #0003 2px 3px), radial-gradient(ellipse at center, #0000 60%, #0007); }
+.frame-crt::after { content: ""; position: absolute; right: 22px; bottom: 11px; width: 7px; height: 7px; border-radius: 50%; background: #3f3; box-shadow: 0 0 6px #3f3; }
+.frame-sketch { padding: 6px; border: 3px solid currentColor; color: var(--sc-fg, #eee); border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px; box-shadow: 3px 4px 0 -1px #0006; }
+.frame-sketch > img { border-radius: 235px 12px 205px 12px / 12px 205px 12px 235px; }
+.frame-aurora { padding: 6px; border-radius: 20px; background: linear-gradient(120deg, #22d3ee55, #a855f755, #f472b655); backdrop-filter: blur(12px) saturate(1.4); border: 1px solid #ffffff40; box-shadow: 0 0 0 1px #0002, 0 18px 40px -14px #a855f7aa, inset 0 1px 0 #fff6; }
+.frame-aurora > img { border-radius: 15px; }
+@media (prefers-reduced-motion: reduce) { .frame-holo, .frame-holo::after, .frame-rgb { animation: none; } }
+.sc-lite .frame-holo, .sc-lite .frame-holo::after, .sc-lite .frame-rgb, .sc-lite .frame-glitter { animation: none; }
+.sc-lite .frame-rgb::before { display: none; }
+
+/* ⚡ modos de rendimiento */
+.sc-lite *, .sc-lite *::before, .sc-lite *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
+.sc-nofx .chat-aurora, .sc-nofx .chat-doodles { display: none !important; }
+.sc-noblur *, .sc-noblur *::before, .sc-noblur *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+.sc-perf-hud { position: fixed; left: 8px; bottom: 8px; z-index: 9999; pointer-events: none; padding: 3px 8px; border-radius: 6px; background: #000c; color: #7CFC9A; font: 11px/1.4 ui-monospace, monospace; }

@@ -1,9 +1,17 @@
 import type { Room, User } from "./types";
 
+/** Apodos que el usuario puso a sus contactos (Personalizar chat). */
+let aliases: Record<string, string> = {};
+export function setAliases(a: Record<string, string> | undefined) {
+  aliases = a || {};
+}
+export function displayName(u: User | undefined | null): string {
+  return (u && aliases[u.id]) || u?.display_name || "";
+}
 export function roomTitle(r: Room, users: Record<string, User>, meId?: string): string {
   if (r.kind === "dm") {
     const other = r.members.find((m) => m !== meId);
-    return (other && users[other]?.display_name) || "Chat directo";
+    return (other && (aliases[other] || users[other]?.display_name)) || "Chat directo";
   }
   if (r.kind === "group") return `#${r.name}`;
   return r.name;

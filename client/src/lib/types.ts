@@ -22,6 +22,9 @@ export interface User {
   restricted?: boolean;
   /** gemelo en modo fantasma discreto (sin 🤖 por mensaje) */
   clone_ghost?: boolean;
+  /** 🔐 llave pública de mensajes con clave (y, solo en mi perfil, mi bóveda cifrada) */
+  lock_pub?: string | null;
+  lock_vault?: string | null;
   /** estado elegido (online / idle / dnd / invisible, con nombre/emoji/color propios) */
   presence?: Presence;
   /** 🎮 jugando / 🎵 escuchando */
@@ -130,6 +133,8 @@ export interface Message {
   enc?: EncBlob | null;
   /** texto original (markdown) tras descifrar */
   raw?: string;
+  /** 🔐 contenido de un mensaje con clave (se abre con la clave personal) */
+  lock?: string;
   /** estado de seguridad: e2ee verificado, en claro (antiguo), sin llave o inválido */
   sec?: "e2ee" | "plain" | "nokey" | "bad";
 }
@@ -210,6 +215,25 @@ export interface Prefs {
   notify?: "detailed" | "discreet" | "off";
   /** estados propios: los 4 base (renombrables) + los que cree el usuario */
   statuses?: StatusDef[];
+  /** apodos que YO les pongo a mis contactos (solo los veo yo) */
+  alias?: Record<string, string>;
+  /** personalización por chat (sala → ajustes) */
+  chat?: Record<string, ChatPrefs>;
+}
+
+export interface ChatPrefs {
+  /** sonido al llegar un mensaje: "" = predeterminado, "none", un sonido de la app o "custom:<id>" */
+  sound?: string;
+  /** color de mis burbujas en este chat */
+  mine?: string;
+  /** color de las burbujas del otro */
+  theirs?: string;
+  /** ocultar el texto en las notificaciones de este chat */
+  hidePreview?: boolean;
+  /** reacción rápida (doble toque) */
+  quick?: string;
+  /** vibración propia (Android) */
+  vibrate?: boolean;
 }
 
 export interface StatusDef {

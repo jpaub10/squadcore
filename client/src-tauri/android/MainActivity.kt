@@ -38,5 +38,6 @@ class MainActivity : TauriActivity() {
     super.onWebViewCreate(webView)
     webView.addJavascriptInterface(ScUpdater(this, webView), "SCAndroid")
     webView.addJavascriptInterface(ScFiles(this), "SCFiles")
+    webView.addJavascriptInterface(ScCall(this, webView), "SCCall")
   }
 }

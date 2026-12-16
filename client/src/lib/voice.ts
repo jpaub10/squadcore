@@ -75,7 +75,45 @@ export interface VoiceSettings {
   volumes: Record<string, number>; // user_id → 0..1
   screenPreset: ScreenPreset;
   screenAudio: boolean;
+  // ---- avanzado (perfiles de llamada) ----
+  /** ganancia del micrófono 0..3 (1 = tal cual) */
+  micGain: number;
+  /** puerta de ruido en dB (-100 = apagada): por debajo, el micro se corta */
+  gateDb: number;
+  /** filtro de graves (corta zumbidos / golpes de escritorio < 90 Hz) */
+  highpass: boolean;
+  /** compresor: iguala voz fuerte y suave */
+  compressor: boolean;
+  /** bitrate de voz (kbps) */
+  voiceKbps: number;
+  /** corrección de pérdidas (Opus FEC) */
+  fec: boolean;
+  /** no enviar silencio (Opus DTX): ahorra datos */
+  dtx: boolean;
+  /** sensibilidad del indicador "hablando" (nivel 0..0.1) */
+  vadLevel: number;
+  /** volumen general de lo que escuchas 0..2 */
+  outVolume: number;
+  camHeight: number;
+  camFps: number;
+  /** 0 = automático */
+  camKbps: number;
+  codec: "auto" | "h264" | "vp8" | "vp9" | "av1";
+  degradation: "balanced" | "maintain-framerate" | "maintain-resolution";
+  mirror: boolean;
+  /** perfil activo (nombre) */
+  profile: string;
 }
+
+export type CallProfile = { name: string; builtin?: boolean; s: Partial<VoiceSettings> };
+export const PROFILE_KEYS = ["noiseSuppression", "echoCancellation", "autoGain", "micGain", "gateDb", "highpass", "compressor", "voiceKbps", "fec", "dtx", "vadLevel", "camHeight", "camFps", "camKbps", "codec", "degradation", "screenPreset"] as const;
+export const BUILTIN_PROFILES: CallProfile[] = [
+  { name: "Equilibrado", builtin: true, s: { noiseSuppression: true, echoCancellation: true, autoGain: true, micGain: 1, gateDb: -100, highpass: true, compressor: false, voiceKbps: 64, fec: true, dtx: true, camHeight: 720, camFps: 30, camKbps: 0, codec: "auto", degradation: "balanced" } },
+  { name: "Gaming (mínima CPU)", builtin: true, s: { noiseSuppression: true, echoCancellation: true, autoGain: true, micGain: 1, gateDb: -55, highpass: true, compressor: false, voiceKbps: 48, fec: true, dtx: true, camHeight: 480, camFps: 24, camKbps: 600, codec: "h264", degradation: "maintain-framerate", screenPreset: "game" } },
+  { name: "Alta fidelidad (podcast / música)", builtin: true, s: { noiseSuppression: false, echoCancellation: false, autoGain: false, micGain: 1, gateDb: -100, highpass: false, compressor: true, voiceKbps: 128, fec: false, dtx: false, camHeight: 1080, camFps: 30, camKbps: 2500, codec: "vp9", degradation: "maintain-resolution" } },
+  { name: "Conexión mala / datos móviles", builtin: true, s: { noiseSuppression: true, echoCancellation: true, autoGain: true, micGain: 1, gateDb: -50, highpass: true, compressor: false, voiceKbps: 24, fec: true, dtx: true, camHeight: 360, camFps: 15, camKbps: 300, codec: "vp8", degradation: "maintain-framerate", screenPreset: "smooth720" } },
+  { name: "Lugar ruidoso", builtin: true, s: { noiseSuppression: true, echoCancellation: true, autoGain: true, micGain: 1.2, gateDb: -42, highpass: true, compressor: true, voiceKbps: 48, fec: true, dtx: true } },
+];
 
 const DEFAULTS: VoiceSettings = {
   input: "",
@@ -91,6 +129,22 @@ const DEFAULTS: VoiceSettings = {
   volumes: {},
   screenPreset: "game",
   screenAudio: true,
+  micGain: 1,
+  gateDb: -100,
+  highpass: true,
+  compressor: false,
+  voiceKbps: 64,
+  fec: true,
+  dtx: true,
+  vadLevel: 0.018,
+  outVolume: 1,
+  camHeight: 720,
+  camFps: 30,
+  camKbps: 0,
+  codec: "auto",
+  degradation: "balanced",
+  mirror: true,
+  profile: "Equilibrado",
 };
 
 export interface VState {
@@ -192,7 +246,95 @@ function audioConstraints(): MediaTrackConstraints {
   };
 }
 
+let rawMic: MediaStream | null = null;
+let chain: { stop(): void } | null = null;
+
+/** Cadena de procesado del micro (solo si hace falta): filtro de graves → ganancia → compresor → puerta de ruido. */
+function processMic(raw: MediaStream): MediaStream {
+  const s = state.settings;
+  chain?.stop();
+  chain = null;
+  rawMic = raw;
+  if (!ctx || (s.micGain === 1 && s.gateDb <= -100 && !s.highpass && !s.compressor)) return raw;
+  try {
+    const src = ctx.createMediaStreamSource(raw);
+    let node: AudioNode = src;
+    if (s.highpass) {
+      const hp = ctx.createBiquadFilter();
+      hp.type = "highpass";
+      hp.frequency.value = 90;
+      hp.Q.value = 0.7;
+      node = node.connect(hp);
+    }
+    const gain = ctx.createGain();
+    gain.gain.value = s.micGain;
+    node = node.connect(gain);
+    if (s.compressor) {
+      const c = ctx.createDynamicsCompressor();
+      c.threshold.value = -24;
+      c.knee.value = 12;
+      c.ratio.value = 4;
+      c.attack.value = 0.004;
+      c.release.value = 0.2;
+      const makeup = ctx.createGain();
+      makeup.gain.value = 1.6;
+      node = node.connect(c).connect(makeup);
+    }
+    const gate = ctx.createGain();
+    node.connect(gate);
+    const dest = ctx.createMediaStreamDestination();
+    gate.connect(dest);
+    let timer = 0;
+    if (s.gateDb > -100) {
+      const an = ctx.createAnalyser();
+      an.fftSize = 512;
+      node.connect(an);
+      const buf = new Float32Array(an.fftSize);
+      let openUntil = 0;
+      const c = ctx;
+      timer = window.setInterval(() => {
+        an.getFloatTimeDomainData(buf);
+        let sum = 0;
+        for (const v of buf) sum += v * v;
+        const db = 20 * Math.log10(Math.sqrt(sum / buf.length) + 1e-9);
+        const now = performance.now();
+        if (db > s.gateDb) openUntil = now + 280;
+        const target = openUntil > now ? 1 : 0;
+        if (gate.gain.value !== target) gate.gain.setTargetAtTime(target, c.currentTime, target ? 0.004 : 0.05);
+      }, 15);
+    }
+    chain = {
+      stop: () => {
+        window.clearInterval(timer);
+        try {
+          src.disconnect();
+          gate.disconnect();
+        } catch {
+          /* */
+        }
+      },
+    };
+    const out = dest.stream;
+    out.getAudioTracks()[0]!.contentHint = "speech";
+    return out;
+  } catch {
+    return raw;
+  }
+}
+
 async function openMic(): Promise<MediaStream | null> {
+  const raw = await openRawMic();
+  return raw ? processMic(raw) : null;
+}
+function stopMic() {
+  chain?.stop();
+  chain = null;
+  rawMic?.getTracks().forEach((t) => t.stop());
+  rawMic = null;
+  mic?.getTracks().forEach((t) => t.stop());
+  mic = null;
+}
+async function openRawMic(): Promise<MediaStream | null> {
   try {
     return await navigator.mediaDevices.getUserMedia({ audio: audioConstraints(), video: false });
   } catch (e) {
@@ -288,8 +430,10 @@ class Peer {
   prefs() {
     const caps = RTCRtpReceiver.getCapabilities?.("video");
     if (!caps) return;
+    const want = state.settings.codec;
     const rank = (c: RTCRtpCodec) => {
       const m = c.mimeType.toLowerCase();
+      if (want !== "auto" && m === `video/${want}`) return -1;
       if (m === "video/h264") return /packetization-mode=1/.test(c.sdpFmtpLine || "") ? (/profile-level-id=42e01f/.test(c.sdpFmtpLine || "") ? 0 : 1) : 2;
       if (m === "video/vp8") return 3;
       if (m === "video/vp9") return 4;
@@ -335,18 +479,24 @@ class Peer {
       await t.sender.setParameters(p).catch(() => {});
     };
     const n = Math.max(1, Object.keys(peers).length);
+    const vs = state.settings;
     void set(this.tx[MID.mic], (e) => {
-      e.maxBitrate = 64_000;
+      e.maxBitrate = (vs.voiceKbps || 64) * 1000;
       e.priority = "high";
       e.networkPriority = "high";
     });
-    void set(this.tx[MID.cam], (e) => {
-      e.maxBitrate = n <= 2 ? 1_500_000 : n <= 4 ? 900_000 : 500_000;
-      e.maxFramerate = 30;
-      e.scaleResolutionDownBy = n <= 2 ? 1 : n <= 4 ? 1.5 : 2;
-      e.priority = "low";
-      e.networkPriority = "low";
-    });
+    void set(
+      this.tx[MID.cam],
+      (e) => {
+        const auto = n <= 2 ? 1_500_000 : n <= 4 ? 900_000 : 500_000;
+        e.maxBitrate = vs.camKbps ? Math.min(vs.camKbps * 1000, n <= 2 ? 1e9 : auto * 2) : auto;
+        e.maxFramerate = vs.camFps || 30;
+        e.scaleResolutionDownBy = n <= 2 ? 1 : n <= 4 ? 1.5 : 2;
+        e.priority = "low";
+        e.networkPriority = "low";
+      },
+      vs.degradation,
+    );
     const pr = SCREEN_PRESETS[state.settings.screenPreset];
     void set(
       this.tx[MID.screen],
@@ -433,7 +583,7 @@ class Peer {
   }
 
   applyOutput() {
-    const vol = state.deaf ? 0 : (state.settings.volumes[this.user] ?? 1);
+    const vol = state.deaf ? 0 : Math.min(1, (state.settings.volumes[this.user] ?? 1) * (state.settings.outVolume ?? 1));
     this.audio.volume = vol;
     this.sAudio.volume = vol;
     this.audio.muted = state.deaf;
@@ -491,7 +641,11 @@ function mungeOpus(sdp: string): string {
       const mid = /^a=mid:(\S+)/m.exec(sec)?.[1];
       const pt = /^a=rtpmap:(\d+) opus\/48000/im.exec(sec)?.[1];
       if (!pt) return sec;
-      const extra = mid === String(MID.sAudio) ? "stereo=1;sprop-stereo=1;maxaveragebitrate=128000;useinbandfec=1" : "useinbandfec=1;usedtx=1;maxaveragebitrate=64000;stereo=0";
+      const vs = state.settings;
+      const extra =
+        mid === String(MID.sAudio)
+          ? "stereo=1;sprop-stereo=1;maxaveragebitrate=128000;useinbandfec=1"
+          : `useinbandfec=${vs.fec ? 1 : 0};usedtx=${vs.dtx ? 1 : 0};maxaveragebitrate=${(vs.voiceKbps || 64) * 1000};stereo=0`;
       const re = new RegExp(`^a=fmtp:${pt} (.*)$`, "m");
       if (re.test(sec)) {
         return sec.replace(re, (_l, params: string) => {
@@ -587,7 +741,7 @@ function vadTick() {
   const now = Date.now();
   const sp: Record<string, boolean> = {};
   const check = (vid: string, lv: number) => {
-    if (lv > 0.018) holdUntil[vid] = now + 350;
+    if (lv > (state.settings.vadLevel || 0.018)) holdUntil[vid] = now + 350;
     sp[vid] = (holdUntil[vid] || 0) > now;
   };
   check(myVid, micLive() ? level(localAnalyser) : 0);
@@ -716,8 +870,7 @@ async function roomKind(room: string): Promise<string> {
 }
 
 function stopLocal() {
-  mic?.getTracks().forEach((t) => t.stop());
-  mic = null;
+  stopMic();
   state.localCam?.getTracks().forEach((t) => t.stop());
   state.localScreen?.getTracks().forEach((t) => t.stop());
   localAnalyser = null;
@@ -780,7 +933,12 @@ export async function toggleCamera() {
   } else {
     try {
       const s = await navigator.mediaDevices.getUserMedia({
-        video: { deviceId: state.settings.camera ? { exact: state.settings.camera } : undefined, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } },
+        video: {
+          deviceId: state.settings.camera ? { exact: state.settings.camera } : undefined,
+          width: { ideal: Math.round(((state.settings.camHeight || 720) * 16) / 9) },
+          height: { ideal: state.settings.camHeight || 720 },
+          frameRate: { ideal: state.settings.camFps || 30, max: state.settings.camFps || 30 },
+        },
       });
       const t = s.getVideoTracks()[0];
       if (t) t.contentHint = "motion";
@@ -847,9 +1005,16 @@ export function saveSettings(patch: Partial<VoiceSettings>) {
   const settings = { ...state.settings, ...patch };
   localStorage.setItem("sc_voice", JSON.stringify(settings));
   set({ settings });
-  const audioChanged = ["input", "noiseSuppression", "echoCancellation", "autoGain"].some((k) => k in patch);
+  const audioChanged = ["input", "noiseSuppression", "echoCancellation", "autoGain", "micGain", "gateDb", "highpass", "compressor"].some((k) => k in patch);
+  if (["voiceKbps", "camKbps", "camFps", "degradation"].some((k) => k in patch)) Object.values(peers).forEach((p) => p.tune());
+  if (("fec" in patch || "dtx" in patch || "codec" in patch) && state.current)
+    Object.values(peers).forEach((p) => {
+      if ("codec" in patch) p.prefs();
+      if (p.initiator) void p.offer();
+    });
+  if (("camHeight" in patch || "camFps" in patch) && state.localCam) void toggleCamera().then(() => toggleCamera());
   if (audioChanged && state.current) void reopenMic();
-  if ("output" in patch || "volumes" in patch) Object.values(peers).forEach((p) => p.applyOutput());
+  if ("output" in patch || "volumes" in patch || "outVolume" in patch) Object.values(peers).forEach((p) => p.applyOutput());
   if ("mode" in patch) {
     set({ pttDown: false });
     applyMicGate();
@@ -860,9 +1025,13 @@ export function saveSettings(patch: Partial<VoiceSettings>) {
 }
 
 async function reopenMic() {
-  const n = await openMic();
-  if (!n) return;
-  mic?.getTracks().forEach((t) => t.stop());
+  const raw = await openRawMic();
+  if (!raw) return;
+  const oldRaw = rawMic;
+  const oldMic = mic;
+  const n = processMic(raw);
+  if (oldMic !== oldRaw) oldMic?.getTracks().forEach((t) => t.stop());
+  oldRaw?.getTracks().forEach((t) => t.stop());
   mic = n;
   localAnalyser = analyserFor(n);
   applyMicGate();

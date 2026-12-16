@@ -6,8 +6,11 @@ import { errMsg, logout, setState, setView, toast, updatePrefs, useApp } from ".
 import type { BubbleStyle, ThemeId } from "../lib/types";
 import { fmtRelative } from "../lib/util";
 import { CloneStudio } from "./CloneStudio";
+import { prepareImage } from "../lib/image-prep";
 import { NotifyPanel } from "./NotifyPanel";
 import { SoundPanel } from "./SoundPanel";
+import { LockPanel } from "./LockPanel";
+import { PerfPanel } from "./PerfPanel";
 import { StatusSettings } from "./StatusSettings";
 import { RecordingsPanel } from "./RecordingsPanel";
 import { authKey } from "../crypto/identity";
@@ -59,7 +62,9 @@ export default function Settings() {
 
   async function avatar(f: File) {
     try {
-      const a = await upload(f, "avatars");
+      // foto de perfil: 512 px (GIF animado hasta 4 MB)
+      const img = await prepareImage(f, 512, 4 * 1024 * 1024);
+      const a = await upload(new File([img], "avatar", { type: img.type || f.type }), "avatars");
       await saveProfile({ avatar_url: a.url });
     } catch (e) {
       toast(errMsg(e));
@@ -207,12 +212,20 @@ export default function Settings() {
         <StatusSettings />
       </Section>
 
+      <Section title="⚡ Rendimiento">
+        <PerfPanel />
+      </Section>
+
       <Section title="🃏 Sonidos">
         <SoundPanel />
       </Section>
 
       <Section title="📼 Grabaciones de llamadas">
         <RecordingsPanel />
+      </Section>
+
+      <Section title="🔐 Mensajes con clave">
+        <LockPanel />
       </Section>
 
       <Section title="🔒 Cifrado de extremo a extremo">

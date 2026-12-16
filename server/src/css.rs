@@ -401,6 +401,11 @@ pub fn safe_url(u: &str) -> Option<String> {
         let host_ok = !h.is_empty() && h.contains('.') && h.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') && !h.starts_with('.') && port.chars().all(|c| c.is_ascii_digit());
         return host_ok.then(|| u.to_string());
     }
+    if let Some(rest) = u.strip_prefix("/media/") {
+        if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '.') && !u.contains("..") {
+            return Some(u.to_string());
+        }
+    }
     if u.starts_with("/uploads/") && u[9..].chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/')) && !u.contains("..") {
         return Some(u.to_string());
     }

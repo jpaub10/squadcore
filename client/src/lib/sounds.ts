@@ -17,6 +17,8 @@ export type Sfx = "send" | "receive" | "mention" | "react" | "join" | "leave" | 
 
 export interface SoundPrefs {
   on: boolean;
+  /** "mesa" = fichas y cartas realistas · "retro" = póker de celular clásico (8 bits) */
+  pack?: "mesa" | "retro";
   volume: number; // 0..1
   /** sonidos de mensajes del chat abierto */
   chat: boolean;
@@ -190,6 +192,7 @@ export function playSfx(s: Sfx, force = false) {
   if (!c || !master) return;
   master.gain.value = p.volume;
   const t = c.currentTime + 0.01;
+  if (p.pack === "retro") return retro(s, t);
   switch (s) {
     case "send":
       chip(t, 1, 0.9);
@@ -248,6 +251,96 @@ export function playSfx(s: Sfx, force = false) {
   }
 }
 
+// ---------------- paquete "clásico de celular" ----------------
+// Pitidos de onda cuadrada muy cortos y ruido "crujiente" de baja resolución, como los juegos de
+// cartas de los teléfonos de los 2000 (sonido original, hecho aquí).
+function beep(t: number, f: number, d: number, vol = 0.18, type: OscillatorType = "square", slide = 0) {
+  const c = ctx!;
+  const o = c.createOscillator();
+  o.type = type;
+  o.frequency.setValueAtTime(f, t);
+  if (slide) o.frequency.linearRampToValueAtTime(f + slide, t + d);
+  const g = c.createGain();
+  g.gain.setValueAtTime(vol, t);
+  g.gain.setValueAtTime(vol, t + d * 0.7);
+  g.gain.linearRampToValueAtTime(0.0001, t + d);
+  o.connect(g).connect(master!);
+  o.start(t);
+  o.stop(t + d + 0.01);
+}
+function crunch(t: number, d: number, f = 2400, vol = 0.3) {
+  const c = ctx!;
+  const n = c.createBufferSource();
+  n.buffer = noiseBuf;
+  n.playbackRate.value = 0.25; // "baja resolución"
+  const bp = c.createBiquadFilter();
+  bp.type = "bandpass";
+  bp.frequency.value = f;
+  bp.Q.value = 2;
+  const g = c.createGain();
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  n.connect(bp).connect(g).connect(master!);
+  n.start(t, Math.random() * 0.5, d + 0.02);
+}
+function retro(s: Sfx, t: number) {
+  const chipR = (x: number, f = 1) => {
+    crunch(x, 0.03, 3000 * f, 0.35);
+    beep(x, 1568 * f, 0.025, 0.08);
+  };
+  switch (s) {
+    case "send":
+      chipR(t);
+      break;
+    case "receive":
+      chipR(t, 0.9);
+      chipR(t + 0.07, 1.05);
+      break;
+    case "mention":
+      crunch(t, 0.06, 1800, 0.25);
+      beep(t + 0.07, 988, 0.05);
+      beep(t + 0.13, 1319, 0.08);
+      break;
+    case "notify":
+      crunch(t, 0.05, 1800, 0.25);
+      beep(t + 0.06, 1175, 0.06);
+      break;
+    case "react":
+      for (let i = 0; i < 3; i++) chipR(t + i * 0.05, 1 + i * 0.08);
+      break;
+    case "join":
+      for (let i = 0; i < 8; i++) crunch(t + i * 0.035, 0.03, 1500 + i * 150, 0.2);
+      beep(t + 0.32, 784, 0.06);
+      beep(t + 0.39, 1047, 0.1);
+      break;
+    case "leave":
+      beep(t, 784, 0.07);
+      beep(t + 0.08, 523, 0.12);
+      break;
+    case "mute":
+      beep(t, 440, 0.05);
+      break;
+    case "unmute":
+      beep(t, 880, 0.05);
+      break;
+    case "ring":
+      // "all-in" de celular: arpegio + fichas
+      [523, 659, 784, 1047, 784, 1047].forEach((f, i) => beep(t + i * 0.09, f, 0.08, 0.16));
+      for (let i = 0; i < 4; i++) chipR(t + 0.6 + i * 0.05, 0.95 + i * 0.05);
+      break;
+    case "dial":
+      beep(t, 698, 0.12, 0.1, "square");
+      break;
+    case "error":
+      beep(t, 196, 0.16, 0.2, "square", -60);
+      break;
+    case "rec":
+      beep(t, 1568, 0.06, 0.12, "triangle");
+      beep(t + 0.08, 2093, 0.2, 0.1, "triangle");
+      break;
+  }
+}
+
 /** Repite un sonido cada `ms` (timbres). Devuelve la función para pararlo. */
 export function loopSfx(s: Sfx, ms: number, force = true): () => void {
   playSfx(s, force);
@@ -256,4 +349,73 @@ export function loopSfx(s: Sfx, ms: number, force = true): () => void {
     playSfx(s, force);
   }, ms);
   return () => window.clearInterval(id);
+}
+
+// ---------------- sonidos por chat (Personalizar chat) ----------------
+export const SFX_CHOICES: [string, string][] = [
+  ["", "Predeterminado"],
+  ["receive", "Fichas"],
+  ["notify", "Carta + ficha"],
+  ["mention", "Carta volteada"],
+  ["react", "Ficha girando"],
+  ["join", "Barajada"],
+  ["ring", "All-in"],
+  ["rec", "Campanita del crupier"],
+  ["none", "Ninguno"],
+];
+
+// sonidos propios del usuario (archivo de audio guardado en este dispositivo)
+function customDb(): Promise<IDBDatabase> {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open("sc-sounds", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("s");
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+export async function saveCustomSound(file: File): Promise<string> {
+  if (file.size > 1024 * 1024) throw new Error("El sonido pesa demasiado (máx. 1 MB)");
+  if (!/^audio\//.test(file.type)) throw new Error("Elige un archivo de audio (mp3, ogg, wav…)");
+  const id = `custom:${Date.now().toString(36)}`;
+  const db = await customDb();
+  await new Promise((res, rej) => {
+    const t = db.transaction("s", "readwrite");
+    t.objectStore("s").put({ name: file.name, blob: file }, id);
+    t.oncomplete = res;
+    t.onerror = () => rej(t.error);
+  });
+  return id;
+}
+const decoded = new Map<string, AudioBuffer>();
+async function customBuffer(id: string): Promise<AudioBuffer | null> {
+  if (decoded.has(id)) return decoded.get(id)!;
+  const db = await customDb();
+  const rec = await new Promise<{ blob: Blob } | undefined>((res) => {
+    const g = db.transaction("s").objectStore("s").get(id);
+    g.onsuccess = () => res(g.result);
+    g.onerror = () => res(undefined);
+  });
+  const c = ac();
+  if (!rec || !c) return null;
+  const buf = await c.decodeAudioData(await rec.blob.arrayBuffer()).catch(() => null);
+  if (buf) decoded.set(id, buf);
+  return buf;
+}
+
+/** Sonido de un chat concreto ("" = el normal). */
+export async function playChatSound(choice: string | undefined, fallback: Sfx, force = false) {
+  if (choice === "none") return;
+  if (!choice) return playSfx(fallback, force);
+  if (!choice.startsWith("custom:")) return playSfx(choice as Sfx, force);
+  const p = soundPrefs();
+  if (!p.on || (dnd && !force)) return;
+  const buf = await customBuffer(choice);
+  const c = ac();
+  if (!buf || !c || !master) return playSfx(fallback, force);
+  master.gain.value = p.volume;
+  const s = c.createBufferSource();
+  s.buffer = buf;
+  s.connect(master);
+  s.start();
+  s.stop(c.currentTime + Math.min(buf.duration, 4));
 }
