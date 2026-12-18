@@ -373,7 +373,9 @@ object ScNotif {
   const val CH_ONGOING = "sc_call_ongoing"
   const val CH_RING = "sc_call_ring2"
   const val CH_MSG = "sc_msgs"
-  const val CH_LISTEN = "sc_listen"
+  /** canal nuevo y silencioso: el ajuste de un canal ya creado NO se puede cambiar, por eso se cambia el id */
+  const val CH_LISTEN = "sc_listen_quiet"
+  private const val CH_LISTEN_OLD = "sc_listen"
   const val ID_ONGOING = 7101
   const val ID_LISTEN = 7103
   const val KEY_REPLY = "sc_reply"
@@ -407,7 +409,11 @@ object ScNotif {
     val msg = NotificationChannel(CH_MSG, "Mensajes (app cerrada)", NotificationManager.IMPORTANCE_HIGH)
     msg.lockscreenVisibility = Notification.VISIBILITY_PRIVATE
     nm.createNotificationChannel(msg)
-    val listen = NotificationChannel(CH_LISTEN, "Conexión en segundo plano", NotificationManager.IMPORTANCE_MIN)
+    // migración: si la persona ya había bloqueado el canal viejo, el nuevo nace bloqueado también
+    val old = try { nm.getNotificationChannel(CH_LISTEN_OLD) } catch (_: Exception) { null }
+    val blocked = old?.importance == NotificationManager.IMPORTANCE_NONE
+    if (old != null) try { nm.deleteNotificationChannel(CH_LISTEN_OLD) } catch (_: Exception) {}
+    val listen = NotificationChannel(CH_LISTEN, "Conexión en segundo plano", if (blocked) NotificationManager.IMPORTANCE_NONE else NotificationManager.IMPORTANCE_MIN)
     listen.setShowBadge(false)
     listen.setSound(null, null)
     listen.enableVibration(false)

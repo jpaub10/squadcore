@@ -6,6 +6,15 @@ Las apps se actualizan solas (web, escritorio y, en Android, tras activar una ca
 <!-- Formato: "## vX.Y.Z — AAAA-MM-DD" + un resumen en cursiva + viñetas. La app y las notas de
      cada Release de GitHub leen este archivo: mantenlo así para que se vea bien en todos lados. -->
 
+## v1.12.1 — 2026-12-18
+
+_Android: el aviso «Lista para recibir llamadas» ahora sí queda en silencio en los teléfonos que ya tenían la app._
+
+- 🤫 **Aviso de segundo plano silencioso**: Android no deja cambiar un canal de notificación ya creado,
+  así que los ajustes «sin sonido / sin vibración» de la versión anterior no llegaban a quien ya tenía
+  la app. Ahora se usa un canal nuevo, de importancia mínima, sin sonido, vibración, luz ni globo, y se
+  borra el viejo. Si lo habías bloqueado, sigue bloqueado.
+
 ## v1.12.0 — 2026-12-18
 
 _Cine en grupo, audio que cuida tus oídos, notificaciones agrupadas con respuesta rápida y permisos en un toque._
