@@ -6,6 +6,23 @@ Las apps se actualizan solas (web, escritorio y, en Android, tras activar una ca
 <!-- Formato: "## vX.Y.Z — AAAA-MM-DD" + un resumen en cursiva + viñetas. La app y las notas de
      cada Release de GitHub leen este archivo: mantenlo así para que se vea bien en todos lados. -->
 
+## v1.10.0 — 2026-12-18
+
+_Enlaces que se abren con un toque, compartir a SquadCore desde Instagram y otras apps, y pantalla compartida nítida que ya no se sale de pantalla completa._
+
+- 🔗 **Enlaces clickeables** en mensajes, temas de grupo y bios (también los que empiezan con
+  `www.`). En la app de PC y de Android se abren en tu navegador, sin cerrar SquadCore. Los enlaces
+  peligrosos (`javascript:`, `data:`) nunca se activan.
+- 📤 **Compartir con SquadCore**: desde Instagram, Reels, la galería o el navegador, toca
+  «Compartir» → SquadCore y elige **a qué chat o grupo** enviarlo. Funciona en la app de Android y en
+  la web instalada en el teléfono. Se pueden enviar texto, enlaces e imágenes (los videos aún no se
+  adjuntan: se envía el enlace).
+- 🖥️ **Arreglo**: la pantalla compartida ya no se sale de pantalla completa al hacer doble clic o
+  cuando alguien habla. Nuevo botón ⛶ para entrar y salir.
+- ✨ **Pantalla compartida nítida**: el texto se lee. Nuevas calidades **720p 30 FPS**,
+  **1080p 30 FPS** (la de por defecto) y **1080p 60 FPS**, y puedes **cambiar la calidad mientras
+  transmites** desde los controles de la llamada.
+
 ## v1.9.0 — 2026-12-16
 
 _Rifas en los chats, medallas de amistad, sonidos de notificación a tu gusto, pantalla compartida a pantalla completa, compartir pantalla desde el teléfono y llamadas que por fin llegan con la app cerrada en Android (Samsung incluido)._
