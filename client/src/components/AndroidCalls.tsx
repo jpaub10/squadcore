@@ -51,7 +51,7 @@ export function AndroidCallsPanel() {
         />
         Recibir llamadas y mensajes con la app cerrada
       </label>
-      <p className="text-xs text-mute">Deja un aviso pequeño y silencioso («Lista para recibir llamadas»); puedes ocultarlo manteniéndolo presionado. Gasta muy poca batería.</p>
+      <p className="text-xs text-mute">Funciona sin mostrar ningún aviso fijo en la barra (Android 9 o superior). Gasta muy poca batería.</p>
       <Row ok={s.listening || !on} label="Escuchando en segundo plano" hint={on ? "Se conecta solo al abrir la app y al encender el teléfono." : "Desactivado"} fix={() => setBgListen(true)} btn="Activar" />
       <Row ok={s.notif} label="Notificaciones" hint="Sin esto no aparece nada." fix={() => B.askNotif?.()} btn="Permitir" />
       <Row ok={s.fsi} label="Llamada a pantalla completa" hint="Para que la llamada ocupe la pantalla con el teléfono bloqueado." fix={() => B.openFsiSettings?.()} btn="Permitir" />

@@ -2267,7 +2267,7 @@ dependencies = [
 
 [[package]]
 name = "squadcore-server"
-version = "1.12.1"
+version = "1.12.2"
 dependencies = [
  "aes-gcm",
  "ammonia",

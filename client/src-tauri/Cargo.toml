@@ -1,6 +1,6 @@
 [package]
 name = "squadcore"
-version = "1.12.1"
+version = "1.12.2"
 description = "SquadCore — chat privado multiplataforma"
 authors = ["SquadCore"]
 license = ""

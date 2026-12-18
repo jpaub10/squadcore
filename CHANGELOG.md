@@ -6,6 +6,15 @@ Las apps se actualizan solas (web, escritorio y, en Android, tras activar una ca
 <!-- Formato: "## vX.Y.Z — AAAA-MM-DD" + un resumen en cursiva + viñetas. La app y las notas de
      cada Release de GitHub leen este archivo: mantenlo así para que se vea bien en todos lados. -->
 
+## v1.12.2 — 2026-12-18
+
+_Android: adiós definitivo al aviso «Lista para recibir llamadas»._
+
+- 🙈 **Sin aviso fijo**: en Android 9 o superior el servicio que recibe llamadas con la app cerrada ya
+  no muestra ninguna notificación en la barra ni en la cortina; las llamadas y los mensajes siguen
+  llegando igual. Si algún día quieres verlo, actívalo en Ajustes del teléfono → SquadCore →
+  Notificaciones → «Conexión en segundo plano». (Android 8 lo sigue necesitando: queda mínimo y silencioso.)
+
 ## v1.12.1 — 2026-12-18
 
 _Android: el aviso «Lista para recibir llamadas» ahora sí queda en silencio en los teléfonos que ya tenían la app._

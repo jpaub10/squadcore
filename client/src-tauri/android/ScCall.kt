@@ -373,9 +373,15 @@ object ScNotif {
   const val CH_ONGOING = "sc_call_ongoing"
   const val CH_RING = "sc_call_ring2"
   const val CH_MSG = "sc_msgs"
-  /** canal nuevo y silencioso: el ajuste de un canal ya creado NO se puede cambiar, por eso se cambia el id */
-  const val CH_LISTEN = "sc_listen_quiet"
-  private const val CH_LISTEN_OLD = "sc_listen"
+  /**
+   * Canal del aviso del servicio que escucha llamadas con la app cerrada.
+   * Android 9+: canal OCULTO (IMPORTANCE_NONE) → el servicio sigue vivo y las llamadas llegan, pero el aviso
+   * «Lista para recibir llamadas» no aparece en la barra ni en la cortina. Android 8 muestra en su lugar un
+   * aviso del sistema «se está ejecutando», así que ahí se queda el canal mínimo y silencioso.
+   * (El ajuste de un canal ya creado NO se puede cambiar: por eso cada cambio usa un id nuevo.)
+   */
+  val CH_LISTEN: String get() = if (Build.VERSION.SDK_INT >= 28) "sc_listen_hidden" else "sc_listen_quiet"
+  private val CH_LISTEN_OLD = listOf("sc_listen", "sc_listen_quiet")
   const val ID_ONGOING = 7101
   const val ID_LISTEN = 7103
   const val KEY_REPLY = "sc_reply"
@@ -409,17 +415,19 @@ object ScNotif {
     val msg = NotificationChannel(CH_MSG, "Mensajes (app cerrada)", NotificationManager.IMPORTANCE_HIGH)
     msg.lockscreenVisibility = Notification.VISIBILITY_PRIVATE
     nm.createNotificationChannel(msg)
-    // migración: si la persona ya había bloqueado el canal viejo, el nuevo nace bloqueado también
-    val old = try { nm.getNotificationChannel(CH_LISTEN_OLD) } catch (_: Exception) { null }
-    val blocked = old?.importance == NotificationManager.IMPORTANCE_NONE
-    if (old != null) try { nm.deleteNotificationChannel(CH_LISTEN_OLD) } catch (_: Exception) {}
-    val listen = NotificationChannel(CH_LISTEN, "Conexión en segundo plano", if (blocked) NotificationManager.IMPORTANCE_NONE else NotificationManager.IMPORTANCE_MIN)
+    // migración: borrar los canales viejos del aviso (el actual se conserva tal cual lo dejó la persona)
+    for (id in CH_LISTEN_OLD) {
+      if (id == CH_LISTEN) continue
+      try { if (nm.getNotificationChannel(id) != null) nm.deleteNotificationChannel(id) } catch (_: Exception) {}
+    }
+    val hidden = Build.VERSION.SDK_INT >= 28
+    val listen = NotificationChannel(CH_LISTEN, "Conexión en segundo plano", if (hidden) NotificationManager.IMPORTANCE_NONE else NotificationManager.IMPORTANCE_MIN)
     listen.setShowBadge(false)
     listen.setSound(null, null)
     listen.enableVibration(false)
     listen.enableLights(false)
     listen.lockscreenVisibility = Notification.VISIBILITY_SECRET
-    listen.description = "Aviso fijo necesario para recibir llamadas con la app cerrada. Puedes ocultarlo."
+    listen.description = if (hidden) "Oculto: SquadCore escucha llamadas con la app cerrada sin mostrar ningún aviso. Actívalo solo si quieres verlo." else "Aviso fijo necesario para recibir llamadas con la app cerrada. Puedes ocultarlo."
     nm.createNotificationChannel(listen)
   }
 
