@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, mediaUrl, upload } from "../lib/api";
 import { clean, safeCss, stripTags } from "../lib/sanitize";
-import { errMsg, openDm, openWall, toast, useApp } from "../lib/store";
+import { errMsg, openDm, openWall, toast, useApp, wallBack, wallBackTarget } from "../lib/store";
 import type { GuestbookEntry, User, Wall, WallItem } from "../lib/types";
 import { fmtRelative } from "../lib/util";
 import { Avatar } from "./Avatar";
@@ -81,6 +81,7 @@ export default function WallView() {
 function WallPage({ uid, editable }: { uid: string; editable: boolean }) {
   const users = useApp((s) => s.users);
   const friends = useApp((s) => s.friends.friends);
+  const backRoom = useApp((s) => wallBackTarget(s));
   const [data, setData] = useState<WallData | null>(null);
   const [wall, setWall] = useState<Wall | null>(null);
   const [edit, setEdit] = useState(false);
@@ -212,7 +213,15 @@ function WallPage({ uid, editable }: { uid: string; editable: boolean }) {
     <div className="flex h-full min-h-0 flex-col">
       <WallStyle css={wall.css || ""} ownerId={owner.id} />
       <header className="flex flex-wrap items-center gap-2 border-b border-line bg-panel px-3 py-2">
-        <button className="text-xl md:hidden" onClick={() => history.back()} aria-label="Volver">
+        <button
+          className={`text-xl ${backRoom ? "" : "md:hidden"}`}
+          onClick={() => {
+            // vuelve al chat desde el que se abrió el muro; si no hay, a la lista (comportamiento de siempre)
+            if (!wallBack()) history.back();
+          }}
+          aria-label={backRoom ? "Volver al chat" : "Volver"}
+          title={backRoom ? "Volver al chat" : undefined}
+        >
           ←
         </button>
         <Avatar user={users[owner.id] || owner} size={36} dot />

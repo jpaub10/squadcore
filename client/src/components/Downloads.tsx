@@ -20,7 +20,7 @@ interface Release {
 const PLATFORMS: { id: string; icon: string; name: string; match: RegExp; hint: string }[] = [
   { id: "android", icon: "🤖", name: "Android", match: /\.apk$/i, hint: "Abre el .apk y permite “instalar apps desconocidas” para tu navegador." },
   { id: "windows", icon: "🪟", name: "Windows", match: /(setup\.exe|\.msi)$/i, hint: "Si aparece SmartScreen: “Más información” → “Ejecutar de todas formas”." },
-  { id: "macos", icon: "🍎", name: "macOS", match: /\.dmg$/i, hint: "Primera vez: clic derecho sobre la app → “Abrir” (no está firmada por Apple)." },
+  { id: "macos", icon: "🍎", name: "macOS", match: /\.dmg$/i, hint: "Sirve para Mac Intel y Apple Silicon. Primera vez: si macOS la bloquea, ve a Configuración del Sistema → Privacidad y seguridad → “Abrir igualmente” (no está firmada por Apple). Si dice que está «dañada»: en Terminal, xattr -cr /Applications/SquadCore.app" },
   { id: "linux", icon: "🐧", name: "Linux", match: /\.(AppImage|deb|rpm)$/i, hint: "AppImage: dale permiso de ejecución (chmod +x). O instala el .deb/.rpm." },
 ];
 

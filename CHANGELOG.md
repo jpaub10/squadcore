@@ -6,6 +6,19 @@ Las apps se actualizan solas (web, escritorio y, en Android, tras activar una ca
 <!-- Formato: "## vX.Y.Z — AAAA-MM-DD" + un resumen en cursiva + viñetas. La app y las notas de
      cada Release de GitHub leen este archivo: mantenlo así para que se vea bien en todos lados. -->
 
+## v1.11.1 — 2026-12-18
+
+_Arreglos: las fechas del chat ya no se enciman, «←» en un muro vuelve al chat de donde viniste y el menú de un usuario ya no choca con las medallas._
+
+- 📅 **Fechas del chat**: al desplazarte, la fecha del día nuevo empuja a la anterior y solo se ve una
+  a la vez (se acabó el «MARTES, 1AYERDICIEMBRE»). La píldora es más sólida para que se lea siempre.
+- ↩️ **Volver desde un muro**: si abriste el muro de alguien desde un chat, «←» (o el botón atrás del
+  teléfono) te devuelve a ese mismo chat, no a la lista.
+- 🏅 **Nombre y medallas por separado**: tocar el nombre abre solo «Ver foto / Ver perfil / Ver muro» y
+  tocar las medallas abre solo las medallas; nunca los dos a la vez.
+- 🍎 **Mac y iPhone**: instrucciones actualizadas para abrir la app en macOS reciente (Intel y Apple
+  Silicon) y para instalar SquadCore en iPhone/iPad desde Safari.
+
 ## v1.11.0 — 2026-12-18
 
 _Perfil completo con banner propio y recorte circular de la foto, colores de cualquier tema sin leer código, horas jugadas estilo Discord y una animación a tu gusto al entrar a cada chat._

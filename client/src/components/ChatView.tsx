@@ -5,7 +5,7 @@ import { editChat, errMsg, getState, loadMessages, loadUsers, loadReminders, sen
 import { attachmentSrc, openMessage } from "../lib/e2ee";
 import { playSfx } from "../lib/sounds";
 import { ChatCustomize } from "./ChatCustomize";
-import { openUserMenu } from "./UserCard";
+import { closeUserMenu, openUserMenu } from "./UserCard";
 import { kfName, reducedMotion, safeEasing, safeMs, sanitizeKeyframes, transitionFor } from "../lib/chat-transition";
 import { RemoteMenu } from "./RemoteDesktop";
 import { RaffleCardView, RaffleCreate, RaffleResultView } from "./Raffle";
@@ -201,13 +201,19 @@ function Chat({ room }: { room: Room }) {
   const [remote, setRemote] = useState(false);
   const [raffle, setRaffle] = useState(false);
   const [bond, setBond] = useState(false);
+  // si se abre el menú de un usuario (desde cualquier sitio), las medallas se cierran
+  useEffect(() => {
+    const close = () => setBond(false);
+    window.addEventListener("sc-user-menu-open", close);
+    return () => window.removeEventListener("sc-user-menu-open", close);
+  }, []);
   const cprefs = useApp((s) => s.prefs.chat?.[room.id]);
   const chatVars = useMemo(() => ({ ...(cprefs?.mine ? { "--sc-mine": cprefs.mine, "--color-mine": cprefs.mine } : {}), ...(cprefs?.theirs ? { "--sc-theirs": cprefs.theirs, "--color-theirs": cprefs.theirs } : {}) }) as React.CSSProperties, [cprefs?.mine, cprefs?.theirs]);
   const headerActions: { icon: IconName; title: string; label: string; run: () => void; disabled?: boolean; spin?: boolean }[] = [
     { icon: "search", title: "Buscar en el chat", label: "Buscar en el chat", run: () => setSearch(search === null ? "" : null) },
     { icon: "palette", title: "Personalizar este chat", label: "Personalizar chat", run: () => setCustomize(true) },
     ...(room.kind !== "self" ? [{ icon: "ticket" as IconName, title: "Crear una rifa", label: "Crear rifa", run: () => setRaffle(true) }] : []),
-    ...(room.kind === "dm" && other ? [{ icon: "medal" as IconName, title: "Amistad y medallas", label: "Amistad y medallas", run: () => setBond(true) }] : []),
+    ...(room.kind === "dm" && other ? [{ icon: "medal" as IconName, title: "Amistad y medallas", label: "Amistad y medallas", run: () => (closeUserMenu(), setBond(true)) }] : []),
     ...(room.kind === "dm" && other ? [{ icon: "monitor" as IconName, title: "Escritorio remoto", label: "Escritorio remoto", run: () => setRemote(true) }] : []),
     ...(room.kind !== "self"
       ? [
@@ -236,7 +242,15 @@ function Chat({ room }: { room: Room }) {
         <button className="text-xl md:hidden" onClick={() => setState({ mobileMain: false })} aria-label="Volver">
           <Icon name="back" />
         </button>
-        <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={(e) => other && openUserMenu(other.id, e)}>
+        <button
+          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+          onClick={(e) => {
+            if (!other) return;
+            // nombre/avatar → SOLO el menú de 3 opciones (cierra las medallas si estaban abiertas)
+            setBond(false);
+            openUserMenu(other.id, e);
+          }}
+        >
           {other ? (
             <span className={`sc-ring ${other.online ? "on" : ""}`}>
               <Avatar user={other} size={40} dot />
@@ -248,9 +262,27 @@ function Chat({ room }: { room: Room }) {
             <div className="flex items-center gap-2 truncate font-semibold">
               {title}
               {room.kind === "dm" && other && (
-                <button className="contents" onClick={() => setBond(true)}>
+                <span
+                  role="button"
+                  tabIndex={0}
+                  className="sc-bond-trigger relative z-[1] inline-flex cursor-pointer rounded px-0.5 hover:bg-panel2"
+                  title="Amistad y medallas"
+                  onClick={(e) => {
+                    // medallas → SOLO la ventana de medallas (no abre el menú del usuario)
+                    e.stopPropagation();
+                    closeUserMenu();
+                    setBond(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter" && e.key !== " ") return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    closeUserMenu();
+                    setBond(true);
+                  }}
+                >
                   <BondBadge other={other.id} />
-                </button>
+                </span>
               )}
               {other?.clone_enabled && !other.online && <span className="rounded bg-accent2/20 px-1.5 text-[10px] text-accent2" title="Mientras está desconectado, su gemelo digital puede responder por él/ella"><Icon name="bot" className="sc-lead" /> Gemelo activo</span>}
             </div>
@@ -382,19 +414,21 @@ function Chat({ room }: { room: Room }) {
         {messages && shown.length === 0 && (
           <div className="py-16 text-center text-mute">{withIcon(search ? "Sin resultados" : room.kind === "self" ? "📝 Tu espacio privado. Escribe lo que quieras." : "Sé el primero en escribir 👋")}</div>
         )}
-        {shown.map((m, i) => {
+        {/* un bloque por día: su separador es sticky DENTRO del bloque, así el del día siguiente
+            empuja al anterior y nunca hay dos píldoras encimadas (clave estable YYYY-MM-DD) */}
+        {byDay(shown).map((day) => (
+          <section key={day.key} className="sc-day" data-day={day.key}>
+            <div className="sc-day-head pointer-events-none sticky top-0 z-20 my-3 flex justify-center">
+              <span className="day-chip pointer-events-auto">{fmtDay(day.ts)}</span>
+            </div>
+            {day.idx.map((i) => {
+          const m = shown[i]!;
           const prev = shown[i - 1];
-          const newDay = !prev || new Date(prev.ts).toDateString() !== new Date(m.ts).toDateString();
           const next = shown[i + 1];
           const grouped = joins(prev, m);
           const joinsNext = !!next && joins(m, next);
           return (
             <Fragment key={m.id}>
-              {newDay && (
-                <div className="sticky top-0 z-10 my-3 flex justify-center">
-                  <span className="day-chip">{fmtDay(m.ts)}</span>
-                </div>
-              )}
               <MessageRow
                 m={m}
                 me={me}
@@ -413,7 +447,9 @@ function Chat({ room }: { room: Room }) {
               />
             </Fragment>
           );
-        })}
+            })}
+          </section>
+        ))}
         {typers.length > 0 && !search && (
           <div className="sc-msg sc-row msg-row other sc-typing sc-new mt-2 flex items-end gap-2" aria-live="polite">
             {room.kind === "group" && <Avatar user={users[typers[0]!]} size={24} />}
@@ -1303,4 +1339,17 @@ function useChatEnter(roomId: string) {
     const style = { "--sc-enter-ms": `${safeMs(t.ms)}ms`, "--sc-enter-ease": safeEasing(t.easing), ...(name ? { "--sc-enter-name": name } : {}) } as React.CSSProperties;
     return { ref, className: `sc-enter sc-enter-${t.kind}`, style, css };
   }, [t]);
+}
+
+/** Agrupa los mensajes por día local → [{ key: "YYYY-MM-DD", ts, idx: índices en la lista }]. */
+function byDay(list: Message[]): { key: string; ts: number; idx: number[] }[] {
+  const out: { key: string; ts: number; idx: number[] }[] = [];
+  list.forEach((m, i) => {
+    const d = new Date(m.ts);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const last = out[out.length - 1];
+    if (last && last.key === key) last.idx.push(i);
+    else out.push({ key, ts: m.ts, idx: [i] });
+  });
+  return out;
 }

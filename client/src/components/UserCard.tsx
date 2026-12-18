@@ -24,9 +24,13 @@ const subscribe = (f: () => void) => (subs.add(f), () => void subs.delete(f));
 /** Abre el menú de 3 acciones junto al punto tocado. */
 export function openUserMenu(id: string, e?: { clientX: number; clientY: number; stopPropagation?: () => void }) {
   e?.stopPropagation?.();
+  // avisa a otros popovers (medallas…) para que se cierren: nunca dos menús encimados
+  window.dispatchEvent(new Event("sc-user-menu-open"));
   set({ menu: { id, x: e?.clientX ?? window.innerWidth / 2, y: e?.clientY ?? window.innerHeight / 3 } });
 }
 export const openPhoto = (id: string) => set({ menu: null, photo: id });
+/** Cierra el menú de 3 opciones (p. ej. al abrir las medallas: nunca los dos a la vez). */
+export const closeUserMenu = () => layer.menu && set({ menu: null });
 export const openProfile = (id: string) => set({ menu: null, profile: id });
 
 export function UserLayer() {

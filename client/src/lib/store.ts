@@ -36,6 +36,8 @@ export interface AppState {
   activeRoom: string | null;
   view: View;
   wallUser: string | null;
+  /** chat desde el que se abrió el muro (para que «←» vuelva a él); wall = muro abierto desde ese chat */
+  wallFrom: { room: string; wall: string } | null;
   prefs: Prefs;
   friends: FriendsState;
   reminders: Reminder[];
@@ -66,6 +68,7 @@ const initial: AppState = {
   activeRoom: null,
   view: "chat",
   wallUser: null,
+  wallFrom: null,
   prefs: loadLocalPrefs(),
   friends: { friends: [], incoming: [], outgoing: [] },
   reminders: [],
@@ -303,7 +306,29 @@ export function openRoom(id: string) {
 }
 
 export function openWall(userId: string) {
-  setState({ view: "wall", wallUser: userId, mobileMain: true, paletteOpen: false });
+  setState((s) => ({
+    view: "wall",
+    wallUser: userId,
+    mobileMain: true,
+    paletteOpen: false,
+    // se recuerda el chat de origen; de muro en muro (Top Amigos, firmas) se conserva ese mismo chat
+    wallFrom: s.view === "chat" && s.activeRoom ? { room: s.activeRoom, wall: userId } : s.view === "wall" && s.wallFrom ? { ...s.wallFrom, wall: userId } : null,
+  }));
+}
+
+/** ¿Este muro se abrió desde un chat que sigue existiendo? */
+export function wallBackTarget(s: AppState = getState()): string | null {
+  const f = s.wallFrom;
+  return s.view === "wall" && f && f.wall === s.wallUser && s.rooms[f.room] ? f.room : null;
+}
+
+/** «←» en el muro: vuelve al chat de origen (true) o no hay a dónde (false → lista de chats). */
+export function wallBack(): boolean {
+  const room = wallBackTarget();
+  if (!room) return false;
+  setState({ wallFrom: null });
+  openRoom(room);
+  return true;
 }
 
 export function setView(view: View) {

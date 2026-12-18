@@ -10,7 +10,7 @@ import WallView from "./components/Wall";
 import Calendar from "./components/Calendar";
 import Admin from "./components/Admin";
 import Downloads from "./components/Downloads";
-import { bootstrap, getState, setState, toast, useApp } from "./lib/store";
+import { bootstrap, getState, setState, toast, useApp, wallBack } from "./lib/store";
 import { applyToDom, computeEffective, onThemeChange, toggleSafeMode, isSafeMode } from "./lib/theme-engine";
 import Unlock from "./components/Unlock";
 import ThemeStudio from "./components/ThemeStudio";
@@ -136,7 +136,14 @@ export default function App() {
   useEffect(() => {
     if (!mobileMain || window.innerWidth >= 768) return;
     history.pushState({ sc: 1 }, "");
-    const onPop = () => setState({ mobileMain: false });
+    const onPop = () => {
+      // «atrás» del sistema en un muro abierto desde un chat → vuelve a ese chat
+      if (wallBack()) {
+        history.pushState({ sc: 1 }, "");
+        return;
+      }
+      setState({ mobileMain: false });
+    };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, [mobileMain]);

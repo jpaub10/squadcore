@@ -46,9 +46,9 @@ jobs:
           |---|---|
           | 🤖 Android | `SquadCore-Android.apk` → ábrelo y permite *instalar apps desconocidas* |
           | 🪟 Windows | `*_x64-setup.exe` (o `.msi`) → si sale SmartScreen: *Más información → Ejecutar de todas formas* |
-          | 🍎 macOS | `*_universal.dmg` → primera vez: clic derecho sobre la app → *Abrir* |
+          | 🍎 macOS (Intel y Apple Silicon) | `*_universal.dmg` → arrastra SquadCore a *Aplicaciones*. Primera vez: ábrela, y si macOS la bloquea ve a *Configuración del Sistema → Privacidad y seguridad → Abrir igualmente*. Si dice que está «dañada»: en Terminal `xattr -cr /Applications/SquadCore.app` |
           | 🐧 Linux | `*.AppImage` (`chmod +x`) o `*.deb` |
-          | 🍏 iPhone | Abre la web en Safari → Compartir → *Añadir a pantalla de inicio* |
+          | 🍏 iPhone / iPad | Abre https://squadcore.onrender.com en **Safari** → Compartir → *Añadir a pantalla de inicio* (se actualiza sola y recibe notificaciones en iOS 16.4+) |
 
           Las apps se actualizan solas: web y escritorio automáticamente; en Android, activando una vez
           la casilla **"Permitir de esta fuente"** que la app te muestra (APK 1.5.0 o superior).
