@@ -14,7 +14,7 @@ import {
   Package, Palette, Paperclip, PartyPopper, Pencil, Phone, Pin, Plus, Puzzle, RefreshCw, Reply, Rocket, RotateCcw, Save, Search, SendHorizontal, Settings,
   Shield, ShieldCheck, SlidersHorizontal, Smartphone, Smile, Sparkles, Star, Sticker, Tag, Trash2, TriangleAlert, Type, Undo2, Unplug, Upload, User,
   UserPlus, Users, Video, Volume2, Waypoints, Wand2, WifiOff, X, Zap, MicOff, Headphones, HeadphoneOff, PhoneOff, PhoneIncoming, VideoOff,
-  ScreenShare, ScreenShareOff, Maximize2, Minimize2, Signal, VolumeX, Keyboard, CheckCheck, ChevronsDown, Disc, Square, FolderOpen, Play, PhoneMissed, Ticket, Trophy, Medal, Flame, type LucideIcon,
+  ScreenShare, ScreenShareOff, Maximize2, Minimize2, Signal, VolumeX, Keyboard, CheckCheck, ChevronsDown, Disc, Square, FolderOpen, Play, PhoneMissed, Ticket, Trophy, Medal, Flame, Clapperboard, type LucideIcon,
 } from "lucide-react";
 
 export const ICONS = {
@@ -31,7 +31,7 @@ export const ICONS = {
   video: Video, mail: Mail, cloud: Cloud, list: ListChecks, rocket: Rocket, heart: Heart,
   "mic-off": MicOff, headphones: Headphones, deaf: HeadphoneOff, hangup: PhoneOff, incoming: PhoneIncoming, "video-off": VideoOff,
   screen: ScreenShare, "screen-off": ScreenShareOff, maximize: Maximize2, minimize: Minimize2, signal: Signal, "sound-off": VolumeX, keyboard: Keyboard, "check-all": CheckCheck, "jump-down": ChevronsDown,
-  rec: Disc, stop: Square, folder: FolderOpen, play: Play, missed: PhoneMissed, ticket: Ticket, trophy: Trophy, medal: Medal, flame: Flame,
+  rec: Disc, stop: Square, folder: FolderOpen, play: Play, missed: PhoneMissed, ticket: Ticket, trophy: Trophy, medal: Medal, flame: Flame, cinema: Clapperboard,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

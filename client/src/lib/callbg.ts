@@ -4,7 +4,7 @@
 // y burbuja flotante sobre otras apps. Ver src-tauri/android/ScCall.kt.
 // Web/PC: burbuja flotante dentro de la app (componente CallBubble) y mini ventana siempre encima
 // (Picture-in-Picture de documento, donde el navegador lo permita).
-import { getState, openRoom, setView } from "./store";
+import { errMsg, getState, markRead, openRoom, sendChat, setView, toast } from "./store";
 import { bearer, serverUrl } from "./api";
 import { declineCall, joinVoice, leaveVoice, subscribeVoice, toggleMute, voiceState } from "./voice";
 import { roomTitle } from "./util";
@@ -67,9 +67,18 @@ function takePending() {
   const raw = callBridge()?.pending?.();
   if (!raw) return;
   try {
-    const p = JSON.parse(raw) as { room: string; action: string; video: boolean };
+    const p = JSON.parse(raw) as { room: string; action: string; video: boolean; text?: string };
     setView("chat");
     openRoom(p.room);
+    if (p.action === "reply" && p.text) {
+      // respuesta escrita en la notificación: se envía cifrada en cuanto el chat esté cargado
+      const text = p.text;
+      const go = (n: number) => {
+        if (getState().rooms[p.room]) void sendChat(p.room, text, null).then(() => markRead(p.room)).catch((e) => toast(`No se envió tu respuesta: ${errMsg(e)}`));
+        else if (n < 60) setTimeout(() => go(n + 1), 250);
+      };
+      go(0);
+    }
     if (p.action === "answer") {
       // esperar a estar conectados al servidor antes de entrar a la llamada
       const go = (n: number) => {

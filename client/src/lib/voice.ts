@@ -113,6 +113,12 @@ export interface VoiceSettings {
   mirror: boolean;
   /** perfil activo (nombre) */
   profile: string;
+  /** realce suave de presencia vocal (2–4 kHz) en el micrófono */
+  presence: boolean;
+  /** limitador de picos del micrófono (gritos, golpes) */
+  peakLimit: boolean;
+  /** 🎧/🔊 procesado de lo que escuchas: auto (detecta), audífonos, altavoz u off (sin procesar) */
+  outMode: "auto" | "headphones" | "speaker" | "off";
 }
 
 export type CallProfile = { name: string; builtin?: boolean; s: Partial<VoiceSettings> };
@@ -155,6 +161,9 @@ const DEFAULTS: VoiceSettings = {
   degradation: "balanced",
   mirror: true,
   profile: "Equilibrado",
+  presence: true,
+  peakLimit: true,
+  outMode: "auto",
 };
 
 export interface VState {
@@ -177,6 +186,8 @@ export interface VState {
   error: string;
   settings: VoiceSettings;
   noMic: boolean;
+  /** salida detectada (por el nombre del dispositivo) para el modo automático */
+  outDetected: "headphones" | "speaker";
 }
 
 function loadSettings(): VoiceSettings {
@@ -206,6 +217,7 @@ let state: VState = {
   error: "",
   settings: loadSettings(),
   noMic: false,
+  outDetected: "speaker",
 };
 const subs = new Set<() => void>();
 function set(patch: Partial<VState>) {
@@ -248,7 +260,8 @@ function audioConstraints(): MediaTrackConstraints {
   const s = state.settings;
   return {
     deviceId: s.input ? { exact: s.input } : undefined,
-    echoCancellation: s.echoCancellation,
+    // con altavoz la cancelación de eco va siempre activa (si no, los demás se oyen a sí mismos)
+    echoCancellation: s.echoCancellation || outputKind() === "speaker",
     noiseSuppression: s.noiseSuppression,
     autoGainControl: s.autoGain,
     channelCount: 1,
@@ -265,7 +278,7 @@ function processMic(raw: MediaStream): MediaStream {
   chain?.stop();
   chain = null;
   rawMic = raw;
-  if (!ctx || (s.micGain === 1 && s.gateDb <= -100 && !s.highpass && !s.compressor)) return raw;
+  if (!ctx || (s.micGain === 1 && s.gateDb <= -100 && !s.highpass && !s.compressor && !s.presence && !s.peakLimit)) return raw;
   try {
     const src = ctx.createMediaStreamSource(raw);
     let node: AudioNode = src;
@@ -275,6 +288,15 @@ function processMic(raw: MediaStream): MediaStream {
       hp.frequency.value = 90;
       hp.Q.value = 0.7;
       node = node.connect(hp);
+    }
+    if (s.presence) {
+      // realce de presencia: la voz se entiende mejor sin subir el volumen (más con altavoz)
+      const pk = ctx.createBiquadFilter();
+      pk.type = "peaking";
+      pk.frequency.value = 3000;
+      pk.Q.value = 0.9;
+      pk.gain.value = outputKind() === "speaker" ? 4.5 : 2.5;
+      node = node.connect(pk);
     }
     const gain = ctx.createGain();
     gain.gain.value = s.micGain;
@@ -289,6 +311,16 @@ function processMic(raw: MediaStream): MediaStream {
       const makeup = ctx.createGain();
       makeup.gain.value = 1.6;
       node = node.connect(c).connect(makeup);
+    }
+    if (s.peakLimit) {
+      // limitador: recorta solo los picos muy fuertes (gritos, golpes al micro)
+      const lim = ctx.createDynamicsCompressor();
+      lim.threshold.value = -8;
+      lim.knee.value = 4;
+      lim.ratio.value = 14;
+      lim.attack.value = 0.002;
+      lim.release.value = 0.15;
+      node = node.connect(lim);
     }
     const gate = ctx.createGain();
     node.connect(gate);
@@ -377,6 +409,100 @@ function micLive() {
 function applyMicGate() {
   const t = mic?.getAudioTracks()[0];
   if (t) t.enabled = micLive();
+}
+
+// ---------------- 🎧/🔊 salida: cuidado de oídos y claridad ----------------
+
+const HEADPHONE_RE = /head|auric|aud[ií]fon|earphone|earbud|buds|airpods|headset|casco|bluetooth|hands-?free|manos libres|\bbt\b/i;
+
+/** Tipo de salida efectivo (modo elegido o detectado). */
+export function outputKind(): "headphones" | "speaker" {
+  const m = state.settings.outMode;
+  return m === "headphones" || m === "speaker" ? m : state.outDetected;
+}
+
+/** Detecta audífonos por el nombre del dispositivo de salida (si el navegador lo expone). */
+export async function detectOutput() {
+  try {
+    const devs = await navigator.mediaDevices.enumerateDevices();
+    const outs = devs.filter((d) => d.kind === "audiooutput");
+    const chosen = outs.find((d) => d.deviceId === (state.settings.output || "default")) || outs[0];
+    // sin salidas listadas (Firefox/Safari): se mira el micrófono (unos audífonos con micro suelen aparecer ahí)
+    const label = chosen?.label || devs.find((d) => d.kind === "audioinput" && (d.deviceId === state.settings.input || d.deviceId === "default"))?.label || "";
+    const kind = HEADPHONE_RE.test(label) ? "headphones" : "speaker";
+    if (kind !== state.outDetected) {
+      set({ outDetected: kind });
+      if (state.settings.outMode === "auto") onOutputKindChanged();
+    }
+  } catch {
+    /* sin permiso para listar */
+  }
+}
+function onOutputKindChanged() {
+  master = null;
+  Object.values(peers).forEach((p) => p.applyOutput());
+  if (state.current) void reopenMic();
+}
+let devWatch = false;
+function watchDevices() {
+  if (devWatch || !navigator.mediaDevices?.addEventListener) return;
+  devWatch = true;
+  navigator.mediaDevices.addEventListener("devicechange", () => void detectOutput());
+}
+
+/** Cadena común de salida: audífonos = limitador + techo de volumen; altavoz = claridad vocal. */
+let master: { input: GainNode; kind: string; sink: string } | null = null;
+function outputGraph(): GainNode | null {
+  if (state.settings.outMode === "off" || !ctx) return null;
+  const kind = outputKind();
+  const sink = state.settings.output;
+  // ¿salida elegida a mano y el contexto de audio no puede enviarla ahí? → camino clásico
+  if (sink && !(ctx as any).setSinkId) return null;
+  if (master && master.kind === kind && master.sink === sink) return master.input;
+  try {
+    master?.input.disconnect();
+  } catch {
+    /* */
+  }
+  const input = ctx.createGain();
+  let node: AudioNode = input;
+  if (kind === "headphones") {
+    // protección auditiva: normaliza fuerte y nunca supera el techo
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -24;
+    comp.knee.value = 10;
+    comp.ratio.value = 6;
+    comp.attack.value = 0.003;
+    comp.release.value = 0.25;
+    const lim = ctx.createDynamicsCompressor();
+    lim.threshold.value = -6;
+    lim.knee.value = 0;
+    lim.ratio.value = 20;
+    lim.attack.value = 0.001;
+    lim.release.value = 0.1;
+    const ceil = ctx.createGain();
+    ceil.gain.value = 0.85;
+    node = node.connect(comp).connect(ceil).connect(lim);
+  } else {
+    // altavoz: menos graves retumbando y más claridad de voz
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = 110;
+    const pk = ctx.createBiquadFilter();
+    pk.type = "peaking";
+    pk.frequency.value = 2500;
+    pk.Q.value = 0.8;
+    pk.gain.value = 3;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -20;
+    comp.ratio.value = 3;
+    comp.knee.value = 12;
+    node = node.connect(hp).connect(pk).connect(comp);
+  }
+  node.connect(ctx.destination);
+  if ((ctx as any).setSinkId) void (ctx as any).setSinkId(sink || "").catch(() => {});
+  master = { input, kind, sink };
+  return input;
 }
 
 // ---------------- conexiones (malla) ----------------
@@ -604,14 +730,53 @@ class Peer {
     }
   }
 
+  /** ruta por Web Audio de cada elemento (para el procesado 🎧/🔊) */
+  routes = new Map<HTMLAudioElement, { stream: MediaStream; src: MediaStreamAudioSourceNode; gain: GainNode; to: GainNode }>();
+
   applyOutput() {
     const vol = state.deaf ? 0 : Math.min(1, (state.settings.volumes[this.user] ?? 1) * (state.settings.outVolume ?? 1));
-    this.audio.volume = vol;
-    this.sAudio.volume = vol;
-    this.audio.muted = state.deaf;
-    this.sAudio.muted = state.deaf;
+    const graph = outputGraph();
+    for (const el of [this.audio, this.sAudio]) {
+      const stream = el.srcObject as MediaStream | null;
+      let r = this.routes.get(el);
+      if (r && (!graph || r.stream !== stream || r.to !== graph)) {
+        this.unroute(el);
+        r = undefined;
+      }
+      if (graph && stream?.getAudioTracks().length && !r) {
+        try {
+          const src = ctx!.createMediaStreamSource(stream);
+          const gain = ctx!.createGain();
+          src.connect(gain).connect(graph);
+          r = { stream, src, gain, to: graph };
+          this.routes.set(el, r);
+          void ctx!.resume().catch(() => {});
+        } catch {
+          r = undefined;
+        }
+      }
+      if (r) {
+        // el elemento sigue sonando en silencio (Chrome lo necesita para entregar el audio remoto)
+        el.muted = true;
+        r.gain.gain.value = vol;
+      } else {
+        el.volume = vol;
+        el.muted = state.deaf;
+      }
+    }
     const sink = state.settings.output;
     for (const el of [this.audio, this.sAudio] as any[]) if (sink && el.setSinkId) el.setSinkId(sink).catch(() => {});
+  }
+  unroute(el: HTMLAudioElement) {
+    const r = this.routes.get(el);
+    if (!r) return;
+    try {
+      r.src.disconnect();
+      r.gain.disconnect();
+    } catch {
+      /* */
+    }
+    this.routes.delete(el);
   }
 
   onState() {
@@ -649,6 +814,8 @@ class Peer {
     } catch {
       /* ya cerrada */
     }
+    this.unroute(this.audio);
+    this.unroute(this.sAudio);
     this.audio.srcObject = null;
     this.sAudio.srcObject = null;
   }
@@ -844,6 +1011,8 @@ export async function joinVoice(room: string, opts: { video?: boolean } = {}) {
   stopRing();
   ctx ??= new AudioContext({ latencyHint: "interactive" });
   void ctx.resume().catch(() => {});
+  watchDevices();
+  await detectOutput();
   mic = await openMic();
   set({ noMic: !mic });
   localAnalyser = mic ? analyserFor(mic) : null;
@@ -1119,7 +1288,9 @@ export function saveSettings(patch: Partial<VoiceSettings>) {
   const settings = { ...state.settings, ...patch };
   localStorage.setItem("sc_voice", JSON.stringify(settings));
   set({ settings });
-  const audioChanged = ["input", "noiseSuppression", "echoCancellation", "autoGain", "micGain", "gateDb", "highpass", "compressor"].some((k) => k in patch);
+  const audioChanged = ["input", "noiseSuppression", "echoCancellation", "autoGain", "micGain", "gateDb", "highpass", "compressor", "presence", "peakLimit", "outMode"].some((k) => k in patch);
+  if ("outMode" in patch || "output" in patch) master = null;
+  if ("output" in patch || "input" in patch) void detectOutput();
   if (["voiceKbps", "camKbps", "camFps", "degradation"].some((k) => k in patch)) Object.values(peers).forEach((p) => p.tune());
   if (("fec" in patch || "dtx" in patch || "codec" in patch) && state.current)
     Object.values(peers).forEach((p) => {
@@ -1128,7 +1299,7 @@ export function saveSettings(patch: Partial<VoiceSettings>) {
     });
   if (("camHeight" in patch || "camFps" in patch) && state.localCam) void toggleCamera().then(() => toggleCamera());
   if (audioChanged && state.current) void reopenMic();
-  if ("output" in patch || "volumes" in patch || "outVolume" in patch) Object.values(peers).forEach((p) => p.applyOutput());
+  if ("output" in patch || "volumes" in patch || "outVolume" in patch || "outMode" in patch) Object.values(peers).forEach((p) => p.applyOutput());
   if ("mode" in patch) {
     set({ pttDown: false });
     applyMicGate();

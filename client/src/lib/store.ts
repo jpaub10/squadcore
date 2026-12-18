@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { initNotify, notifyMessage, setUnreadTitle } from "./notify";
+import { dismissRoomNotif, initNotify, notifyMessage, setUnreadTitle } from "./notify";
 import { api, isTauri, setBearer, setStaleKeysHandler, setUnauthorizedHandler } from "./api";
 import { socket } from "./ws";
 import { identity, onKeysChanged, reloadRoomKeys, setIdentity, setUserLookup, sync as syncKeys } from "../crypto/keyring";
@@ -208,7 +208,10 @@ export async function afterLogin(user: User, role: Role, prefs: Prefs | null, va
   setState({ me: user, role, prefs: merged, vapid, booting: false, locked: false });
   if (!notifyReady) {
     notifyReady = true;
-    initNotify(openRoom).catch(() => {});
+    // acciones rápidas de la notificación: responder (se cifra aquí, como un envío normal) y marcar como leído
+    initNotify(openRoom, { reply: (room, text) => sendChat(room, text, null), read: markRead }).catch(() => {});
+    // 15. PermissionsManager: en Android pide una sola vez los permisos que faltan
+    void import("./permissions").then((p) => p.autoPermissionsOnLogin()).catch(() => {});
   }
   localStorage.setItem("sc_prefs", JSON.stringify(merged));
   window.clearInterval(refreshTimer);
@@ -339,6 +342,7 @@ export async function markRead(roomId: string) {
   const r = getState().rooms[roomId];
   const me = getState().me;
   if (!r || !me) return;
+  void dismissRoomNotif(roomId);
   if ((r.reads[me.id] || 0) >= r.seq && r.unread === 0) return;
   try {
     const res = await api<{ seq: number }>(`/api/rooms/${roomId}/read`, { method: "POST" });

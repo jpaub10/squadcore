@@ -6,6 +6,24 @@ Las apps se actualizan solas (web, escritorio y, en Android, tras activar una ca
 <!-- Formato: "## vX.Y.Z — AAAA-MM-DD" + un resumen en cursiva + viñetas. La app y las notas de
      cada Release de GitHub leen este archivo: mantenlo así para que se vea bien en todos lados. -->
 
+## v1.12.0 — 2026-12-18
+
+_Cine en grupo, audio que cuida tus oídos, notificaciones agrupadas con respuesta rápida y permisos en un toque._
+
+- 🎬 **Cine**: en el menú ⋮ de cualquier chat. Pega un link directo de video (`.mp4`, `.webm`, `.m3u8`)
+  o sube una película desde tu equipo (se borra sola 30 min después de la función). Todos ven el mismo
+  segundo; solo el líder pausa, reanuda o adelanta, y si alguien se atrasa se ajusta solo. Imagen limpia,
+  sin los filtros ni efectos del tema; selector de búfer/calidad y reconexión automática.
+- 🎧 **Audio más limpio**: realce de claridad de voz y limitador de picos en tu micrófono. Nuevo selector
+  *Salida: Auto / 🎧 Audífonos / 🔊 Altavoz*: con audífonos limita el volumen máximo para proteger tus
+  oídos; con altavoz realza la voz y fuerza la cancelación de eco.
+- 🔔 **Notificaciones estilo WhatsApp**: los mensajes de un chat se juntan en una sola notificación, con
+  botones **Responder** y **Marcar como leído** (este último sin abrir la app).
+- 🤫 **Adiós al aviso repetido** «Lista para recibir llamadas» en Android: aparece una sola vez y en silencio.
+- 🔐 **Permisos del dispositivo**: en Ajustes, «Verificar y activar permisos» revisa y pide notificaciones,
+  micrófono, cámara y fotos según tu dispositivo (en Android lo pide solo la primera vez).
+- 🏅 **Medallas sin parpadeo**: la ventana de medallas abre en un solo paso.
+
 ## v1.11.1 — 2026-12-18
 
 _Arreglos: las fechas del chat ya no se enciman, «←» en un muro vuelve al chat de donde viniste y el menú de un usuario ya no choca con las medallas._

@@ -292,6 +292,7 @@ async fn main() -> anyhow::Result<()> {
     let state: AppState = Arc::new(Inner { cfg: cfg.clone(), store, hub: ws::Hub::default(), http, push });
     seed(&state).await?;
     worker::spawn(state.clone());
+    routes::cinema::spawn(state.clone());
 
     let origins: Vec<HeaderValue> = cfg.allowed_origins.iter().filter_map(|o| o.parse().ok()).collect();
     let cors = CorsLayer::new()

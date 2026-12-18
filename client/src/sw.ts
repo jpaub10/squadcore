@@ -70,8 +70,24 @@ self.addEventListener("push", (event) => {
       const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       if (!data.test && wins.some((w) => (w as WindowClient).focused)) return;
       const icon = data.icon && /^(https:\/\/|\/uploads\/)/.test(data.icon) ? data.icon : "/icons/icon-192.png";
-      await self.registration.showNotification(data.title || "SquadCore", {
-        body: data.body || "",
+      // 13. paquete por chat (estilo WhatsApp): mismo tag → se acumulan las últimas líneas en una sola notificación
+      let title = data.title || "SquadCore";
+      let body = data.body || "";
+      let lines: string[] = [];
+      let count = 1;
+      const isMsg = !data.call && !!data.room && !!data.tag?.startsWith("room:");
+      if (isMsg) {
+        const prev = (await self.registration.getNotifications({ tag: data.tag }))[0];
+        const pd = (prev?.data || {}) as { lines?: string[]; count?: number };
+        lines = [...(pd.lines || []), body].slice(-6);
+        count = (pd.count || 0) + 1;
+        if (count > 1) {
+          title = `${title} (${count} mensajes)`;
+          body = lines.join("\n");
+        }
+      }
+      await self.registration.showNotification(title, {
+        body,
         tag: data.tag,
         renotify: !!data.tag,
         icon,
@@ -79,7 +95,15 @@ self.addEventListener("push", (event) => {
         // llamada: queda en pantalla hasta contestar/descartar y vibra como un timbre
         requireInteraction: !!data.call,
         vibrate: data.call ? [400, 200, 400, 200, 400] : undefined,
-        data: { url: data.url || "/", room: data.room, call: !!data.call },
+        data: { url: data.url || "/", room: data.room, call: !!data.call, lines, count },
+        ...(isMsg
+          ? {
+              actions: [
+                { action: "reply", title: "Responder", type: "text", placeholder: "Escribe una respuesta…" },
+                { action: "read", title: "Marcar como leído" },
+              ],
+            }
+          : {}),
       } as NotificationOptions);
     })(),
   );
@@ -89,9 +113,22 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = (event.notification.data?.url as string) || "/";
   const room = event.notification.data?.room as string | undefined;
+  const action = event.action;
+  const reply = ((event as any).reply as string | null | undefined)?.trim();
   event.waitUntil(
     (async () => {
       const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      // ✓ Marcar como leído: directo al servidor (sesión por cookie), sin abrir la app
+      if (action === "read" && room) {
+        await fetch(`/api/rooms/${encodeURIComponent(room)}/read`, { method: "POST", credentials: "include" }).catch(() => {});
+        for (const w of wins) w.postMessage({ type: "notif-action", action: "read", room });
+        return;
+      }
+      // ↩ Responder con texto escrito en la notificación: lo cifra y envía la app abierta (E2EE)
+      if (action === "reply" && room && reply && wins.length) {
+        wins[0]!.postMessage({ type: "notif-action", action: "reply", room, text: reply });
+        return;
+      }
       for (const w of wins) {
         if ("focus" in w) {
           // pestaña ya abierta: enfocarla y pedirle que abra el chat (sin recargar ni perder el desbloqueo E2EE)

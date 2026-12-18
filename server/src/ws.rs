@@ -284,6 +284,17 @@ async fn run(socket: WebSocket, state: AppState, user: User, session: Session) {
                     _ => {}
                 }
             }
+            Some("cinema") => {
+                let now = util::now_ms();
+                if now - voice_window.0 > 10_000 {
+                    voice_window = (now, 0);
+                }
+                voice_window.1 += 1;
+                if voice_window.1 > 60 {
+                    continue;
+                }
+                crate::routes::cinema::on_ws(&state, &uid, &ev);
+            }
             Some("typing") => {
                 let Some(room_id) = ev["room"].as_str() else { continue };
                 let Some(room) = state.store.rooms.get(room_id).map(|r| r.clone()) else { continue };

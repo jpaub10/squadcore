@@ -32,6 +32,7 @@ import android.widget.TextView
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -67,6 +68,13 @@ class ScCall(private val act: Activity, private val web: WebView) {
       o.put("room", room)
       o.put("action", i.getStringExtra("sc_action") ?: "open")
       o.put("video", i.getBooleanExtra("sc_video", false))
+      // ↩ Responder desde la notificación (app cerrada): el texto lo cifra y envía la web al cargar
+      val reply = try { RemoteInput.getResultsFromIntent(i)?.getCharSequence(ScNotif.KEY_REPLY)?.toString() } catch (_: Exception) { null }
+      if (!reply.isNullOrBlank()) {
+        o.put("action", "reply")
+        o.put("text", reply)
+        ScNotif.clearMessages(c, room)
+      }
       i.removeExtra("sc_room")
       ScNotif.cancelIncoming(c, room)
       pending = o
@@ -227,6 +235,36 @@ class ScCall(private val act: Activity, private val web: WebView) {
     act.runOnUiThread { appSettings() }
   }
 
+  // ---------------- 15. PermissionsManager: permisos en tiempo de ejecución ----------------
+  private fun permName(k: String): List<String> = when (k) {
+    "notif" -> if (Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList()
+    "mic" -> listOf(Manifest.permission.RECORD_AUDIO)
+    "camera" -> listOf(Manifest.permission.CAMERA)
+    "media" -> if (Build.VERSION.SDK_INT >= 33) listOf("android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO") else listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    else -> emptyList()
+  }
+  private fun granted(p: String) = ContextCompat.checkSelfPermission(act, p) == PackageManager.PERMISSION_GRANTED
+
+  /** Estado de cada permiso: {"notif":true,"mic":false,...} */
+  @JavascriptInterface fun permStatus(): String {
+    val o = JSONObject()
+    for (k in listOf("notif", "mic", "camera", "media")) {
+      o.put(k, if (k == "notif") ScNotif.notifAllowed(act) else permName(k).all { granted(it) })
+    }
+    return o.toString()
+  }
+
+  /** Pide de una vez los que falten (Android los muestra uno tras otro). keys: "notif,mic,camera,media" */
+  @JavascriptInterface fun askPerms(keys: String) {
+    val need = keys.split(",").map { it.trim() }.flatMap { permName(it) }.filter { !granted(it) }.distinct()
+    if (need.isEmpty()) return
+    act.runOnUiThread {
+      try {
+        ActivityCompat.requestPermissions(act, need.toTypedArray(), 7302)
+      } catch (_: Exception) {}
+    }
+  }
+
   // ---------------- visor a pantalla completa (pantalla compartida) ----------------
   /** Oculta barras del sistema y (opcional) gira a horizontal. mode: 0 libre, 1 horizontal, 2 vertical */
   @JavascriptInterface fun immersive(on: Boolean, mode: Int) {
@@ -338,6 +376,13 @@ object ScNotif {
   const val CH_LISTEN = "sc_listen"
   const val ID_ONGOING = 7101
   const val ID_LISTEN = 7103
+  const val KEY_REPLY = "sc_reply"
+  const val GROUP_MSG = "sc_msgs_group"
+  const val ID_MSG_SUMMARY = 7199
+  /** últimas líneas por chat mientras sigan sin leer (13. agrupado estilo WhatsApp) */
+  private val stacks = java.util.concurrent.ConcurrentHashMap<String, MutableList<String>>()
+  private val counts = java.util.concurrent.ConcurrentHashMap<String, Int>()
+  private val titles = java.util.concurrent.ConcurrentHashMap<String, String>()
 
   fun notifAllowed(c: Context): Boolean {
     if (!NotificationManagerCompat.from(c).areNotificationsEnabled()) return false
@@ -364,6 +409,10 @@ object ScNotif {
     nm.createNotificationChannel(msg)
     val listen = NotificationChannel(CH_LISTEN, "Conexión en segundo plano", NotificationManager.IMPORTANCE_MIN)
     listen.setShowBadge(false)
+    listen.setSound(null, null)
+    listen.enableVibration(false)
+    listen.enableLights(false)
+    listen.lockscreenVisibility = Notification.VISIBILITY_SECRET
     listen.description = "Aviso fijo necesario para recibir llamadas con la app cerrada. Puedes ocultarlo."
     nm.createNotificationChannel(listen)
   }
@@ -429,17 +478,92 @@ object ScNotif {
   fun showMessage(c: Context, room: String, title: String, body: String) {
     channels(c)
     val id = idFor(room)
+    val lines = stacks.getOrPut(room) { mutableListOf() }
+    synchronized(lines) {
+      lines.add(body)
+      while (lines.size > 6) lines.removeAt(0)
+    }
+    val count = (counts[room] ?: 0) + 1
+    counts[room] = count
+    titles[room] = title
+    val style = NotificationCompat.InboxStyle()
+    synchronized(lines) { lines.forEach { style.addLine(it) } }
+    if (count > lines.size) style.setSummaryText("$count mensajes")
+    // Responder: abre la app con el texto (el cifrado E2EE solo se puede hacer allí)
+    val replyIntent = (c.packageManager.getLaunchIntentForPackage(c.packageName) ?: Intent()).apply {
+      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+      putExtra("sc_room", room)
+      putExtra("sc_action", "open")
+    }
+    val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+    val replyPi = PendingIntent.getActivity(c, id + 5, replyIntent, PendingIntent.FLAG_UPDATE_CURRENT or mutable)
+    val input = RemoteInput.Builder(KEY_REPLY).setLabel("Escribe una respuesta…").build()
+    val replyAction = NotificationCompat.Action.Builder(0, "Responder", replyPi)
+      .addRemoteInput(input)
+      .setAllowGeneratedReplies(true)
+      .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+      .build()
+    val readAction = NotificationCompat.Action.Builder(0, "Marcar como leído", broadcast(c, "msg_read", room, id + 6))
+      .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+      .setShowsUserInterface(false)
+      .build()
     val n = NotificationCompat.Builder(c, CH_MSG)
       .setSmallIcon(android.R.drawable.sym_action_chat)
-      .setContentTitle(title)
+      .setContentTitle(if (count > 1) "$title ($count mensajes)" else title)
       .setContentText(body)
+      .setStyle(style)
+      .setNumber(count)
       .setPriority(NotificationCompat.PRIORITY_HIGH)
       .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+      .setGroup(GROUP_MSG)
+      .setOnlyAlertOnce(false)
       .setAutoCancel(true)
+      .setDeleteIntent(broadcast(c, "msg_dismiss", room, id + 7))
       .setContentIntent(openIntent(c, room, "open", false, id + 4))
+      .addAction(replyAction)
+      .addAction(readAction)
       .build()
     try {
       NotificationManagerCompat.from(c).notify("msg", id, n)
+      showSummary(c)
+    } catch (_: Exception) {}
+  }
+
+  /** Resumen global del paquete (Android agrupa todos los chats bajo él). */
+  @SuppressLint("MissingPermission")
+  private fun showSummary(c: Context) {
+    val rooms = counts.keys.toList()
+    if (rooms.size < 2) return
+    val total = rooms.sumOf { counts[it] ?: 0 }
+    val style = NotificationCompat.InboxStyle().setSummaryText("$total mensajes de ${rooms.size} chats")
+    rooms.take(6).forEach { r -> style.addLine("${titles[r] ?: "Chat"}: ${stacks[r]?.lastOrNull() ?: ""}") }
+    val open = c.packageManager.getLaunchIntentForPackage(c.packageName) ?: Intent()
+    val pi = PendingIntent.getActivity(c, 33, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    val s = NotificationCompat.Builder(c, CH_MSG)
+      .setSmallIcon(android.R.drawable.sym_action_chat)
+      .setContentTitle("SquadCore")
+      .setContentText("$total mensajes de ${rooms.size} chats")
+      .setStyle(style)
+      .setGroup(GROUP_MSG)
+      .setGroupSummary(true)
+      .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+      .setAutoCancel(true)
+      .setContentIntent(pi)
+      .build()
+    try {
+      NotificationManagerCompat.from(c).notify("msg", ID_MSG_SUMMARY, s)
+    } catch (_: Exception) {}
+  }
+
+  /** Olvida y quita la notificación de un chat (leído, respondido o descartado). */
+  fun clearMessages(c: Context, room: String, cancel: Boolean = true) {
+    stacks.remove(room)
+    counts.remove(room)
+    titles.remove(room)
+    try {
+      val nm = NotificationManagerCompat.from(c)
+      if (cancel) nm.cancel("msg", idFor(room))
+      if (counts.isEmpty()) nm.cancel("msg", ID_MSG_SUMMARY) else showSummary(c)
     } catch (_: Exception) {}
   }
 }
@@ -449,6 +573,20 @@ class ScCallReceiver : BroadcastReceiver() {
   override fun onReceive(c: Context, i: Intent) {
     val a = i.getStringExtra("a") ?: return
     val room = i.getStringExtra("room") ?: ""
+    // 13. ✓ Marcar como leído sin abrir la app
+    if (a == "msg_read" || a == "msg_dismiss") {
+      ScNotif.clearMessages(c, room, a == "msg_read")
+      if (a == "msg_read" && room.isNotEmpty()) {
+        val pr = goAsync()
+        Thread {
+          try {
+            ScListen.post(c, "/api/rooms/$room/read")
+          } catch (_: Exception) {}
+          pr.finish()
+        }.start()
+      }
+      return
+    }
     if (a == "decline") {
       if (room.isEmpty()) ScNotif.cancelAllIncoming(c) else ScNotif.cancelIncoming(c, room)
       if (room.isNotEmpty()) {

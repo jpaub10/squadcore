@@ -530,8 +530,18 @@ function ScreenDialog({ onClose }: { onClose: () => void }) {
 }
 
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  // 18. cerrar SOLO si la pulsación empezó en el fondo: así el mismo toque/clic que abrió la ventana
+  // (o el click que el navegador sintetiza tras el toque) no la cierra al caer sobre el fondo recién montado
+  const downOnBackdrop = useRef(false);
   return (
-    <div className="sc-modal fixed inset-0 z-50 flex items-center justify-center bg-backdrop/50 p-3" onClick={onClose}>
+    <div
+      className="sc-modal fixed inset-0 z-50 flex items-center justify-center bg-backdrop/50 p-3"
+      onPointerDown={(e) => (downOnBackdrop.current = e.target === e.currentTarget)}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && downOnBackdrop.current) onClose();
+        downOnBackdrop.current = false;
+      }}
+    >
       <div className="pop sc-card card scroll-thin max-h-[90vh] w-full max-w-md overflow-y-auto p-4 text-fg shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-center">
           <h3 className="flex-1 font-semibold">{title}</h3>
@@ -621,7 +631,19 @@ function VoiceSettingsModal({ onClose }: { onClose: () => void }) {
           <Check label="Supresión de ruido (teclado, ventilador…)" v={s.noiseSuppression} on={(x) => saveSettings({ noiseSuppression: x })} />
           <Check label="Cancelación de eco (si usas parlantes)" v={s.echoCancellation} on={(x) => saveSettings({ echoCancellation: x })} />
           <Check label="Control automático de volumen del micrófono" v={s.autoGain} on={(x) => saveSettings({ autoGain: x })} />
+          <Check label="Realce de claridad de voz (2–4 kHz)" v={s.presence ?? true} on={(x) => saveSettings({ presence: x })} />
+          <Check label="Limitar picos fuertes del micrófono (gritos, golpes)" v={s.peakLimit ?? true} on={(x) => saveSettings({ peakLimit: x })} />
         </div>
+        <Field label={`Salida: cuidado de oídos${(s.outMode ?? "auto") === "auto" ? ` · detectado: ${v.outDetected === "headphones" ? "🎧 audífonos" : "🔊 altavoz"}` : ""}`}>
+          <div className="grid grid-cols-4 gap-1">
+            {([["auto", "Auto"], ["headphones", "🎧 Audífonos"], ["speaker", "🔊 Altavoz"], ["off", "Sin filtro"]] as const).map(([k, l]) => (
+              <button key={k} className={`sc-btn btn text-xs ${(s.outMode ?? "auto") === k ? "btn-primary" : "btn-ghost"}`} onClick={() => saveSettings({ outMode: k })}>
+                {l}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1 text-xs text-mute">🎧 limita el volumen máximo y suaviza picos para proteger tus oídos · 🔊 realza la voz y fuerza la cancelación de eco.</p>
+        </Field>
         <Field label="Modo de entrada">
           <div className="flex gap-2">
             <button className={`sc-btn btn flex-1 ${s.mode === "voice" ? "btn-primary" : "btn-ghost"}`} onClick={() => saveSettings({ mode: "voice" })}>

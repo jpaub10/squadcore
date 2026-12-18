@@ -37,6 +37,8 @@ class ScListen : Service() {
 
     fun start(c: Context) {
       if (token(c).isEmpty() || base(c).isEmpty()) return
+      // 14. ya escuchando: no reiniciar el servicio (cada reinicio volvía a publicar «Lista para recibir llamadas»)
+      if (running) return
       try {
         ContextCompat.startForegroundService(c, Intent(c, ScListen::class.java))
       } catch (_: Exception) {}
@@ -72,12 +74,27 @@ class ScListen : Service() {
       .setPriority(NotificationCompat.PRIORITY_MIN)
       .setOngoing(true)
       .setShowWhen(false)
+      // 14. silenciosa y una sola vez: sin sonido, sin vibración, sin volver a alertar
+      .setSilent(true)
+      .setOnlyAlertOnce(true)
+      .setLocalOnly(true)
+      .setCategory(NotificationCompat.CATEGORY_SERVICE)
+      .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+      .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
       .setContentIntent(pi)
       .build()
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     ScNotif.channels(this)
+    if (running && worker?.isAlive == true) {
+      // ya en primer plano: Android exige startForeground otra vez, pero con la MISMA notificación silenciosa
+      try {
+        if (Build.VERSION.SDK_INT >= 34) startForeground(ScNotif.ID_LISTEN, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
+        else startForeground(ScNotif.ID_LISTEN, note())
+      } catch (_: Exception) {}
+      return START_STICKY
+    }
     try {
       if (Build.VERSION.SDK_INT >= 34) startForeground(ScNotif.ID_LISTEN, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
       else startForeground(ScNotif.ID_LISTEN, note())

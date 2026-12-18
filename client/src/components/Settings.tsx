@@ -11,6 +11,7 @@ import { fmtRelative } from "../lib/util";
 import { CloneStudio } from "./CloneStudio";
 import { prepareImage } from "../lib/image-prep";
 import { NotifyPanel } from "./NotifyPanel";
+import { PermissionsPanel } from "./PermissionsPanel";
 import { SoundPanel } from "./SoundPanel";
 import { LockPanel } from "./LockPanel";
 import { PerfPanel } from "./PerfPanel";
@@ -232,6 +233,10 @@ export default function Settings() {
 
       <Section title="🔔 Notificaciones">
         <NotifyPanel push={push} togglePush={togglePush} />
+      </Section>
+
+      <Section title="🔐 Permisos del dispositivo">
+        <PermissionsPanel />
       </Section>
 
       {callBridge()?.status && (

@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { clean, stripTags } from "../lib/sanitize";
 import { editChat, errMsg, getState, loadMessages, loadUsers, loadReminders, sendChat, setState, toast, toggleMute, upsertMessage, useApp } from "../lib/store";
@@ -17,6 +17,7 @@ import { changedKeys, resyncRoom, roomInfo, trustNewKey } from "../crypto/keyrin
 import { fingerprint } from "../crypto/core";
 import type { Attachment, BubbleStyle, CallCard, Message, ReminderCard, Room, User } from "../lib/types";
 import { joinVoice } from "../lib/voice";
+import { CinemaLiveBar, CinemaModal } from "./Cinema";
 import { fmtDay, fmtRelative, fmtTime, hashColor, QUICK_EMOJIS, displayName, roomIcon, roomTitle } from "../lib/util";
 import { socket } from "../lib/ws";
 import { linkifyText } from "../lib/linkify";
@@ -201,6 +202,16 @@ function Chat({ room }: { room: Room }) {
   const [remote, setRemote] = useState(false);
   const [raffle, setRaffle] = useState(false);
   const [bond, setBond] = useState(false);
+  // 18. abrir las medallas en un solo paso: idempotente y sin doble disparo (toque + click sintetizado)
+  const bondAt = useRef(0);
+  const openBond = useCallback(() => {
+    const now = performance.now();
+    if (now - bondAt.current < 400) return;
+    bondAt.current = now;
+    closeUserMenu();
+    setBond(true);
+  }, []);
+  const [cinema, setCinema] = useState(false);
   // si se abre el menú de un usuario (desde cualquier sitio), las medallas se cierran
   useEffect(() => {
     const close = () => setBond(false);
@@ -213,7 +224,8 @@ function Chat({ room }: { room: Room }) {
     { icon: "search", title: "Buscar en el chat", label: "Buscar en el chat", run: () => setSearch(search === null ? "" : null) },
     { icon: "palette", title: "Personalizar este chat", label: "Personalizar chat", run: () => setCustomize(true) },
     ...(room.kind !== "self" ? [{ icon: "ticket" as IconName, title: "Crear una rifa", label: "Crear rifa", run: () => setRaffle(true) }] : []),
-    ...(room.kind === "dm" && other ? [{ icon: "medal" as IconName, title: "Amistad y medallas", label: "Amistad y medallas", run: () => (closeUserMenu(), setBond(true)) }] : []),
+    ...(room.kind !== "self" ? [{ icon: "cinema" as IconName, title: "🎬 Cine: ver una película juntos", label: "Cine", run: () => setCinema(true) }] : []),
+    ...(room.kind === "dm" && other ? [{ icon: "medal" as IconName, title: "Amistad y medallas", label: "Amistad y medallas", run: openBond }] : []),
     ...(room.kind === "dm" && other ? [{ icon: "monitor" as IconName, title: "Escritorio remoto", label: "Escritorio remoto", run: () => setRemote(true) }] : []),
     ...(room.kind !== "self"
       ? [
@@ -246,6 +258,8 @@ function Chat({ room }: { room: Room }) {
           className="flex min-w-0 flex-1 items-center gap-3 text-left"
           onClick={(e) => {
             if (!other) return;
+            // 18. el clic vino del trigger de medallas (por si algún navegador lo re-dirige al botón padre)
+            if ((e.target as HTMLElement).closest?.(".sc-bond-trigger")) return;
             // nombre/avatar → SOLO el menú de 3 opciones (cierra las medallas si estaban abiertas)
             setBond(false);
             openUserMenu(other.id, e);
@@ -267,18 +281,30 @@ function Chat({ room }: { room: Room }) {
                   tabIndex={0}
                   className="sc-bond-trigger relative z-[1] inline-flex cursor-pointer rounded px-0.5 hover:bg-panel2"
                   title="Amistad y medallas"
+                  // el trigger no deja pasar NINGÚN evento al botón del nombre (menú del usuario)
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault(); // no mover el foco al botón padre
+                  }}
                   onClick={(e) => {
                     // medallas → SOLO la ventana de medallas (no abre el menú del usuario)
                     e.stopPropagation();
-                    closeUserMenu();
-                    setBond(true);
+                    e.preventDefault();
+                    openBond();
                   }}
                   onKeyDown={(e) => {
                     if (e.key !== "Enter" && e.key !== " ") return;
                     e.preventDefault();
                     e.stopPropagation();
-                    closeUserMenu();
-                    setBond(true);
+                    openBond();
+                  }}
+                  onKeyUp={(e) => {
+                    // Espacio dentro de un <button> dispara su click al soltar: bloquearlo
+                    if (e.key === " " || e.key === "Enter") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }
                   }}
                 >
                   <BondBadge other={other.id} />
@@ -337,6 +363,7 @@ function Chat({ room }: { room: Room }) {
           )}
         </div>
       </header>
+      {room.kind !== "self" && !cinema && <CinemaLiveBar room={room} onOpen={() => setCinema(true)} />}
       <CallStage room={room} />
       {keyAlerts.length > 0 && (
         <div className="space-y-1 border-b border-line bg-yellow-500/10 px-3 py-2 text-xs">
@@ -475,6 +502,7 @@ function Chat({ room }: { room: Room }) {
       {customize && <ChatCustomize room={room} onClose={() => setCustomize(false)} />}
       {remote && other && <RemoteMenu room={room} peer={other.id} onClose={() => setRemote(false)} />}
       {raffle && <RaffleCreate room={room} onClose={() => setRaffle(false)} />}
+      {cinema && <CinemaModal room={room} onClose={() => setCinema(false)} />}
       {bond && other && <BondView other={other} onClose={() => setBond(false)} />}
       {sheet && <ActionSheet m={sheet} me={me} onClose={() => setSheet(null)} onEdit={setEditing} room={room} />}
     </div>

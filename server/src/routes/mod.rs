@@ -1,5 +1,6 @@
 pub mod admin;
 pub mod bonds;
+pub mod cinema;
 pub mod raffles;
 pub mod auth;
 pub mod keys;
@@ -52,6 +53,12 @@ pub fn api(state: AppState) -> Router {
         .route("/api/upload/encrypted", post(misc::upload_encrypted))
         .layer(DefaultBodyLimit::max(state.cfg.max_upload_mb * 1024 * 1024 + 64 * 1024))
         .layer(limiter!(3000, 10));
+
+    // 🎬 Cine: película temporal (se escribe a disco por trozos); ráfaga de 4, 1 cada 10 s
+    let cinema_up = Router::new()
+        .route("/api/cinema/upload", post(cinema::upload))
+        .layer(DefaultBodyLimit::max(cinema::body_limit()))
+        .layer(limiter!(10000, 4));
 
     // Buzón cifrado (respaldo del P2P): ráfaga de 12, 1 cada 2 s
     let mailbox_up = Router::new()
@@ -157,6 +164,7 @@ pub fn api(state: AppState) -> Router {
     Router::new()
         .merge(login)
         .merge(uploads)
+        .merge(cinema_up)
         .merge(mailbox_up)
         .merge(invites)
         .merge(general)
