@@ -66,8 +66,8 @@ export default function Palette() {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-4 pt-[12vh]" onClick={() => setState({ paletteOpen: false })}>
-      <div className="card pop w-full max-w-lg overflow-hidden shadow-2xl" onClick={(e) => e.stopPropagation()}>
+    <div className="sc-modal fixed inset-0 z-50 flex items-start justify-center bg-backdrop/50 p-4 pt-[12vh]" onClick={() => setState({ paletteOpen: false })}>
+      <div className="sc-card card pop w-full max-w-lg overflow-hidden shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <input
           autoFocus
           className="w-full border-b border-line bg-transparent px-4 py-3 text-base outline-none"

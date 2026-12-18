@@ -6,6 +6,33 @@ Las apps se actualizan solas (web, escritorio y, en Android, tras activar una ca
 <!-- Formato: "## vX.Y.Z — AAAA-MM-DD" + un resumen en cursiva + viñetas. La app y las notas de
      cada Release de GitHub leen este archivo: mantenlo así para que se vea bien en todos lados. -->
 
+## v1.11.0 — 2026-12-18
+
+_Perfil completo con banner propio y recorte circular de la foto, colores de cualquier tema sin leer código, horas jugadas estilo Discord y una animación a tu gusto al entrar a cada chat._
+
+- 🪪 **Editar perfil**: en tu muro o en Ajustes → «Editar perfil». Al elegir foto aparece el **círculo de
+  recorte**: arrastra y haz zoom (con dos dedos en el teléfono) para elegir qué se ve. Los GIF animados se
+  suben tal cual.
+- 🖼️ **Banner «Muro 2»**: tu perfil tiene un banner propio con fondo (color, degradado, imagen o GIF) y
+  encima stickers, textos y GIF que mueves, giras y estiras como en el muro.
+- 👤 **Tocar a alguien** ahora da 3 opciones claras: **Ver foto de perfil** (a pantalla completa),
+  **Ver perfil** (banner, bio, estado, actividad, `SC#`, rol y horas jugadas) y **Ver muro**.
+- 🎛️ **Muro aún más tuyo**: cada elemento tiene «Ajustes finos»: color, opacidad, desenfoque, efecto
+  vidrio, tono, saturación, brillo, esquinas, borde y sombra. El fondo suma tono, opacidad de la imagen
+  y un tinte de color.
+- 🎨 **Colores del Tema**: al importar un `.css` o un `.squadtheme.json` (tuyo o de un amigo) verás todos
+  sus colores en una lista en español (Fondo principal, Burbuja mía, Acento, Bordes…) con selector de
+  color y opacidad. Cambias uno, se ve al instante y lo puedes volver a exportar.
+- 🧩 **Toda la app sigue tu tema**: ventanas, menús, desplegables, casillas, barras de desplazamiento,
+  llamadas y pantalla compartida usan los colores del tema (nada de zonas blancas o desencajadas).
+- 🎮 **Juegos & Actividad** (Ajustes): agrega cualquier juego eligiendo su **.exe** o escribiendo el nombre
+  del proceso, con ícono propio. Tus amigos ven «Jugando a X · hace 1 h 23 min» y SquadCore **cuenta tus
+  horas jugadas** por juego (sesión actual + total), visibles en tu perfil. Desde el teléfono o la web se
+  ve la actividad de quien juega en PC.
+- 🎬 **Animación al entrar a un chat**: en «Personalizar chat» elige fade, slide, zoom, glitch CRT,
+  desenfoque, máquina de escribir, flash de acento o la tuya propia, con duración y curva. Para ese chat o
+  para todos. Si tu sistema pide «reducir movimiento», se desactiva.
+
 ## v1.10.0 — 2026-12-18
 
 _Enlaces que se abren con un toque, compartir a SquadCore desde Instagram y otras apps, y pantalla compartida nítida que ya no se sale de pantalla completa._

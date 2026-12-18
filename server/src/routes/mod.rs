@@ -128,6 +128,9 @@ pub fn api(state: AppState) -> Router {
         .route("/api/rooms/{room}/messages/{msg}/react", post(rooms::react))
         // muro collage + guestbook
         .route("/api/walls/me", put(walls::save_wall))
+        .route("/api/walls/me/profile", put(walls::save_profile))
+        .route("/api/walls/me/playtime", post(walls::add_playtime))
+        .route("/api/walls/{uid}/profile", get(walls::get_profile))
         .route("/api/walls/{uid}", get(walls::get_wall))
         .route("/api/walls/{uid}/guestbook", post(walls::sign_guestbook))
         .route("/api/walls/{uid}/guestbook/{eid}", delete(walls::delete_entry))

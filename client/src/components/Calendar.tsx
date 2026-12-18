@@ -170,19 +170,19 @@ export default function Calendar() {
       title="📅 Calendario"
       wide
       actions={
-        <button className="btn btn-accent" onClick={() => newForm()}>
+        <button className="sc-btn btn btn-accent" onClick={() => newForm()}>
           + Recordatorio
         </button>
       }
     >
       <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
-        <section className="card p-3">
+        <section className="sc-card card p-3">
           <div className="mb-2 flex items-center gap-2">
-            <button className="btn btn-ghost px-2" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}>
+            <button className="sc-btn btn btn-ghost px-2" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}>
               ‹
             </button>
             <h3 className="flex-1 text-center font-semibold capitalize">{cursor.toLocaleDateString([], { month: "long", year: "numeric" })}</h3>
-            <button className="btn btn-ghost px-2" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}>
+            <button className="sc-btn btn btn-ghost px-2" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}>
               ›
             </button>
           </div>
@@ -224,15 +224,15 @@ export default function Calendar() {
           {form && (
             <Section title={form.id ? "Editar recordatorio" : "Nuevo recordatorio"}>
               <form onSubmit={submit} className="space-y-2 text-sm">
-                <input className="input" placeholder="¿Qué te recuerdo?" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required maxLength={120} autoFocus />
-                <textarea className="input" rows={2} placeholder="Notas (opcional)" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+                <input className="sc-input input" placeholder="¿Qué te recuerdo?" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required maxLength={120} autoFocus />
+                <textarea className="sc-input input" rows={2} placeholder="Notas (opcional)" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
                 <label className="block text-xs text-mute">
                   Fecha y hora
-                  <input type="datetime-local" className="input mt-1" value={form.when} onChange={(e) => setForm({ ...form, when: e.target.value })} required />
+                  <input type="datetime-local" className="sc-input input mt-1" value={form.when} onChange={(e) => setForm({ ...form, when: e.target.value })} required />
                 </label>
                 <label className="block text-xs text-mute">
                   Chat destino
-                  <select className="input mt-1" value={form.room_id} onChange={(e) => setForm({ ...form, room_id: e.target.value })}>
+                  <select className="sc-input input mt-1" value={form.room_id} onChange={(e) => setForm({ ...form, room_id: e.target.value })}>
                     {roomList.map((r) => (
                       <option key={r.id} value={r.id}>
                         {withIcon(r.kind === "self" ? "📝 Yo a Yo: " : r.kind === "dm" ? "💬 " : "")}
@@ -244,7 +244,7 @@ export default function Calendar() {
                 <div className="grid grid-cols-2 gap-2">
                   <label className="block text-xs text-mute">
                     Anticipación
-                    <select className="input mt-1" value={form.lead_minutes} onChange={(e) => setForm({ ...form, lead_minutes: Number(e.target.value) })}>
+                    <select className="sc-input input mt-1" value={form.lead_minutes} onChange={(e) => setForm({ ...form, lead_minutes: Number(e.target.value) })}>
                       {LEADS.map(([v, l]) => (
                         <option key={v} value={v}>
                           {l}
@@ -254,7 +254,7 @@ export default function Calendar() {
                   </label>
                   <label className="block text-xs text-mute">
                     Frecuencia (cada tanto)
-                    <select className="input mt-1" value={form.repeat_minutes} onChange={(e) => setForm({ ...form, repeat_minutes: Number(e.target.value), max_alerts: Math.max(form.max_alerts, Number(e.target.value) ? 3 : 1) })}>
+                    <select className="sc-input input mt-1" value={form.repeat_minutes} onChange={(e) => setForm({ ...form, repeat_minutes: Number(e.target.value), max_alerts: Math.max(form.max_alerts, Number(e.target.value) ? 3 : 1) })}>
                       {REPEATS.map(([v, l]) => (
                         <option key={v} value={v}>
                           {l}
@@ -266,22 +266,22 @@ export default function Calendar() {
                 {form.repeat_minutes > 0 && (
                   <label className="block text-xs text-mute">
                     Máximo de avisos
-                    <input type="number" min={1} max={100} className="input mt-1" value={form.max_alerts} onChange={(e) => setForm({ ...form, max_alerts: Number(e.target.value) || 1 })} />
+                    <input type="number" min={1} max={100} className="sc-input input mt-1" value={form.max_alerts} onChange={(e) => setForm({ ...form, max_alerts: Number(e.target.value) || 1 })} />
                   </label>
                 )}
                 <div className="grid grid-cols-2 gap-2">
                   <label className="block text-xs text-mute">
                     🌙 No molestar desde
-                    <input type="time" className="input mt-1" value={form.dnd_start} onChange={(e) => setForm({ ...form, dnd_start: e.target.value })} />
+                    <input type="time" className="sc-input input mt-1" value={form.dnd_start} onChange={(e) => setForm({ ...form, dnd_start: e.target.value })} />
                   </label>
                   <label className="block text-xs text-mute">
                     hasta
-                    <input type="time" className="input mt-1" value={form.dnd_end} onChange={(e) => setForm({ ...form, dnd_end: e.target.value })} />
+                    <input type="time" className="sc-input input mt-1" value={form.dnd_end} onChange={(e) => setForm({ ...form, dnd_end: e.target.value })} />
                   </label>
                 </div>
                 <div className="flex gap-2 pt-1">
-                  <button className="btn btn-accent flex-1">Guardar</button>
-                  <button type="button" className="btn btn-ghost" onClick={() => setForm(null)}>
+                  <button className="sc-btn btn btn-accent flex-1">Guardar</button>
+                  <button type="button" className="sc-btn btn btn-ghost" onClick={() => setForm(null)}>
                     Cancelar
                   </button>
                 </div>
@@ -332,18 +332,18 @@ function ReminderRow({ r, roomName, onAct, onEdit }: { r: Reminder; roomName: st
         </div>
       </div>
       <div className="mt-1.5 flex flex-wrap gap-1">
-        <button className="btn btn-accent px-2 py-0.5 text-xs" onClick={() => onAct(r, "complete")}>
+        <button className="sc-btn btn btn-accent px-2 py-0.5 text-xs" onClick={() => onAct(r, "complete")}>
           {withIcon(r.done ? "↺ Reabrir" : "✓ Completado")}
         </button>
         {!r.done && (
-          <button className="btn btn-ghost px-2 py-0.5 text-xs" onClick={() => onAct(r, "snooze")}>
+          <button className="sc-btn btn btn-ghost px-2 py-0.5 text-xs" onClick={() => onAct(r, "snooze")}>
             <Icon name="alarm" className="sc-lead" /> Posponer 10m
           </button>
         )}
-        <button className="btn btn-ghost px-2 py-0.5 text-xs" onClick={() => onEdit(r)}>
+        <button className="sc-btn btn btn-ghost px-2 py-0.5 text-xs" onClick={() => onEdit(r)}>
           <Icon name="edit" />
         </button>
-        <button className="btn btn-ghost px-2 py-0.5 text-xs" onClick={() => onAct(r, "delete")}>
+        <button className="sc-btn btn btn-ghost px-2 py-0.5 text-xs" onClick={() => onAct(r, "delete")}>
           <Icon name="trash" />
         </button>
       </div>

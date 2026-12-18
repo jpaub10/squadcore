@@ -56,22 +56,22 @@ export function RaffleCreate({ room, onClose }: { room: Room; onClose: () => voi
       <form className="space-y-3 text-sm" onSubmit={submit}>
         <label className="block">
           ¿Qué se rifa?
-          <input className="input mt-1" autoFocus maxLength={120} placeholder="Ej.: Rifa del viernes" value={title} onChange={(e) => setTitle(e.target.value)} />
+          <input className="sc-input input mt-1" autoFocus maxLength={120} placeholder="Ej.: Rifa del viernes" value={title} onChange={(e) => setTitle(e.target.value)} />
         </label>
         <label className="block">
           Premio <span className="text-mute">(opcional)</span>
-          <textarea className="input mt-1" rows={2} maxLength={300} placeholder="Ej.: Un juego de Steam a elección" value={prize} onChange={(e) => setPrize(e.target.value)} />
+          <textarea className="sc-input input mt-1" rows={2} maxLength={300} placeholder="Ej.: Un juego de Steam a elección" value={prize} onChange={(e) => setPrize(e.target.value)} />
         </label>
         <label className="flex items-center gap-2">
           Ganadores
-          <input className="input w-20!" type="number" min={1} max={20} value={winners} onChange={(e) => setWinners(Math.max(1, Math.min(20, Number(e.target.value) || 1)))} />
+          <input className="sc-input input w-20!" type="number" min={1} max={20} value={winners} onChange={(e) => setWinners(Math.max(1, Math.min(20, Number(e.target.value) || 1)))} />
         </label>
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Sortear automáticamente a una hora
         </label>
-        {auto && <input className="input" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />}
+        {auto && <input className="sc-input input" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />}
         <p className="text-xs text-mute">El sorteo es justo y verificable: nadie (ni tú, ni el servidor) puede elegir al ganador. Título y premio van cifrados.</p>
-        <button className="btn btn-primary w-full" disabled={busy || !title.trim()}>
+        <button className="sc-btn btn btn-primary w-full" disabled={busy || !title.trim()}>
           <Icon name="ticket" /> Crear rifa
         </button>
       </form>
@@ -143,7 +143,7 @@ export function RaffleCardView({ m, room }: { m: Message; room: Room }) {
   };
 
   return (
-    <div className={`sc-raffle my-1 w-72 max-w-full overflow-hidden rounded-xl border ${c.status === "drawn" ? "border-yellow-400/60" : "border-white/15"} bg-black/20`}>
+    <div className={`sc-raffle my-1 w-72 max-w-full overflow-hidden rounded-xl border ${c.status === "drawn" ? "border-yellow-400/60" : "border-hilite/15"} bg-shade/20`}>
       <div className="flex items-center gap-2 bg-gradient-to-r from-fuchsia-600/40 to-amber-500/40 px-3 py-2">
         <span className="text-2xl">🎟️</span>
         <span className="min-w-0 flex-1">
@@ -161,7 +161,7 @@ export function RaffleCardView({ m, room }: { m: Message; room: Room }) {
           </div>
         )}
         {spin ? (
-          <div className="flex items-center justify-center gap-2 rounded-lg bg-black/30 py-3 text-lg font-bold">
+          <div className="flex items-center justify-center gap-2 rounded-lg bg-shade/30 py-3 text-lg font-bold">
             <Avatar user={users[spin]} size={28} /> {name(spin)}
           </div>
         ) : c.status === "drawn" ? (
@@ -181,7 +181,7 @@ export function RaffleCardView({ m, room }: { m: Message; room: Room }) {
         <div className="flex items-center gap-1">
           <div className="flex -space-x-2">
             {c.entrants.slice(0, 8).map((u) => (
-              <span key={u} className="rounded-full ring-2 ring-black/40" title={name(u)}>
+              <span key={u} className="rounded-full ring-2 ring-shade/40" title={name(u)}>
                 <Avatar user={users[u]} size={22} />
               </span>
             ))}
@@ -192,15 +192,15 @@ export function RaffleCardView({ m, room }: { m: Message; room: Room }) {
         </div>
         {c.status === "open" && (
           <div className="flex flex-wrap gap-1.5">
-            <button className={`btn flex-1 py-1 text-xs ${inIt ? "btn-ghost" : "btn-primary"}`} disabled={busy} onClick={() => void act("join")}>
+            <button className={`sc-btn btn flex-1 py-1 text-xs ${inIt ? "btn-ghost" : "btn-primary"}`} disabled={busy} onClick={() => void act("join")}>
               {inIt ? "Salirme" : "🎟️ ¡Me apunto!"}
             </button>
             {mine && (
               <>
-                <button className="btn btn-ghost py-1 text-xs" disabled={busy || !c.entrants.length} onClick={() => void act("draw")} title="Sortear ahora">
+                <button className="sc-btn btn btn-ghost py-1 text-xs" disabled={busy || !c.entrants.length} onClick={() => void act("draw")} title="Sortear ahora">
                   🎲 Sortear
                 </button>
-                <button className="btn btn-ghost py-1 text-xs" disabled={busy} onClick={() => void act("cancel")} title="Cancelar">
+                <button className="sc-btn btn btn-ghost py-1 text-xs" disabled={busy} onClick={() => void act("cancel")} title="Cancelar">
                   <Icon name="close" />
                 </button>
               </>

@@ -29,6 +29,13 @@ export interface WallBg {
   crt?: boolean;
   pattern?: Pattern;
   pattern_opacity?: number;
+  /** giro de tono de la imagen (-180..180) */
+  hue?: number | null;
+  /** opacidad de la imagen/GIF (0–1) */
+  image_opacity?: number | null;
+  /** tinte de color encima + su opacidad */
+  tint?: string;
+  tint_opacity?: number | null;
 }
 
 export const NEUTRAL: WallBg = { kind: "neutral", fit: "cover", tile: 160, overlay: 0, blur: 0, saturate: 100, grain: 0, crt: false, pattern: "none", pattern_opacity: 0 };
@@ -121,7 +128,8 @@ export function imageStyle(b: WallBg): React.CSSProperties | null {
     backgroundSize: fit === "tile" ? `${clamp(b.tile, 32, 400, 160)}px auto` : fit === "contain" ? "contain" : "cover",
     backgroundRepeat: fit === "tile" ? "repeat" : "no-repeat",
     backgroundPosition: "center",
-    filter: `blur(${blur}px) saturate(${clamp(b.saturate, 50, 180, 100)}%)`,
+    filter: `blur(${blur}px) saturate(${clamp(b.saturate, 50, 180, 100)}%)${b.hue ? ` hue-rotate(${clamp(b.hue, -180, 180, 0)}deg)` : ""}`,
+    opacity: clamp(b.image_opacity ?? 1, 0, 1, 1),
     // el desenfoque deja bordes transparentes: se agranda la capa
     inset: blur ? -blur * 2 : 0,
   };
@@ -131,6 +139,13 @@ export function overlayStyle(b: WallBg): React.CSSProperties | null {
   const o = clamp(b.overlay, -0.85, 0.85, 0);
   if (!o) return null;
   return { background: o > 0 ? `rgba(0,0,0,${o})` : `rgba(255,255,255,${-o})` };
+}
+
+/** Tinte de color encima de todo (opcional). */
+export function tintStyle(b: WallBg): React.CSSProperties | null {
+  const c = safeColor(b.tint);
+  const o = clamp(b.tint_opacity ?? 0, 0, 1, 0);
+  return c && o ? { background: c, opacity: o } : null;
 }
 
 const NOISE_SVG =

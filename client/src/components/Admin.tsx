@@ -90,7 +90,7 @@ export default function Admin() {
       title="🛡️ Panel Admin"
       wide
       actions={
-        <button className="btn btn-ghost" onClick={() => setView("downloads")}>
+        <button className="sc-btn btn btn-ghost" onClick={() => setView("downloads")}>
           <Icon name="apps" className="sc-lead" /> Descargas
         </button>
       }
@@ -103,7 +103,7 @@ export default function Admin() {
             ["Sesiones", stats.sessions],
             ["Backend", `${stats.backend}${stats.cloudinary ? " + Cloudinary" : ""}`],
           ].map(([k, v]) => (
-            <div key={k} className="card p-3">
+            <div key={k} className="sc-card card p-3">
               <div className="text-xs text-mute">{k}</div>
               <div className="truncate text-lg font-bold">{v}</div>
             </div>
@@ -113,9 +113,9 @@ export default function Admin() {
 
       <Section title="➕ Crear pre-cuenta e invitación">
         <form onSubmit={create} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
-          <input className="input" placeholder="Nombre del amigo" value={name} onChange={(e) => setName(e.target.value)} required maxLength={40} />
-          <input className="input" placeholder="Nota interna (opcional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
-          <button className="btn btn-accent">Generar link</button>
+          <input className="sc-input input" placeholder="Nombre del amigo" value={name} onChange={(e) => setName(e.target.value)} required maxLength={40} />
+          <input className="sc-input input" placeholder="Nota interna (opcional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
+          <button className="sc-btn btn btn-accent">Generar link</button>
           <div className="sm:col-span-3">
             <ConnectionPicker
               value={conn}
@@ -135,8 +135,8 @@ export default function Admin() {
               Link de un solo uso para <b>{link.name}</b> (expira {new Date(link.inv.expires_at).toLocaleString()}):
             </div>
             <div className="flex gap-2">
-              <input className="input font-mono text-xs" readOnly value={link.inv.url} onFocus={(e) => e.target.select()} />
-              <button className="btn btn-accent shrink-0" onClick={async () => (await copy(link.inv.url)) && toast("Link copiado")}>
+              <input className="sc-input input font-mono text-xs" readOnly value={link.inv.url} onFocus={(e) => e.target.select()} />
+              <button className="sc-btn btn btn-accent shrink-0" onClick={async () => (await copy(link.inv.url)) && toast("Link copiado")}>
                 ⧉ Copiar
               </button>
             </div>
@@ -170,12 +170,12 @@ export default function Admin() {
               {u.role !== "admin" && (
                 <div className="flex flex-wrap gap-1">
                   {u.status === "pending" && (
-                    <button className="btn btn-accent px-2 text-xs" onClick={() => invite(u)}>
+                    <button className="sc-btn btn btn-accent px-2 text-xs" onClick={() => invite(u)}>
                       <Icon name="link" className="sc-lead" /> Nuevo link
                     </button>
                   )}
                   <button
-                    className="btn btn-ghost px-2 text-xs"
+                    className="sc-btn btn btn-ghost px-2 text-xs"
                     onClick={() => {
                       const n = prompt("Nombre visible:", u.display_name);
                       const no = n !== null ? prompt("Nota interna:", u.admin_note) : null;
@@ -184,14 +184,14 @@ export default function Admin() {
                   >
                     <Icon name="edit" className="sc-lead" /> Editar
                   </button>
-                  <button className="btn btn-ghost px-2 text-xs" onClick={() => invite(u, true)}>
+                  <button className="sc-btn btn btn-ghost px-2 text-xs" onClick={() => invite(u, true)}>
                     ♻️ Resetear acceso
                   </button>
-                  <button className="btn btn-ghost px-2 text-xs" onClick={() => run(() => api(`/api/admin/users/${u.id}/revoke-sessions`, { method: "POST" }), "Sesiones revocadas")}>
+                  <button className="sc-btn btn btn-ghost px-2 text-xs" onClick={() => run(() => api(`/api/admin/users/${u.id}/revoke-sessions`, { method: "POST" }), "Sesiones revocadas")}>
                     <Icon name="logout" className="sc-lead" /> Cerrar sesiones
                   </button>
                   <button
-                    className={`btn px-2 text-xs ${u.status === "suspended" ? "btn-accent" : "btn-danger"}`}
+                    className={`sc-btn btn px-2 text-xs ${u.status === "suspended" ? "btn-accent" : "btn-danger"}`}
                     onClick={() =>
                       run(() => api(`/api/admin/users/${u.id}`, { method: "PATCH", body: { suspended: u.status !== "suspended" } }), u.status === "suspended" ? "Reactivado" : "Suspendido")
                     }
@@ -199,7 +199,7 @@ export default function Admin() {
                     {u.status === "suspended" ? "Reactivar" : "⛔ Suspender"}
                   </button>
                   <button
-                    className="btn btn-danger px-2 text-xs"
+                    className="sc-btn btn btn-danger px-2 text-xs"
                     onClick={() =>
                       confirm(`¿ELIMINAR definitivamente a ${u.display_name}? Se borran su muro, DMs, chats Yo a Yo y sesiones.`) &&
                       run(() => api(`/api/admin/users/${u.id}`, { method: "DELETE" }), "Usuario eliminado")
@@ -266,10 +266,10 @@ export default function Admin() {
             run(() => api("/api/admin/rooms", { body: room }), "Sala creada").then(() => (setRoom({ name: "", icon: "", topic: "" }), loadRooms()));
           }}
         >
-          <input className="input" placeholder="🎲" value={room.icon} onChange={(e) => setRoom({ ...room, icon: e.target.value })} maxLength={8} />
-          <input className="input" placeholder="nombre-sala" value={room.name} onChange={(e) => setRoom({ ...room, name: e.target.value })} required />
-          <input className="input" placeholder="Tema" value={room.topic} onChange={(e) => setRoom({ ...room, topic: e.target.value })} />
-          <button className="btn btn-accent">Crear sala</button>
+          <input className="sc-input input" placeholder="🎲" value={room.icon} onChange={(e) => setRoom({ ...room, icon: e.target.value })} maxLength={8} />
+          <input className="sc-input input" placeholder="nombre-sala" value={room.name} onChange={(e) => setRoom({ ...room, name: e.target.value })} required />
+          <input className="sc-input input" placeholder="Tema" value={room.topic} onChange={(e) => setRoom({ ...room, topic: e.target.value })} />
+          <button className="sc-btn btn btn-accent">Crear sala</button>
         </form>
       </Section>
     </Panel>

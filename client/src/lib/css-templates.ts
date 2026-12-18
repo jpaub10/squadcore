@@ -50,7 +50,20 @@ export function appTemplate(current: Record<string, string> = {}): string {
   --sc-chat-doodles: ${v("--sc-chat-doodles", "1")};    /* patrón de dibujitos del fondo (0 = sin patrón) */
   --sc-radius: ${v("--sc-radius", "10px")};       /* redondeo general (burbujas, tarjetas) */
   --sc-font: ${v("--sc-font", "system-ui, sans-serif")}; /* tipografía de la interfaz */
+  /* capas sobre fotos/vídeo y velos (antes fijos en negro/blanco) */
+  --sc-backdrop: ${v("--sc-backdrop", "#000")};     /* velo detrás de ventanas y menús */
+  --sc-shade: ${v("--sc-shade", "#000")};        /* sombreados suaves (código, citas, hover) */
+  --sc-hilite: ${v("--sc-hilite", "#fff")};       /* brillos suaves sobre vídeo / tarjetas */
+  --sc-stage: ${v("--sc-stage", "#000")};        /* fondo de vídeos y pantalla compartida */
+  --sc-on-media: ${v("--sc-on-media", "#fff")};    /* texto e iconos encima de vídeo/fotos */
+  --sc-tile: ${v("--sc-tile", "#171717")};       /* recuadros de la llamada sin cámara */
+  --sc-danger: ${v("--sc-danger", "#c0392b")};      /* botones de peligro (borrar, colgar) */
 }
+/* Alias de solo lectura que puedes USAR en tus reglas: --bg-app --bg-surface --bg-elevated --bg-chat
+   --accent --accent-2 --on-accent --text-main --text-muted --border --radius --danger --backdrop
+   Clases estables: .sc-btn .sc-input .sc-card .sc-modal .sc-menu .sc-menu-item .sc-badge .sc-lightbox
+   .sc-profile-card .sc-profile-banner .sc-user-menu .sc-cropper .sc-theme-colors
+   Animación al entrar a un chat: .sc-enter .sc-enter-<fade|slide|zoom|glitch|blur|typewriter|flash|custom> */
 
 /* ---------------------------------------------------------------------------
    2. ESTRUCTURA PRINCIPAL

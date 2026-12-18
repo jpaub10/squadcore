@@ -51,7 +51,7 @@ function StreamVideo({ stream, muted = true, mirror = false, fit = "cover", clas
     if (v.srcObject !== stream) v.srcObject = stream;
     void v.play().catch(() => {});
   }, [stream]);
-  return <video ref={ref} autoPlay playsInline muted={muted} className={`h-full w-full bg-black ${fit === "cover" ? "object-cover" : "object-contain"} ${mirror ? "-scale-x-100" : ""} ${className}`} />;
+  return <video ref={ref} autoPlay playsInline muted={muted} className={`h-full w-full bg-stage ${fit === "cover" ? "object-cover" : "object-contain"} ${mirror ? "-scale-x-100" : ""} ${className}`} />;
 }
 
 function pingColor(q?: Quality) {
@@ -124,7 +124,7 @@ function MemberRow({ m, user, speaking }: { m: VMember; user?: User; speaking: b
     <li className={`flex items-center gap-2 rounded px-1 py-0.5 text-xs ${m.away ? "opacity-50" : ""}`}>
       <span className={`rounded-full ring-2 transition ${speaking ? "ring-green-400" : "ring-transparent"}`}>{user ? <Avatar user={user} size={20} /> : <span className="block h-5 w-5 rounded-full bg-panel2" />}</span>
       <span className="min-w-0 flex-1 truncate">{user?.display_name || "…"}</span>
-      {m.screen && <span className="rounded bg-red-500 px-1 text-[9px] font-bold text-white">EN VIVO</span>}
+      {m.screen && <span className="rounded bg-red-500 px-1 text-[9px] font-bold text-onmedia">EN VIVO</span>}
       {m.video && <Icon name="video" className="text-mute" />}
       {m.deaf ? <Icon name="deaf" className="text-red-400" /> : m.muted ? <Icon name="mic-off" className="text-red-400" /> : null}
     </li>
@@ -180,7 +180,7 @@ function DockBtn({ icon, title, onClick, active, on, danger }: { icon: IconName;
   return (
     <button
       className={`flex h-9 flex-1 items-center justify-center rounded-lg text-lg transition ${
-        danger ? "max-w-10 bg-red-500/90 text-white hover:bg-red-500" : active ? "bg-red-500/15 text-red-400" : on ? "bg-green-500/20 text-green-400" : "hover:bg-panel2"
+        danger ? "max-w-10 bg-red-500/90 text-onmedia hover:bg-red-500" : active ? "bg-red-500/15 text-red-400" : on ? "bg-green-500/20 text-green-400" : "hover:bg-panel2"
       }`}
       title={title}
       aria-label={title}
@@ -240,10 +240,10 @@ export function CallStage({ room }: { room: Room }) {
           <div className="font-semibold text-green-400">{room.voice ? "Canal de voz activo" : "Llamada en curso"}</div>
           <div className="truncate text-xs text-mute">{members.map((m) => users[m.user_id]?.display_name || "…").join(", ")}</div>
         </div>
-        <button className="btn btn-primary" onClick={() => void joinVoice(room.id)} disabled={v.joining}>
+        <button className="sc-btn btn btn-primary" onClick={() => void joinVoice(room.id)} disabled={v.joining}>
           <Icon name="call" /> Unirse
         </button>
-        <button className="btn btn-ghost px-2" onClick={() => void joinVoice(room.id, { video: true })} title="Unirse con cámara" disabled={v.joining}>
+        <button className="sc-btn btn btn-ghost px-2" onClick={() => void joinVoice(room.id, { video: true })} title="Unirse con cámara" disabled={v.joining}>
           <Icon name="video" />
         </button>
       </div>
@@ -277,10 +277,10 @@ export function CallStage({ room }: { room: Room }) {
   const fullUser = fullVid ? users[members.find((m) => m.vid === fullVid)?.user_id || ""] : undefined;
 
   return (
-    <div ref={stageRef} className={`call-stage relative flex shrink-0 flex-col border-b border-line bg-black/85 ${heights[size]} transition-[height]`}>
+    <div ref={stageRef} className={`call-stage relative flex shrink-0 flex-col border-b border-line bg-shade/85 ${heights[size]} transition-[height]`}>
       {v.outgoing && (
         <div className="absolute inset-x-0 top-2 z-10 flex justify-center">
-          <span className="animate-pulse rounded-full bg-black/70 px-3 py-1 text-xs text-white">📞 Llamando… esperando respuesta</span>
+          <span className="animate-pulse rounded-full bg-shade/70 px-3 py-1 text-xs text-onmedia">📞 Llamando… esperando respuesta</span>
         </div>
       )}
       <RecBadge members={members} users={users} />
@@ -309,21 +309,21 @@ export function CallStage({ room }: { room: Room }) {
         )}
       </div>
       {/* controles */}
-      <div className="flex items-center justify-center gap-2 bg-black/60 px-2 py-1.5">
+      <div className="flex items-center justify-center gap-2 bg-shade/60 px-2 py-1.5">
         <StageBtn icon={v.muted || v.noMic ? "mic-off" : "mic"} active={v.muted || v.noMic} title="Micrófono" onClick={toggleMute} />
         <StageBtn icon={v.deaf ? "deaf" : "headphones"} active={v.deaf} title="Ensordecer" onClick={toggleDeaf} />
         <StageBtn icon={v.video ? "video" : "video-off"} on={v.video} title="Cámara" onClick={() => void toggleCamera()} />
         {canShareScreen() && <StageBtn icon={v.screen ? "screen-off" : "screen"} on={v.screen} title={v.screen ? "Dejar de compartir" : "Compartir pantalla"} onClick={() => (v.screen ? stopScreen() : setScreenDlg(true))} />}
         {v.screen && (
           <select
-            className="sc-screen-quality h-9 rounded-full bg-white/10 px-2 text-xs text-white"
+            className="sc-screen-quality h-9 rounded-full bg-hilite/10 px-2 text-xs text-onmedia"
             title="Calidad de la pantalla compartida"
             value={v.settings.screenPreset}
             onChange={(e) => void setScreenQuality(e.target.value as ScreenPreset)}
           >
             {!QUICK_SCREEN_PRESETS.includes(v.settings.screenPreset) && <option value={v.settings.screenPreset}>{screenPresetOf(v.settings.screenPreset).label}</option>}
             {QUICK_SCREEN_PRESETS.map((k) => (
-              <option key={k} value={k} className="text-black">
+              <option key={k} value={k} className="text-stage">
                 {SCREEN_PRESETS[k].label}
               </option>
             ))}
@@ -331,7 +331,7 @@ export function CallStage({ room }: { room: Room }) {
         )}
         <RecordButton />
         <StageBtn icon="hangup" danger title="Colgar" onClick={leaveVoice} />
-        <span className="mx-1 h-6 w-px bg-white/20" />
+        <span className="mx-1 h-6 w-px bg-hilite/20" />
         <StageBtn icon={size === "min" ? "maximize" : "minimize"} title={size === "min" ? "Agrandar" : "Achicar"} onClick={() => setSize(size === "min" ? "normal" : "min")} />
         {size !== "min" && <StageBtn icon="up" title={size === "max" ? "Tamaño normal" : "Más grande"} onClick={() => setSize(size === "max" ? "normal" : "max")} />}
         <StageBtn icon="frame" title="Pantalla completa" onClick={fullscreen} />
@@ -350,7 +350,7 @@ function RecBadge({ members, users }: { members: VMember[]; users: Record<string
   if (!recs.length) return null;
   const names = [...new Set(recs.map((m) => (m.vid === myVid ? "Tú" : users[m.user_id]?.display_name?.split(" ")[0] || "…")))];
   return (
-    <div className="pointer-events-none absolute left-2 top-2 z-10 flex items-center gap-1.5 rounded-full bg-black/70 px-2.5 py-1 text-xs font-semibold text-white">
+    <div className="pointer-events-none absolute left-2 top-2 z-10 flex items-center gap-1.5 rounded-full bg-shade/70 px-2.5 py-1 text-xs font-semibold text-onmedia">
       <span className="rec-dot" /> {names.join(", ")} {names.length === 1 && names[0] !== "Tú" ? "está grabando" : names[0] === "Tú" && names.length === 1 ? "estás grabando" : "grabando"}
     </div>
   );
@@ -379,7 +379,7 @@ function RecordButton() {
   if (now) {
     const s = Math.floor((Date.now() - now.started) / 1000);
     return (
-      <button className="flex h-9 items-center gap-1.5 rounded-full bg-red-500/90 px-3 text-xs font-bold text-white hover:bg-red-500" title="Detener grabación" onClick={() => void stopRecording().then(() => setNow(null))}>
+      <button className="flex h-9 items-center gap-1.5 rounded-full bg-red-500/90 px-3 text-xs font-bold text-onmedia hover:bg-red-500" title="Detener grabación" onClick={() => void stopRecording().then(() => setNow(null))}>
         <Icon name="stop" /> {Math.floor(s / 60)}:{String(s % 60).padStart(2, "0")}
       </button>
     );
@@ -388,7 +388,7 @@ function RecordButton() {
     <div className="relative">
       <StageBtn icon="rec" title="Grabar llamada" onClick={() => setOpen(!open)} />
       {open && (
-        <div className="absolute bottom-11 left-1/2 z-20 w-56 -translate-x-1/2 overflow-hidden rounded-xl border border-white/10 bg-panel text-sm shadow-2xl">
+        <div className="absolute bottom-11 left-1/2 z-20 w-56 -translate-x-1/2 overflow-hidden rounded-xl border border-hilite/10 bg-panel text-sm shadow-2xl">
           <button className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-panel2" onClick={() => void start("audio")}>
             <Icon name="mic" /> Grabar solo audio
           </button>
@@ -405,7 +405,7 @@ function RecordButton() {
 function StageBtn({ icon, title, onClick, active, on, danger }: { icon: IconName; title: string; onClick: () => void; active?: boolean; on?: boolean; danger?: boolean }) {
   return (
     <button
-      className={`flex h-9 w-9 items-center justify-center rounded-full text-lg text-white transition ${danger ? "w-12 bg-red-500 hover:bg-red-600" : active ? "bg-red-500/30 text-red-300" : on ? "bg-green-500/30 text-green-300" : "bg-white/10 hover:bg-white/20"}`}
+      className={`flex h-9 w-9 items-center justify-center rounded-full text-lg text-onmedia transition ${danger ? "w-12 bg-red-500 hover:bg-red-600" : active ? "bg-red-500/30 text-red-300" : on ? "bg-green-500/30 text-green-300" : "bg-hilite/10 hover:bg-hilite/20"}`}
       title={title}
       aria-label={title}
       onClick={onClick}
@@ -425,25 +425,25 @@ function TileView({ t, users, speaking, big, compact, onClick, onFull }: { t: Ti
   const watching = t.me || !!t.peer?.watching;
   return (
     <div
-      className={`group relative h-full min-h-0 overflow-hidden rounded-xl bg-neutral-900 ring-2 transition ${speaking && !isScreen ? "ring-green-400" : "ring-transparent"}`}
+      className={`group relative h-full min-h-0 overflow-hidden rounded-xl bg-tile ring-2 transition ${speaking && !isScreen ? "ring-green-400" : "ring-transparent"}`}
       onDoubleClick={() => (t.kind === "screen" && t.stream && !t.me ? setFull(true) : onClick())}
     >
       {isScreen && !watching ? (
-        <div className="flex h-full flex-col items-center justify-center gap-2 p-2 text-center text-white">
+        <div className="flex h-full flex-col items-center justify-center gap-2 p-2 text-center text-onmedia">
           <span className="rounded bg-red-500 px-1.5 text-[10px] font-bold">EN VIVO</span>
           {!compact && <span className="text-xs opacity-80">{u?.display_name} comparte su pantalla</span>}
-          <button className="btn btn-primary text-xs" onClick={() => watchScreen(t.vid, true)}>
+          <button className="sc-btn btn btn-primary text-xs" onClick={() => watchScreen(t.vid, true)}>
             <Icon name="eye" /> Ver stream
           </button>
         </div>
       ) : t.stream ? (
         <StreamVideo stream={t.stream} mirror={t.me && !isScreen && v.settings.mirror !== false} fit={isScreen || big ? "contain" : "cover"} />
       ) : isScreen ? (
-        <div className="flex h-full items-center justify-center text-xs text-white/70">{t.me ? "Compartiendo…" : "Cargando stream…"}</div>
+        <div className="flex h-full items-center justify-center text-xs text-onmedia/70">{t.me ? "Compartiendo…" : "Cargando stream…"}</div>
       ) : (
         <div className="flex h-full items-center justify-center">{u && <Avatar user={u} size={compact ? 36 : big ? 96 : 64} />}</div>
       )}
-      <div className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/80 to-transparent px-2 py-1 text-[11px] text-white">
+      <div className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-shade/80 to-transparent px-2 py-1 text-[11px] text-onmedia">
         {t.m.deaf ? <Icon name="deaf" className="text-red-400" /> : t.m.muted && !isScreen ? <Icon name="mic-off" className="text-red-400" /> : null}
         <span className="min-w-0 flex-1 truncate">{name}</span>
         {!t.me && !isScreen && t.peer && (
@@ -454,26 +454,26 @@ function TileView({ t, users, speaking, big, compact, onClick, onFull }: { t: Ti
       </div>
       <div className="absolute top-1 right-1 flex gap-1 opacity-0 transition group-hover:opacity-100 max-md:opacity-100">
         {!t.me && !isScreen && (
-          <button className="rounded bg-black/60 p-1 text-white" title="Volumen" onClick={() => setVol(!vol)}>
+          <button className="rounded bg-shade/60 p-1 text-onmedia" title="Volumen" onClick={() => setVol(!vol)}>
             <Icon name="sound" />
           </button>
         )}
         {isScreen && !t.me && watching && t.stream && (
-          <button className="sc-screen-full rounded bg-black/60 p-1 text-white" title="Ver en pantalla completa" aria-label="Pantalla completa" onClick={(e) => (e.stopPropagation(), setFull(true))}>
+          <button className="sc-screen-full rounded bg-shade/60 p-1 text-onmedia" title="Ver en pantalla completa" aria-label="Pantalla completa" onClick={(e) => (e.stopPropagation(), setFull(true))}>
             ⛶
           </button>
         )}
         {isScreen && !t.me && watching && (
-          <button className="rounded bg-black/60 p-1 text-white" title="Dejar de ver" onClick={() => watchScreen(t.vid, false)}>
+          <button className="rounded bg-shade/60 p-1 text-onmedia" title="Dejar de ver" onClick={() => watchScreen(t.vid, false)}>
             <Icon name="eye-off" />
           </button>
         )}
-        <button className="rounded bg-black/60 p-1 text-white" title={big ? "Quitar foco" : "Enfocar"} onClick={onClick}>
+        <button className="rounded bg-shade/60 p-1 text-onmedia" title={big ? "Quitar foco" : "Enfocar"} onClick={onClick}>
           <Icon name={big ? "minimize" : "maximize"} />
         </button>
       </div>
       {vol && (
-        <div className="absolute top-8 right-1 flex items-center gap-2 rounded-lg bg-black/80 px-2 py-1 text-[11px] text-white">
+        <div className="absolute top-8 right-1 flex items-center gap-2 rounded-lg bg-shade/80 px-2 py-1 text-[11px] text-onmedia">
           <input type="range" min={0} max={100} value={Math.round((v.settings.volumes[t.user_id] ?? 1) * 100)} onChange={(e) => setUserVolume(t.user_id, Number(e.target.value) / 100)} />
           {Math.round((v.settings.volumes[t.user_id] ?? 1) * 100)}%
         </div>
@@ -512,11 +512,11 @@ function ScreenDialog({ onClose }: { onClose: () => void }) {
         </p>
       </div>
       <div className="mt-4 flex justify-end gap-2">
-        <button className="btn btn-ghost" onClick={onClose}>
+        <button className="sc-btn btn btn-ghost" onClick={onClose}>
           Cancelar
         </button>
         <button
-          className="btn btn-primary"
+          className="sc-btn btn btn-primary"
           onClick={() => {
             onClose();
             void startScreen(preset, audio);
@@ -531,11 +531,11 @@ function ScreenDialog({ onClose }: { onClose: () => void }) {
 
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3" onClick={onClose}>
-      <div className="pop card scroll-thin max-h-[90vh] w-full max-w-md overflow-y-auto p-4 text-fg shadow-2xl" onClick={(e) => e.stopPropagation()}>
+    <div className="sc-modal fixed inset-0 z-50 flex items-center justify-center bg-backdrop/50 p-3" onClick={onClose}>
+      <div className="pop sc-card card scroll-thin max-h-[90vh] w-full max-w-md overflow-y-auto p-4 text-fg shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-center">
           <h3 className="flex-1 font-semibold">{title}</h3>
-          <button className="btn btn-ghost px-2" onClick={onClose} aria-label="Cerrar">
+          <button className="sc-btn btn btn-ghost px-2" onClick={onClose} aria-label="Cerrar">
             <Icon name="close" />
           </button>
         </div>
@@ -586,7 +586,7 @@ function VoiceSettingsModal({ onClose }: { onClose: () => void }) {
     <Modal title="Ajustes de voz y video" onClose={onClose}>
       <div className="space-y-3 text-sm">
         <Field label="Micrófono">
-          <select className="input" value={s.input} onChange={(e) => saveSettings({ input: e.target.value })}>
+          <select className="sc-input input" value={s.input} onChange={(e) => saveSettings({ input: e.target.value })}>
             <option value="">Predeterminado</option>
             {sel("audioinput").map((d, i) => (
               <option key={d.deviceId || i} value={d.deviceId}>
@@ -597,7 +597,7 @@ function VoiceSettingsModal({ onClose }: { onClose: () => void }) {
         </Field>
         {canSink && (
           <Field label="Salida (audífonos / parlantes)">
-            <select className="input" value={s.output} onChange={(e) => saveSettings({ output: e.target.value })}>
+            <select className="sc-input input" value={s.output} onChange={(e) => saveSettings({ output: e.target.value })}>
               <option value="">Predeterminada</option>
               {sel("audiooutput").map((d, i) => (
                 <option key={d.deviceId || i} value={d.deviceId}>
@@ -608,7 +608,7 @@ function VoiceSettingsModal({ onClose }: { onClose: () => void }) {
           </Field>
         )}
         <Field label="Cámara">
-          <select className="input" value={s.camera} onChange={(e) => saveSettings({ camera: e.target.value })}>
+          <select className="sc-input input" value={s.camera} onChange={(e) => saveSettings({ camera: e.target.value })}>
             <option value="">Predeterminada</option>
             {sel("videoinput").map((d, i) => (
               <option key={d.deviceId || i} value={d.deviceId}>
@@ -624,10 +624,10 @@ function VoiceSettingsModal({ onClose }: { onClose: () => void }) {
         </div>
         <Field label="Modo de entrada">
           <div className="flex gap-2">
-            <button className={`btn flex-1 ${s.mode === "voice" ? "btn-primary" : "btn-ghost"}`} onClick={() => saveSettings({ mode: "voice" })}>
+            <button className={`sc-btn btn flex-1 ${s.mode === "voice" ? "btn-primary" : "btn-ghost"}`} onClick={() => saveSettings({ mode: "voice" })}>
               Actividad de voz
             </button>
-            <button className={`btn flex-1 ${s.mode === "ptt" ? "btn-primary" : "btn-ghost"}`} onClick={() => saveSettings({ mode: "ptt" })}>
+            <button className={`sc-btn btn flex-1 ${s.mode === "ptt" ? "btn-primary" : "btn-ghost"}`} onClick={() => saveSettings({ mode: "ptt" })}>
               Pulsar para hablar
             </button>
           </div>
@@ -638,7 +638,7 @@ function VoiceSettingsModal({ onClose }: { onClose: () => void }) {
               <span className="flex-1">
                 Tecla: <b>{keyLabel(s.pttKey)}</b>
               </span>
-              <button className="btn btn-ghost text-xs" onClick={() => setCapturing(true)}>
+              <button className="sc-btn btn btn-ghost text-xs" onClick={() => setCapturing(true)}>
                 <Icon name="keyboard" /> {capturing ? "Pulsa una tecla o botón del ratón…" : "Cambiar"}
               </button>
             </div>
@@ -700,20 +700,20 @@ export function IncomingCall() {
   };
   return (
     <div className="fixed inset-x-0 top-3 z-50 flex justify-center px-3">
-      <div className="pop card flex w-full max-w-sm items-center gap-3 p-3 shadow-2xl">
+      <div className="pop sc-card card flex w-full max-w-sm items-center gap-3 p-3 shadow-2xl">
         <span className="animate-pulse rounded-full ring-4 ring-green-400/60">{u ? <Avatar user={u} size={48} /> : <Icon name="incoming" />}</span>
         <div className="min-w-0 flex-1">
           <div className="truncate font-semibold">{u?.display_name || "Alguien"}</div>
           <div className="text-xs text-mute">{r.video ? "Videollamada entrante…" : "Llamada entrante…"}</div>
         </div>
-        <button className="flex h-11 w-11 items-center justify-center rounded-full bg-red-500 text-white" onClick={declineCall} title="Rechazar">
+        <button className="flex h-11 w-11 items-center justify-center rounded-full bg-red-500 text-onmedia" onClick={declineCall} title="Rechazar">
           <Icon name="hangup" />
         </button>
-        <button className="flex h-11 w-11 items-center justify-center rounded-full bg-green-500 text-white" onClick={() => accept(false)} title="Contestar">
+        <button className="flex h-11 w-11 items-center justify-center rounded-full bg-green-500 text-onmedia" onClick={() => accept(false)} title="Contestar">
           <Icon name="call" />
         </button>
         {r.video && (
-          <button className="flex h-11 w-11 items-center justify-center rounded-full bg-green-600 text-white" onClick={() => accept(true)} title="Contestar con video">
+          <button className="flex h-11 w-11 items-center justify-center rounded-full bg-green-600 text-onmedia" onClick={() => accept(true)} title="Contestar con video">
             <Icon name="video" />
           </button>
         )}

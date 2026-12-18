@@ -32,7 +32,7 @@ export function AndroidCallsPanel() {
         <span className="block text-xs text-mute">{hint}</span>
       </span>
       {!ok && (
-        <button className="btn btn-primary shrink-0 px-3 py-1 text-xs" onClick={fix}>
+        <button className="sc-btn btn btn-primary shrink-0 px-3 py-1 text-xs" onClick={fix}>
           {btn}
         </button>
       )}
@@ -64,7 +64,7 @@ export function AndroidCallsPanel() {
           </button>{" "}
           → «Llamadas entrantes» → activa <b>sonido</b> y <b>mostrar como ventana emergente</b>.
           <div className="mt-1">
-            <button className="btn btn-ghost px-2 py-0.5 text-xs" onClick={() => B.openAppSettings?.()}>
+            <button className="sc-btn btn btn-ghost px-2 py-0.5 text-xs" onClick={() => B.openAppSettings?.()}>
               Abrir ajustes de la app
             </button>
           </div>
@@ -88,7 +88,7 @@ export function AndroidCallsPrompt() {
     <Modal title="📞 Para que te lleguen las llamadas" onClose={close}>
       <p className="mb-3 text-sm text-mute">Tu teléfono está bloqueando algo que SquadCore necesita para avisarte de llamadas con la app cerrada o la pantalla bloqueada. Toca «Permitir» en lo que tenga ⚠️:</p>
       <AndroidCallsPanel />
-      <button className="btn btn-primary mt-3 w-full" onClick={close}>
+      <button className="sc-btn btn btn-primary mt-3 w-full" onClick={close}>
         Listo
       </button>
     </Modal>

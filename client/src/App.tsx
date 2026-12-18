@@ -28,6 +28,8 @@ import { CallBubble } from "./components/CallBubble";
 import { RemoteLayer } from "./components/RemoteDesktop";
 import { AndroidCallsPrompt } from "./components/AndroidCalls";
 import { ShareTargetModal } from "./components/ShareTarget";
+import { UserLayer } from "./components/UserCard";
+import { ProfileEditorLayer } from "./components/ProfileEditor";
 
 function useThemeEngine() {
   const prefs = useApp((s) => s.prefs);
@@ -197,6 +199,8 @@ export default function App() {
       <RemoteLayer />
       <AndroidCallsPrompt />
       <ShareTargetModal />
+      <UserLayer />
+      <ProfileEditorLayer />
     </div>
   );
 }

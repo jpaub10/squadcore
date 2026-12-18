@@ -23,6 +23,8 @@ import { regenerateKeys, vaultFor } from "../crypto/session";
 import { Avatar } from "./Avatar";
 import { Panel, Section } from "./Panel";
 import { Icon } from "./Icon";
+import { AvatarCropper } from "./Cropper";
+import { openProfileEditor, uploadAvatar } from "./ProfileEditor";
 
 const THEMES: { id: ThemeId; name: string; colors: string[] }[] = [
   { id: "wa-night", name: "WhatsApp Nocturno", colors: ["#0b141a", "#005c4b", "#00a884"] },
@@ -63,7 +65,10 @@ export default function Settings() {
     }
   }
 
+  const [crop, setCrop] = useState<File | null>(null);
   async function avatar(f: File) {
+    // imágenes fijas → recorte circular primero; los GIF animados se suben tal cual
+    if (f.type !== "image/gif" && !crop) return setCrop(f);
     try {
       // foto de perfil: 512 px (GIF animado hasta 4 MB)
       const img = await prepareImage(f, 512, 4 * 1024 * 1024);
@@ -106,14 +111,32 @@ export default function Settings() {
             <div className="text-fg">@{me.handle}</div>
             <div className="font-mono">{me.friend_code}</div>
             <div>Toca el avatar para cambiarlo (GIF animado permitido)</div>
+            <button className="sc-btn btn btn-ghost mt-1 px-2 py-1 text-xs" onClick={() => openProfileEditor()}>
+              <Icon name="user" className="sc-lead" /> Editar perfil completo (banner «Muro 2»)
+            </button>
           </div>
         </div>
+        {crop && (
+          <AvatarCropper
+            file={crop}
+            onCancel={() => setCrop(null)}
+            onDone={async (b) => {
+              setCrop(null);
+              try {
+                await uploadAvatar(b, "image/webp");
+                toast("Perfil guardado");
+              } catch (e) {
+                toast(errMsg(e));
+              }
+            }}
+          />
+        )}
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          <input className="input" placeholder="Nombre" value={profile.display_name} onChange={(e) => setProfile({ ...profile, display_name: e.target.value })} />
-          <input className="input" placeholder="Mood actual ✨" value={profile.mood} onChange={(e) => setProfile({ ...profile, mood: e.target.value })} />
-          <textarea className="input sm:col-span-2" rows={2} placeholder="Bio" value={profile.bio} onChange={(e) => setProfile({ ...profile, bio: e.target.value })} />
+          <input className="sc-input input" placeholder="Nombre" value={profile.display_name} onChange={(e) => setProfile({ ...profile, display_name: e.target.value })} />
+          <input className="sc-input input" placeholder="Mood actual ✨" value={profile.mood} onChange={(e) => setProfile({ ...profile, mood: e.target.value })} />
+          <textarea className="sc-input input sm:col-span-2" rows={2} placeholder="Bio" value={profile.bio} onChange={(e) => setProfile({ ...profile, bio: e.target.value })} />
         </div>
-        <button className="btn btn-accent mt-2" onClick={() => saveProfile(profile)}>
+        <button className="sc-btn btn btn-accent mt-2" onClick={() => saveProfile(profile)}>
           Guardar perfil
         </button>
       </Section>
@@ -156,7 +179,7 @@ export default function Settings() {
             </label>
           ))}
         </div>
-        <button className="btn btn-ghost mt-2 text-xs" onClick={() => updatePrefs({ custom: {} })}>
+        <button className="sc-btn btn btn-ghost mt-2 text-xs" onClick={() => updatePrefs({ custom: {} })}>
           Restablecer colores del tema
         </button>
       </Section>
@@ -183,20 +206,20 @@ export default function Settings() {
           Personalización extrema: CSS sin límites (animaciones, blur, clip-path, fuentes, cursores…), layout por JSON (barra arriba/flotante, densidad IRC,
           avatares hexagonales…) y temas distintos por chat o por amigo. Exporta e importa temas del squad.
         </p>
-        <button className="btn btn-accent mt-2" onClick={() => setView("studio")}>
+        <button className="sc-btn btn btn-accent mt-2" onClick={() => setView("studio")}>
           Abrir el estudio ⚡
         </button>
       </Section>
 
       <Section title="Distribución">
         <div className="flex flex-wrap gap-2">
-          <button className={`btn ${prefs.sidebar === "left" ? "btn-accent" : "btn-ghost"}`} onClick={() => updatePrefs({ sidebar: "left" })}>
+          <button className={`sc-btn btn ${prefs.sidebar === "left" ? "btn-accent" : "btn-ghost"}`} onClick={() => updatePrefs({ sidebar: "left" })}>
             ◧ Barra a la izquierda
           </button>
-          <button className={`btn ${prefs.sidebar === "right" ? "btn-accent" : "btn-ghost"}`} onClick={() => updatePrefs({ sidebar: "right" })}>
+          <button className={`sc-btn btn ${prefs.sidebar === "right" ? "btn-accent" : "btn-ghost"}`} onClick={() => updatePrefs({ sidebar: "right" })}>
             Barra a la derecha ◨
           </button>
-          <button className="btn btn-ghost" onClick={() => updatePrefs({ roomOrder: [], sections: ["groups", "dms", "self", "archived"] })}>
+          <button className="sc-btn btn btn-ghost" onClick={() => updatePrefs({ roomOrder: [], sections: ["groups", "dms", "self", "archived"] })}>
             Restablecer orden de chats
           </button>
         </div>
@@ -267,9 +290,9 @@ export default function Settings() {
             }
           }}
         >
-          <input className="input" type="password" placeholder="Contraseña actual" autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} />
-          <input className="input" type="password" placeholder="Nueva (8+)" autoComplete="new-password" minLength={8} value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} />
-          <button className="btn btn-accent">Cambiar contraseña</button>
+          <input className="sc-input input" type="password" placeholder="Contraseña actual" autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} />
+          <input className="sc-input input" type="password" placeholder="Nueva (8+)" autoComplete="new-password" minLength={8} value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} />
+          <button className="sc-btn btn btn-accent">Cambiar contraseña</button>
         </form>
         <h4 className="mt-4 mb-1 text-sm font-semibold">Sesiones activas</h4>
         <ul className="space-y-1 text-xs">
@@ -285,7 +308,7 @@ export default function Settings() {
         </ul>
         <div className="mt-3 flex flex-wrap gap-2">
           <button
-            className="btn btn-ghost"
+            className="sc-btn btn btn-ghost"
             onClick={async () => {
               const r = await api("/api/auth/sessions/revoke-others", { method: "POST" });
               toast(`${r.revoked} sesiones cerradas`);
@@ -295,7 +318,7 @@ export default function Settings() {
             Cerrar las demás sesiones
           </button>
           <button
-            className="btn btn-ghost"
+            className="sc-btn btn btn-ghost"
             onClick={async () => {
               if (!confirm("¿Cerrar sesión en TODOS tus dispositivos (incluido este)?")) return;
               try {
@@ -309,7 +332,7 @@ export default function Settings() {
           >
             <Icon name="logout" className="sc-lead" /> Cerrar sesión en todos los dispositivos
           </button>
-          <button className="btn btn-danger" onClick={logout}>
+          <button className="sc-btn btn btn-danger" onClick={logout}>
             Cerrar sesión
           </button>
         </div>
@@ -338,7 +361,7 @@ function E2EEPanel({ uid, handle }: { uid: string; handle: string }) {
         <p className="text-yellow-400"><Icon name="warning" className="sc-lead" /> Este dispositivo no tiene tus llaves desbloqueadas.</p>
       )}
       {!show ? (
-        <button className="btn btn-ghost" onClick={() => setShow(true)}>
+        <button className="sc-btn btn btn-ghost" onClick={() => setShow(true)}>
           <Icon name="key" className="sc-lead" /> Regenerar llaves E2EE
         </button>
       ) : (
@@ -363,12 +386,12 @@ function E2EEPanel({ uid, handle }: { uid: string; handle: string }) {
             Úsalo si crees que un dispositivo tuyo fue comprometido: se crea una identidad nueva, todos tus chats rotan a una llave nueva y tus amigos verán un
             aviso para verificar tu nueva huella. El historial que ya tienes se conserva.
           </p>
-          <input className="input" type="password" placeholder="Confirma tu contraseña" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} required />
+          <input className="sc-input input" type="password" placeholder="Confirma tu contraseña" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} required />
           <div className="flex gap-2">
-            <button className="btn btn-danger" disabled={busy}>
+            <button className="sc-btn btn btn-danger" disabled={busy}>
               {busy ? "Regenerando…" : "Regenerar ahora"}
             </button>
-            <button type="button" className="btn btn-ghost" onClick={() => setShow(false)}>
+            <button type="button" className="sc-btn btn btn-ghost" onClick={() => setShow(false)}>
               Cancelar
             </button>
           </div>

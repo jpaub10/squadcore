@@ -120,7 +120,7 @@ export function ScreenViewer({ stream, title, onClose }: { stream: MediaStream; 
   return (
     <div
       ref={box}
-      className="fixed inset-0 z-[95] touch-none overflow-hidden bg-black select-none"
+      className="fixed inset-0 z-[95] touch-none overflow-hidden bg-stage select-none"
       onDoubleClick={(e) => e.stopPropagation()}
       onPointerMove={(e) => {
         poke();
@@ -181,29 +181,29 @@ export function ScreenViewer({ stream, title, onClose }: { stream: MediaStream; 
         className="absolute inset-0 h-full w-full object-contain"
         style={{ transform: `translate(${z.x}px, ${z.y}px) scale(${z.s})`, transformOrigin: "center", transition: pts.current.size ? "none" : "transform 120ms" }}
       />
-      <div className={`absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/80 to-transparent px-3 pt-[max(env(safe-area-inset-top),0.5rem)] pb-6 text-sm text-white transition-opacity ${ui ? "opacity-100" : "pointer-events-none opacity-0"}`}>
+      <div className={`absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-shade/80 to-transparent px-3 pt-[max(env(safe-area-inset-top),0.5rem)] pb-6 text-sm text-onmedia transition-opacity ${ui ? "opacity-100" : "pointer-events-none opacity-0"}`}>
         <span className="rounded bg-red-500 px-1.5 text-[10px] font-bold">EN VIVO</span>
         <b className="min-w-0 flex-1 truncate">{title}</b>
         {z.s > 1 && (
-          <button className="rounded-full bg-white/15 px-2 py-1 text-xs" onClick={() => setZ({ s: 1, x: 0, y: 0 })}>
+          <button className="rounded-full bg-hilite/15 px-2 py-1 text-xs" onClick={() => setZ({ s: 1, x: 0, y: 0 })}>
             {Math.round(z.s * 100)}% · restablecer
           </button>
         )}
         {isPhone() && (
-          <button className="rounded-full bg-white/15 p-2" title="Girar" onClick={() => setMode((m) => (m === 1 ? 2 : 1))}>
+          <button className="rounded-full bg-hilite/15 p-2" title="Girar" onClick={() => setMode((m) => (m === 1 ? 2 : 1))}>
             <Icon name="undo" />
           </button>
         )}
         {!bridge()?.immersive && (
-          <button className="sc-fs-toggle rounded-full bg-white/15 px-2.5 py-1 text-base leading-none" title={isFs ? "Salir a ventana" : "Pantalla completa"} aria-label="Pantalla completa" onClick={toggleFs}>
+          <button className="sc-fs-toggle rounded-full bg-hilite/15 px-2.5 py-1 text-base leading-none" title={isFs ? "Salir a ventana" : "Pantalla completa"} aria-label="Pantalla completa" onClick={toggleFs}>
             ⛶
           </button>
         )}
-        <button className="rounded-full bg-white/15 p-2" title="Salir de pantalla completa" onClick={onClose}>
+        <button className="rounded-full bg-hilite/15 p-2" title="Salir de pantalla completa" onClick={onClose}>
           <Icon name="close" />
         </button>
       </div>
-      {ui && z.s === 1 && <div className="pointer-events-none absolute inset-x-0 bottom-4 text-center text-xs text-white/60">{isPhone() ? "Pellizca para acercar · doble toque = zoom" : "Rueda para acercar · arrastra para mover · Esc para salir"}</div>}
+      {ui && z.s === 1 && <div className="pointer-events-none absolute inset-x-0 bottom-4 text-center text-xs text-onmedia/60">{isPhone() ? "Pellizca para acercar · doble toque = zoom" : "Rueda para acercar · arrastra para mover · Esc para salir"}</div>}
     </div>
   );
 }

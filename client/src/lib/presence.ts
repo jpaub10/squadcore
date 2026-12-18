@@ -52,9 +52,14 @@ export function presenceLabel(online: boolean, p?: Presence | null): string {
 }
 export function activityLine(a?: Activity | null): string {
   if (!a) return "";
-  if (a.kind === "game") return `🎮 Jugando a ${a.name}`;
+  if (a.kind === "game") return `🎮 Jugando a ${a.name}${a.since ? ` · ${agoText(a.since)}` : ""}`;
   if (a.kind === "music") return `🎵 Escuchando ${a.name}${a.details ? ` · ${a.details}` : ""}`;
   return `✨ ${a.name}`;
+}
+/** "hace 1 h 23 min" (o "ahora") */
+export function agoText(ts: number) {
+  const t = sinceText(ts);
+  return t === "ahora" ? t : `hace ${t}`;
 }
 export function sinceText(ts: number) {
   const m = Math.floor((Date.now() - ts) / 60000);
@@ -116,6 +121,8 @@ export interface ActivityPrefs {
   extra: [string, string][];
   /** actividad puesta a mano (web / Android, o para sobrescribir) */
   manual: { kind: "game" | "custom"; name: string } | null;
+  /** icono por juego (nombre a mostrar → emoji o URL de imagen) */
+  icons?: Record<string, string>;
 }
 const AKEY = "sc_activity";
 export function activityPrefs(): ActivityPrefs {
@@ -159,6 +166,7 @@ async function activityTick() {
       }
     }
   }
+  trackPlay(act?.kind === "game" && act.source === "auto" ? act : null);
   const sig = act ? `${act.kind}|${act.name}|${act.details}` : "";
   if (sig === lastSent) return;
   lastSent = sig;
@@ -182,5 +190,97 @@ export function initPresence() {
     }
   });
   void activityTick();
-  window.setInterval(() => void activityTick(), canDetect ? 15_000 : 60_000);
+  // escritorio: cada 8 s (lista de procesos de bajo coste); web/Android: cada minuto
+  window.setInterval(() => void activityTick(), canDetect ? 8_000 : 60_000);
+}
+
+// ---------------- ⏱️ horas jugadas (acumulador persistente) ----------------
+// La sesión en curso se guarda en localStorage y se envía al servidor por tramos (cada 5 min y al
+// cerrar el juego). El servidor suma por `start` (idempotente), así que reintentar no duplica horas.
+const CUR = "sc_play_cur";
+const QUEUE = "sc_play_queue";
+const LOCAL = "sc_playtime";
+const FLUSH_MS = 5 * 60_000;
+/** seen = última vez que se vio el juego abierto (si la app se cerró, no se cuentan horas de más) */
+type Cur = { name: string; start: number; flushed: number; seen: number };
+type Seg = { name: string; icon?: string; start: number; end: number };
+export type LocalGame = { ms: number; last: number; sessions: { start: number; end: number }[] };
+
+const readJson = <T,>(k: string, d: T): T => {
+  try {
+    return JSON.parse(localStorage.getItem(k) || "null") ?? d;
+  } catch {
+    return d;
+  }
+};
+export const localPlaytime = () => readJson<Record<string, LocalGame>>(LOCAL, {});
+const playListeners = new Set<() => void>();
+export const onPlaytime = (f: () => void) => (playListeners.add(f), () => void playListeners.delete(f));
+/** Sesión en curso (para mostrar "sesión actual") */
+export const currentPlay = () => readJson<Cur | null>(CUR, null);
+
+function addLocal(name: string, start: number, from: number, to: number) {
+  const all = localPlaytime();
+  const g = all[name] || { ms: 0, last: 0, sessions: [] };
+  g.ms += Math.max(0, to - from);
+  g.last = Math.max(g.last, to);
+  const s = g.sessions.find((x) => x.start === start);
+  if (s) s.end = Math.max(s.end, to);
+  else g.sessions.unshift({ start, end: to });
+  g.sessions = g.sessions.slice(0, 20);
+  all[name] = g;
+  localStorage.setItem(LOCAL, JSON.stringify(all));
+}
+
+function flush(cur: Cur, now: number) {
+  if (now <= cur.flushed) return;
+  addLocal(cur.name, cur.start, cur.flushed, now);
+  const q = readJson<Record<string, Seg>>(QUEUE, {});
+  q[`${cur.name}|${cur.start}`] = { name: cur.name, icon: activityPrefs().icons?.[cur.name], start: cur.start, end: now };
+  localStorage.setItem(QUEUE, JSON.stringify(q));
+  cur.flushed = now;
+  playListeners.forEach((f) => f());
+  void sendQueue();
+}
+
+let sending = false;
+async function sendQueue() {
+  if (sending || !getState().me) return;
+  sending = true;
+  try {
+    const q = readJson<Record<string, Seg>>(QUEUE, {});
+    for (const [k, seg] of Object.entries(q)) {
+      await api("/api/walls/me/playtime", { body: seg });
+      const now = readJson<Record<string, Seg>>(QUEUE, {});
+      // solo se borra si no llegó un tramo más nuevo mientras tanto
+      if (now[k]?.end === seg.end) delete now[k];
+      localStorage.setItem(QUEUE, JSON.stringify(now));
+    }
+  } catch {
+    /* sin conexión: se reintenta en el siguiente ciclo */
+  } finally {
+    sending = false;
+  }
+}
+
+function trackPlay(act: Partial<Activity> | null) {
+  const now = Date.now();
+  let cur = currentPlay();
+  const name = act?.name || "";
+  // otro juego, ninguno, o el mismo reabierto (proceso nuevo) → se cierra la sesión anterior
+  const restarted = !!(cur && act?.since && act.since > cur.seen);
+  if (cur && (cur.name !== name || restarted)) {
+    flush(cur, Math.min(now, cur.seen));
+    cur = null;
+    localStorage.removeItem(CUR);
+  }
+  if (name && !cur) {
+    // el inicio real del proceso (si la app se abrió con el juego ya en marcha, cuenta desde ahí)
+    const start = act?.since && act.since <= now ? act.since : now;
+    cur = { name, start, flushed: start, seen: now };
+  }
+  if (cur) cur.seen = now;
+  if (cur && now - cur.flushed >= FLUSH_MS) flush(cur, now);
+  if (cur) localStorage.setItem(CUR, JSON.stringify(cur));
+  else void sendQueue();
 }

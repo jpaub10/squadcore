@@ -70,7 +70,7 @@ export function BondView({ other, onClose }: { other: User; onClose: () => void 
         </div>
         {lv.next && (
           <div>
-            <div className="h-2 overflow-hidden rounded-full bg-white/10">
+            <div className="h-2 overflow-hidden rounded-full bg-hilite/10">
               <div className="h-full rounded-full bg-gradient-to-r from-accent to-amber-400 transition-all" style={{ width: `${Math.round(lv.next.progress * 100)}%` }} />
             </div>
             <div className="mt-1 text-xs text-mute">
@@ -85,7 +85,7 @@ export function BondView({ other, onClose }: { other: User; onClose: () => void 
             ["🔥", b.best_streak, "mejor racha"],
             ["📞", hrs >= 1 ? `${hrs.toFixed(1)} h` : `${Math.round(b.call_ms / 60_000)} min`, "en llamada"],
           ].map(([e, v, l]) => (
-            <div key={l as string} className="rounded-lg bg-white/5 p-2">
+            <div key={l as string} className="rounded-lg bg-hilite/5 p-2">
               <div>{e}</div>
               <div className="font-bold">{v}</div>
               <div className="text-[10px] text-mute">{l}</div>
@@ -106,12 +106,12 @@ export function BondView({ other, onClose }: { other: User; onClose: () => void 
               const ok = have.has(m.id);
               const p = m.progress(b);
               return (
-                <div key={m.id} className={`sc-medal relative rounded-xl p-2 text-center ring-1 ${ok ? `bg-gradient-to-br ${TIER[m.tier]}` : "bg-white/5 ring-white/10 opacity-60 grayscale"}`} title={m.hint}>
+                <div key={m.id} className={`sc-medal relative rounded-xl p-2 text-center ring-1 ${ok ? `bg-gradient-to-br ${TIER[m.tier]}` : "bg-hilite/5 ring-hilite/10 opacity-60 grayscale"}`} title={m.hint}>
                   <div className={`text-2xl ${ok ? "drop-shadow-[0_0_6px_rgba(255,220,120,.6)]" : ""}`}>{m.emoji}</div>
                   <div className="text-[11px] leading-tight font-semibold">{m.name}</div>
                   <div className="mt-0.5 text-[9px] leading-tight opacity-80">{m.hint}</div>
                   {!ok && (
-                    <div className="mt-1 h-1 overflow-hidden rounded-full bg-white/10">
+                    <div className="mt-1 h-1 overflow-hidden rounded-full bg-hilite/10">
                       <div className="h-full bg-accent" style={{ width: `${Math.round(p * 100)}%` }} />
                     </div>
                   )}

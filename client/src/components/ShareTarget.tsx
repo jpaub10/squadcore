@@ -60,12 +60,12 @@ export function ShareTargetModal() {
   };
 
   return (
-    <div className="sc-share fixed inset-0 z-[70] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-3" onClick={() => !busy && clearShare()}>
-      <div className="pop card flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-b-none p-0 text-fg shadow-2xl sm:rounded-b-2xl" onClick={(e) => e.stopPropagation()}>
+    <div className="sc-share fixed inset-0 z-[70] flex items-end justify-center bg-backdrop/50 p-0 sm:items-center sm:p-3" onClick={() => !busy && clearShare()}>
+      <div className="pop sc-card card flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-b-none p-0 text-fg shadow-2xl sm:rounded-b-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-2 border-b border-line px-4 py-3">
           <Icon name="send" />
           <h3 className="flex-1 font-semibold">¿A qué chat o grupo de SquadCore quieres enviarlo?</h3>
-          <button className="btn btn-ghost px-2" onClick={clearShare} aria-label="Cancelar" disabled={!!busy}>
+          <button className="sc-btn btn btn-ghost px-2" onClick={clearShare} aria-label="Cancelar" disabled={!!busy}>
             <Icon name="close" />
           </button>
         </div>
@@ -77,10 +77,10 @@ export function ShareTargetModal() {
               ))}
             </div>
           )}
-          <textarea className="input w-full text-sm" rows={Math.min(5, Math.max(2, text.split("\n").length))} value={text} onChange={(e) => setText(e.target.value)} placeholder="Añade un mensaje (opcional)" />
+          <textarea className="sc-input input w-full text-sm" rows={Math.min(5, Math.max(2, text.split("\n").length))} value={text} onChange={(e) => setText(e.target.value)} placeholder="Añade un mensaje (opcional)" />
           {skipped > 0 && <p className="text-xs text-yellow-500">{skipped} archivo(s) no se pueden adjuntar (por ahora solo imágenes y GIF); se envía el texto / enlace.</p>}
           {share.lostFiles && !images.length && <p className="text-xs text-mute">Si compartiste una foto y no aparece aquí, vuelve a compartirla: la app no estaba lista para recibir archivos.</p>}
-          <input className="input w-full text-sm" placeholder="Buscar chat o grupo…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="sc-input input w-full text-sm" placeholder="Buscar chat o grupo…" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         <div className="scroll-thin min-h-0 flex-1 overflow-y-auto py-1">
           {list.map(({ r, title }) => {

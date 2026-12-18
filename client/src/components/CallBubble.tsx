@@ -53,10 +53,10 @@ export function CallBubble() {
     >
       <div className={`relative rounded-full p-1 ${speaking ? "bg-green-500" : "bg-accent"} shadow-2xl`}>
         {face ? <Avatar user={users[face.user_id]} size={56} /> : <div className="flex h-14 w-14 items-center justify-center text-2xl">📞</div>}
-        <span className="absolute -right-1 -top-1 rounded-full bg-black/80 px-1.5 text-[10px] font-bold text-white">{members.length}</span>
+        <span className="absolute -right-1 -top-1 rounded-full bg-shade/80 px-1.5 text-[10px] font-bold text-onmedia">{members.length}</span>
       </div>
       <div className="flex gap-1">
-        <button className={`cb-mini flex h-7 w-7 items-center justify-center rounded-full text-sm ${v.muted ? "bg-red-500 text-white" : "bg-panel text-fg"} shadow`} title="Silenciar" onClick={toggleMute}>
+        <button className={`cb-mini flex h-7 w-7 items-center justify-center rounded-full text-sm ${v.muted ? "bg-red-500 text-onmedia" : "bg-panel text-fg"} shadow`} title="Silenciar" onClick={toggleMute}>
           <Icon name={v.muted ? "mic-off" : "mic"} />
         </button>
         {canPip() && (
@@ -64,7 +64,7 @@ export function CallBubble() {
             <Icon name="frame" />
           </button>
         )}
-        <button className="cb-mini flex h-7 w-7 items-center justify-center rounded-full bg-red-500 text-sm text-white shadow" title="Colgar" onClick={leaveVoice}>
+        <button className="cb-mini flex h-7 w-7 items-center justify-center rounded-full bg-red-500 text-sm text-onmedia shadow" title="Colgar" onClick={leaveVoice}>
           <Icon name="hangup" />
         </button>
       </div>

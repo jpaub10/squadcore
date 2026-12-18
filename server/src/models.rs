@@ -438,6 +438,93 @@ pub struct WallItem {
     pub content: String,
     #[serde(default)]
     pub size: f64,
+    /// 🎛️ ajustes finos opcionales (opacidad, desenfoque, tono, borde, sombra…). Muros antiguos: None.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<ItemStyle>,
+}
+
+/// Estilo fino de un elemento del muro (todo opcional; el servidor lo acota y valida).
+#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq)]
+pub struct ItemStyle {
+    /// 0–1
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<f64>,
+    /// desenfoque en px 0–20
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blur: Option<f64>,
+    /// giro de tono en grados -180..180
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hue: Option<f64>,
+    /// saturación % 0–300
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saturate: Option<f64>,
+    /// brillo % 20–200
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brightness: Option<f64>,
+    /// desenfoque del fondo detrás del elemento (vidrio) 0–30
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backdrop: Option<f64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub border_color: String,
+    /// 0–20 px
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border_width: Option<f64>,
+    /// 0–200 px
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radius: Option<f64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub shadow_color: String,
+    /// 0–80 px
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadow_blur: Option<f64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text_shadow: String,
+    /// opacidad del color de fondo del elemento 0–1
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bg_opacity: Option<f64>,
+}
+
+/// "Muro 2": banner del perfil (fondo por capas + mini-lienzo encima) y estadísticas públicas.
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct WallProfile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banner: Option<WallBackground>,
+    /// stickers / textos / GIF encima del banner (mismo formato que el muro)
+    #[serde(default)]
+    pub banner_items: Vec<WallItem>,
+    /// alto del banner en px del lienzo (120–360)
+    #[serde(default)]
+    pub banner_h: f64,
+    /// opacidad del banner 0–1 (None = 1)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banner_opacity: Option<f64>,
+    /// color de acento de la tarjeta de perfil
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub accent: String,
+    /// 🎮 horas jugadas por juego (acumuladas desde la app de escritorio)
+    #[serde(default)]
+    pub games: Vec<GameStat>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct GameStat {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub icon: String,
+    /// total acumulado en ms
+    #[serde(default)]
+    pub ms: i64,
+    #[serde(default)]
+    pub last: i64,
+    /// últimas sesiones (inicio, fin)
+    #[serde(default)]
+    pub sessions: Vec<GameSession>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct GameSession {
+    pub start: i64,
+    pub end: i64,
 }
 
 /// Fondo del muro por capas: base (neutro | color | degradado) + imagen/GIF opcional
@@ -481,6 +568,17 @@ pub struct WallBackground {
     pub pattern: String,
     #[serde(default)]
     pub pattern_opacity: f64,
+    /// giro de tono de la imagen -180..180 (opcional)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hue: Option<f64>,
+    /// opacidad de la imagen/GIF 0–1 (opcional)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_opacity: Option<f64>,
+    /// tinte de color encima (opcional) + su opacidad
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tint: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tint_opacity: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -510,6 +608,9 @@ pub struct Wall {
     /// CSS propio del muro (saneado; el cliente lo encapsula en #profile-wall-<id>)
     #[serde(default)]
     pub css: String,
+    /// "Muro 2" del perfil (banner + mini-lienzo + horas de juego). Muros antiguos: None.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<WallProfile>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

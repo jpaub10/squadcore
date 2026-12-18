@@ -30,7 +30,7 @@ export default function Unlock() {
 
   return (
     <div className="app-h flex items-center justify-center bg-bg p-4">
-      <div className="card pop w-full max-w-sm space-y-4 p-6">
+      <div className="sc-card card pop w-full max-w-sm space-y-4 p-6">
         {mismatch ? (
           <RegenerateKeys user={me} password={pw} onDone={finishUnlock} onBack={() => setMismatch(false)} />
         ) : (
@@ -43,12 +43,12 @@ export default function Unlock() {
                 aquí mismo (nunca se envía al servidor).
               </p>
             </div>
-            <input className="input" type="password" autoComplete="current-password" placeholder="Contraseña" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus required />
+            <input className="sc-input input" type="password" autoComplete="current-password" placeholder="Contraseña" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus required />
             {err && <p className="rounded bg-red-500/15 p-2 text-sm text-red-400">{err}</p>}
-            <button className="btn btn-accent w-full" disabled={busy}>
+            <button className="sc-btn btn btn-accent w-full" disabled={busy}>
               {busy ? "Abriendo bóveda…" : "Desbloquear"}
             </button>
-            <button type="button" className="btn btn-ghost w-full" onClick={logout}>
+            <button type="button" className="sc-btn btn btn-ghost w-full" onClick={logout}>
               Cerrar sesión
             </button>
           </form>
@@ -83,11 +83,11 @@ export function RegenerateKeys({ user, password, onDone, onBack }: { user: User;
         Las notas Yo a Yo cifradas con las llaves antiguas no se podrán recuperar.
       </p>
       {err && <p className="rounded bg-red-500/15 p-2 text-sm text-red-400">{err}</p>}
-      <button className="btn btn-accent w-full" onClick={go} disabled={busy}>
+      <button className="sc-btn btn btn-accent w-full" onClick={go} disabled={busy}>
         {withIcon(busy ? "Generando…" : "🔑 Generar llaves nuevas")}
       </button>
       {onBack && (
-        <button className="btn btn-ghost w-full" onClick={onBack}>
+        <button className="sc-btn btn btn-ghost w-full" onClick={onBack}>
           ← Probar otra contraseña
         </button>
       )}

@@ -40,17 +40,17 @@ export function NotifyPanel({ push, togglePush }: { push: string; togglePush: ()
           {active ? "● Activas en este dispositivo" : perm === "denied" ? "● Bloqueadas" : perm === "unsupported" && push === "unsupported" ? "● No disponibles" : "● Inactivas"}
         </span>
         {!active && perm !== "denied" && (
-          <button className="btn btn-accent" onClick={activate}>
+          <button className="sc-btn btn btn-accent" onClick={activate}>
             <Icon name="bell" className="sc-lead" /> Activar Notificaciones
           </button>
         )}
         {active && (
-          <button className="btn btn-ghost text-xs" onClick={() => testNotify().then((m) => toast(`🔔 ${m}`)).catch((e) => toast(errMsg(e)))}>
+          <button className="sc-btn btn btn-ghost text-xs" onClick={() => testNotify().then((m) => toast(`🔔 ${m}`)).catch((e) => toast(errMsg(e)))}>
             Enviar notificación de prueba
           </button>
         )}
         {!isTauri && push === "on" && (
-          <button className="btn btn-ghost text-xs" onClick={togglePush}>
+          <button className="sc-btn btn btn-ghost text-xs" onClick={togglePush}>
             Desactivar push en este navegador
           </button>
         )}
@@ -64,7 +64,7 @@ export function NotifyPanel({ push, togglePush }: { push: string; togglePush: ()
         <div className="mb-1 text-xs text-mute">Contenido de la notificación</div>
         <div className="flex flex-wrap gap-2">
           {MODES.map(([id, label, hint]) => (
-            <button key={id} title={hint} className={`btn px-3 text-xs ${mode === id ? "btn-accent" : "btn-ghost"}`} onClick={() => updatePrefs({ notify: id })}>
+            <button key={id} title={hint} className={`sc-btn btn px-3 text-xs ${mode === id ? "btn-accent" : "btn-ghost"}`} onClick={() => updatePrefs({ notify: id })}>
               {label}
             </button>
           ))}
@@ -80,7 +80,7 @@ export function NotifyPanel({ push, togglePush }: { push: string; togglePush: ()
           <div className="mb-1 text-xs text-mute">Chats silenciados (🔕 desde la cabecera de cada chat)</div>
           <div className="flex flex-wrap gap-1.5">
             {muted.map((id) => (
-              <button key={id} className="btn btn-ghost px-2 text-xs" onClick={() => updatePrefs({ muted: (prefs.muted || []).filter((x) => x !== id) })}>
+              <button key={id} className="sc-btn btn btn-ghost px-2 text-xs" onClick={() => updatePrefs({ muted: (prefs.muted || []).filter((x) => x !== id) })}>
                 🔕 {rooms[id].kind === "group" ? `#${rooms[id].name}` : rooms[id].name || "chat"} ✕
               </button>
             ))}

@@ -36,7 +36,7 @@ export function SoundPicker({ value, onChange, fallback, ring = false, defaultLa
   const known = SFX_CHOICES.some(([k]) => k === (value || "")) || lib.some((s) => s.id === value);
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <select className="input w-auto! min-w-0 flex-1" value={value || ""} onChange={(e) => onChange(e.target.value)}>
+      <select className="sc-input input w-auto! min-w-0 flex-1" value={value || ""} onChange={(e) => onChange(e.target.value)}>
         {SFX_CHOICES.map(([k, l]) => (
           <option key={k} value={k}>
             {k === "" ? defaultLabel : l}
@@ -53,10 +53,10 @@ export function SoundPicker({ value, onChange, fallback, ring = false, defaultLa
         )}
         {!known && value && <option value={value}>🎵 Sonido de otro dispositivo</option>}
       </select>
-      <button className="btn btn-ghost px-2" title={stopper ? "Parar" : "Probar"} onClick={test}>
+      <button className="sc-btn btn btn-ghost px-2" title={stopper ? "Parar" : "Probar"} onClick={test}>
         <Icon name={stopper ? "stop" : "play"} />
       </button>
-      <label className="btn btn-ghost cursor-pointer px-2 text-xs" title={ring ? "Subir tono (mp3/ogg/wav, máx. 2 MB)" : "Subir sonido (mp3/ogg/wav, máx. 1 MB)"}>
+      <label className="sc-btn btn btn-ghost cursor-pointer px-2 text-xs" title={ring ? "Subir tono (mp3/ogg/wav, máx. 2 MB)" : "Subir sonido (mp3/ogg/wav, máx. 1 MB)"}>
         <Icon name="upload" />
         <input
           type="file"

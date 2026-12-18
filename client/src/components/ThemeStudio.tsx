@@ -19,6 +19,7 @@ import CodeEditor from "./CodeEditor";
 import { appTemplate, currentVars, downloadText, pickCssFile, wallTemplate } from "../lib/css-templates";
 import { Panel, Section } from "./Panel";
 import { Icon, withIcon } from "./Icon";
+import { ThemeColors } from "./ThemeColors";
 
 const CSS_TEMPLATES: Record<string, string> = {
   "✨ Neón glow": `/* Burbujas con brillo neón animado */
@@ -45,7 +46,7 @@ export default function ThemeStudio() {
   const users = useApp((s) => s.users);
   const ui = useApp((s) => s.ui);
   const engineErrors = useApp((s) => s.themeErrors);
-  const [tab, setTab] = useState<"css" | "json" | "help">("css");
+  const [tab, setTab] = useState<"css" | "colors" | "json" | "help">("css");
   const [css, setCss] = useState(themeDoc().css);
   const [json, setJson] = useState(themeDoc().json || "");
   const [live, setLive] = useState(true);
@@ -126,7 +127,8 @@ export default function ThemeStudio() {
       const r = await saveTheme(v.css, json, shared);
       setCss(r.css);
       setHasBackup(r.has_backup);
-      toast("📤 CSS importado, validado, aplicado y sincronizado en tus dispositivos");
+      setTab("colors");
+      toast("📤 CSS importado, validado, aplicado y sincronizado en tus dispositivos · 🎨 sus colores, aquí");
     } catch (e) {
       toast(`❌ ${errMsg(e)}`);
     }
@@ -161,6 +163,7 @@ export default function ThemeStudio() {
       setCss(v.css);
       setJson(v.json);
       setLive(true);
+      setTab("colors");
       toast(`🎨 Tema «${t.name}» de ${from || t.author || "un amigo"} cargado en vista previa. Pulsa Aplicar para quedártelo.`);
     } catch (e) {
       toast(errMsg(e));
@@ -198,15 +201,15 @@ export default function ThemeStudio() {
       title="⚡ Código Libre (CSS & JSON)"
       wide
       actions={
-        <button className="btn btn-ghost" onClick={() => setView("settings")}>
+        <button className="sc-btn btn btn-ghost" onClick={() => setView("settings")}>
           <Icon name="settings" className="sc-lead" /> Ajustes
         </button>
       }
     >
       {isSafeMode() && (
-        <div className="card flex items-center gap-2 border-yellow-500/50 p-3 text-sm">
+        <div className="sc-card card flex items-center gap-2 border-yellow-500/50 p-3 text-sm">
           <Icon name="lifebuoy" className="sc-lead" /> Modo seguro activo: tu CSS/JSON está desactivado.
-          <button className="btn btn-ghost ml-auto" onClick={toggleSafeMode}>
+          <button className="sc-btn btn btn-ghost ml-auto" onClick={toggleSafeMode}>
             Reactivar
           </button>
         </div>
@@ -214,9 +217,9 @@ export default function ThemeStudio() {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-1.5">
-            {(["css", "json", "help"] as const).map((t) => (
-              <button key={t} className={`btn ${tab === t ? "btn-accent" : "btn-ghost"}`} onClick={() => setTab(t)}>
-                {withIcon(t === "css" ? "🎨 Custom CSS" : t === "json" ? "🧩 squadcore-theme.json" : "📖 Referencia")}
+            {(["css", "colors", "json", "help"] as const).map((t) => (
+              <button key={t} className={`sc-btn btn ${tab === t ? "btn-accent" : "btn-ghost"}`} onClick={() => setTab(t)}>
+                {withIcon(t === "css" ? "🎨 Custom CSS" : t === "colors" ? "🎨 Colores del Tema" : t === "json" ? "🧩 squadcore-theme.json" : "📖 Referencia")}
               </button>
             ))}
             <label className="ml-auto flex items-center gap-2 text-sm">
@@ -227,28 +230,28 @@ export default function ThemeStudio() {
           {tab === "css" && (
             <>
               <div className="flex flex-wrap gap-1.5">
-                <button className="btn btn-ghost text-xs" onClick={() => downloadText("squadcore-app-template.css", appTemplate(currentVars()))} title="Archivo .css comentado con todas las variables y selectores reales">
+                <button className="sc-btn btn btn-ghost text-xs" onClick={() => downloadText("squadcore-app-template.css", appTemplate(currentVars()))} title="Archivo .css comentado con todas las variables y selectores reales">
                   <Icon name="download" className="sc-lead" /> Descargar Plantilla CSS Base
                 </button>
-                <button className="btn btn-ghost text-xs" onClick={() => downloadText("squadcore-wall-template.css", wallTemplate())}>
+                <button className="sc-btn btn btn-ghost text-xs" onClick={() => downloadText("squadcore-wall-template.css", wallTemplate())}>
                   <Icon name="download" className="sc-lead" /> Plantilla CSS del Muro
                 </button>
-                <button className="btn btn-ghost text-xs" onClick={importCss}>
+                <button className="sc-btn btn btn-ghost text-xs" onClick={importCss}>
                   <Icon name="upload" className="sc-lead" /> Subir / Importar .css
                 </button>
                 {css.trim() && (
-                  <button className="btn btn-ghost text-xs" onClick={() => downloadText("mi-squadcore.css", css)}>
+                  <button className="sc-btn btn btn-ghost text-xs" onClick={() => downloadText("mi-squadcore.css", css)}>
                     <Icon name="save" className="sc-lead" /> Descargar mi CSS
                   </button>
                 )}
-                <button className="btn btn-ghost text-xs" onClick={resetCss}>
+                <button className="sc-btn btn btn-ghost text-xs" onClick={resetCss}>
                   <Icon name="sync" className="sc-lead" /> Restaurar CSS por defecto
                 </button>
               </div>
               <CodeEditor lang="css" value={css} onChange={setCss} placeholder="/* Escribe cualquier CSS: @keyframes, backdrop-filter, clip-path, cursores, scrollbars… */" />
               <div className="flex flex-wrap gap-1.5">
                 {Object.entries(CSS_TEMPLATES).map(([k, v]) => (
-                  <button key={k} className="btn btn-ghost text-xs" onClick={() => setCss((c) => (c.trim() ? c + "\n\n" : "") + v)}>
+                  <button key={k} className="sc-btn btn btn-ghost text-xs" onClick={() => setCss((c) => (c.trim() ? c + "\n\n" : "") + v)}>
                     + {k}
                   </button>
                 ))}
@@ -258,11 +261,12 @@ export default function ThemeStudio() {
           {tab === "json" && (
             <>
               <CodeEditor lang="json" value={json} onChange={setJson} placeholder="{ }" />
-              <button className="btn btn-ghost text-xs" onClick={() => setJson(JSON.stringify({ ...THEME_TEMPLATE, author: me.display_name }, null, 2))}>
+              <button className="sc-btn btn btn-ghost text-xs" onClick={() => setJson(JSON.stringify({ ...THEME_TEMPLATE, author: me.display_name }, null, 2))}>
                 <Icon name="file" className="sc-lead" /> Insertar plantilla completa (layout + overrides)
               </button>
             </>
           )}
+          {tab === "colors" && <ThemeColors css={css} setCss={setCss} json={json} setJson={setJson} onExport={download} />}
           {tab === "help" && <Reference />}
 
           {errors.length > 0 ? (
@@ -276,15 +280,15 @@ export default function ThemeStudio() {
           )}
 
           <div className="flex flex-wrap gap-2">
-            <button className="btn btn-accent" onClick={apply} disabled={busy || localErrors.length > 0}>
+            <button className="sc-btn btn btn-accent" onClick={apply} disabled={busy || localErrors.length > 0}>
               {withIcon(busy ? "Guardando…" : "⚡ Aplicar al instante")}
             </button>
-            <button className="btn btn-ghost" onClick={restore} disabled={!hasBackup}>
+            <button className="sc-btn btn btn-ghost" onClick={restore} disabled={!hasBackup}>
               <Icon name="undo" className="sc-lead" /> Restaurar respaldo
             </button>
             {dirty && (
               <button
-                className="btn btn-ghost"
+                className="sc-btn btn btn-ghost"
                 onClick={() => {
                   setCss(themeDoc().css);
                   setJson(themeDoc().json || "");
@@ -317,10 +321,10 @@ export default function ThemeStudio() {
           </Section>
           <Section title="📦 Compartir">
             <div className="flex flex-wrap gap-2">
-              <button className="btn btn-ghost" onClick={download}>
+              <button className="sc-btn btn btn-ghost" onClick={download}>
                 <Icon name="upload" className="sc-lead" /> Exportar mi tema
               </button>
-              <button className="btn btn-ghost" onClick={() => fileRef.current?.click()}>
+              <button className="sc-btn btn btn-ghost" onClick={() => fileRef.current?.click()}>
                 <Icon name="download" className="sc-lead" /> Importar .squadtheme.json
               </button>
               <input
@@ -337,7 +341,7 @@ export default function ThemeStudio() {
             </div>
             <div className="mt-3">
               {friendThemes === null ? (
-                <button className="btn btn-ghost w-full" onClick={loadFriendThemes}>
+                <button className="sc-btn btn btn-ghost w-full" onClick={loadFriendThemes}>
                   <Icon name="palette" className="sc-lead" /> Ver temas que comparte el squad
                 </button>
               ) : friendThemes.length === 0 ? (
@@ -345,7 +349,7 @@ export default function ThemeStudio() {
               ) : (
                 <div className="space-y-1">
                   {friendThemes.map((f) => (
-                    <button key={f.id} className="btn btn-ghost w-full justify-between" onClick={() => cloneFrom(f.id, f.name)}>
+                    <button key={f.id} className="sc-btn btn btn-ghost w-full justify-between" onClick={() => cloneFrom(f.id, f.name)}>
                       <span><Icon name="palette" className="sc-lead" /> Tema de {f.name}</span>
                       <span className="text-xs text-mute">probar</span>
                     </button>
@@ -401,7 +405,7 @@ function Preview({ bubble }: { bubble: string }) {
 
 function Reference() {
   return (
-    <div className="card space-y-3 p-4 text-sm">
+    <div className="sc-card card space-y-3 p-4 text-sm">
       <p>
         <b>squadcore-theme.json</b> controla variables, layout y reglas por chat/amigo. El CSS va aparte y admite casi todo (animaciones, filtros,
         clip-path, fuentes de Google, cursores, scrollbars…).

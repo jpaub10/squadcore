@@ -57,6 +57,7 @@ pub fn default_wall(uid: &str) -> Wall {
         top_friends: vec![],
         updated_at: util::now_ms(),
         css: String::new(),
+        profile: None,
     }
 }
 
@@ -110,7 +111,33 @@ pub fn clean_background(b: WallBackground) -> WallBackground {
         crt: b.crt,
         pattern: pick(&b.pattern, PATTERNS, "none"),
         pattern_opacity: fin(b.pattern_opacity, 0.0, 1.0, 0.0),
+        hue: b.hue.map(|v| fin(v, -180.0, 180.0, 0.0).round()).filter(|v| *v != 0.0),
+        image_opacity: b.image_opacity.map(|v| fin(v, 0.0, 1.0, 1.0)).filter(|v| *v < 1.0),
+        tint: safe_color(&b.tint),
+        tint_opacity: b.tint_opacity.map(|v| fin(v, 0.0, 1.0, 0.0)),
     }
+}
+
+/// Acota el estilo fino de un elemento (todo lo que acaba en un `style` pasa por aquí).
+pub fn clean_style(s: Option<ItemStyle>) -> Option<ItemStyle> {
+    let s = s?;
+    let f = |v: Option<f64>, lo: f64, hi: f64| v.filter(|x| x.is_finite()).map(|x| x.clamp(lo, hi));
+    let out = ItemStyle {
+        opacity: f(s.opacity, 0.0, 1.0),
+        blur: f(s.blur, 0.0, 20.0),
+        hue: f(s.hue, -180.0, 180.0),
+        saturate: f(s.saturate, 0.0, 300.0),
+        brightness: f(s.brightness, 20.0, 200.0),
+        backdrop: f(s.backdrop, 0.0, 30.0),
+        border_color: safe_color(&s.border_color),
+        border_width: f(s.border_width, 0.0, 20.0),
+        radius: f(s.radius, 0.0, 200.0),
+        shadow_color: safe_color(&s.shadow_color),
+        shadow_blur: f(s.shadow_blur, 0.0, 80.0),
+        text_shadow: safe_color(&s.text_shadow),
+        bg_opacity: f(s.bg_opacity, 0.0, 1.0),
+    };
+    (out != ItemStyle::default()).then_some(out)
 }
 
 /// ¿Es el muro de fábrica anterior (degradado rosa + 5 widgets retro) sin tocar?
@@ -204,6 +231,7 @@ fn clean_item(mut it: WallItem) -> Option<WallItem> {
     }
     it.color = sanitize::safe_css(&it.color);
     it.bg = sanitize::safe_css(&it.bg);
+    it.style = clean_style(it.style.take());
     it.content = match it.kind.as_str() {
         "gif" | "image" | "sticker" => {
             let u = sanitize::safe_url(&it.content);
@@ -240,6 +268,8 @@ pub async fn save_wall(State(state): State<AppState>, a: AuthUser, Json(req): Js
             .take(8)
             .collect(),
         updated_at: util::now_ms(),
+        // el "Muro 2" (banner + horas de juego) se edita aparte: se conserva
+        profile: prev.profile.clone(),
     };
     state.store.save_wall(wall.clone()).await?;
     Ok(Json(json!(wall)))
@@ -284,6 +314,141 @@ pub async fn delete_entry(State(state): State<AppState>, a: AuthUser, Path((uid,
     Ok(Json(json!({ "ok": true })))
 }
 
+// ---------------- 🪪 "Muro 2": perfil (banner + mini-lienzo) y 🎮 horas de juego ----------------
+
+/// GET /api/walls/{uid}/profile — tarjeta de perfil (no cuenta como visita al muro).
+pub async fn get_profile(State(state): State<AppState>, a: AuthUser, Path(uid): Path<String>) -> AppResult<Json<Value>> {
+    let owner = state.store.users.get(&uid).map(|u| u.clone()).ok_or(AppError::NotFound)?;
+    if owner.status != UserStatus::Active || !state.can_see(&a.user, &owner) {
+        return Err(AppError::NotFound);
+    }
+    let (profile, visits) = state.store.walls.get(&uid).map(|w| (w.profile.clone(), w.visits)).unwrap_or((None, 0));
+    let mut profile = profile.unwrap_or_default();
+    profile.banner = profile.banner.map(clean_background);
+    Ok(Json(json!({ "owner": state.public_user(&owner), "profile": profile, "visits": visits })))
+}
+
+#[derive(Deserialize)]
+pub struct SaveProfile {
+    #[serde(default)]
+    pub banner: Option<WallBackground>,
+    #[serde(default)]
+    pub banner_items: Option<Vec<WallItem>>,
+    #[serde(default)]
+    pub banner_h: Option<f64>,
+    #[serde(default)]
+    pub banner_opacity: Option<f64>,
+    #[serde(default)]
+    pub accent: Option<String>,
+    /// iconos por juego (las horas solo las suma POST /api/walls/me/playtime)
+    #[serde(default)]
+    pub game_icons: Option<std::collections::HashMap<String, String>>,
+}
+
+/// PUT /api/walls/me/profile — guarda el banner del perfil (actualización parcial).
+pub async fn save_profile(State(state): State<AppState>, a: AuthUser, Json(req): Json<SaveProfile>) -> AppResult<Json<Value>> {
+    ensure_wall(&state, &a.user.id).await?;
+    let mut wall = state.store.walls.get(&a.user.id).map(|w| w.clone()).unwrap_or_else(|| default_wall(&a.user.id));
+    let mut p = wall.profile.take().unwrap_or_default();
+    if let Some(b) = req.banner {
+        p.banner = Some(clean_background(b));
+    }
+    if let Some(items) = req.banner_items {
+        if items.len() > 40 {
+            return Err(bad("máximo 40 elementos en el banner"));
+        }
+        p.banner_items = items.into_iter().filter(|i| !matches!(i.kind.as_str(), "guestbook" | "topfriends" | "counter" | "identity")).filter_map(clean_item).collect();
+    }
+    if let Some(h) = req.banner_h {
+        p.banner_h = fin(h, 120.0, 360.0, 220.0).round();
+    }
+    if let Some(o) = req.banner_opacity {
+        p.banner_opacity = Some(fin(o, 0.0, 1.0, 1.0)).filter(|v| *v < 1.0);
+    }
+    if let Some(c) = req.accent {
+        p.accent = safe_color(&c);
+    }
+    if let Some(icons) = req.game_icons {
+        for g in p.games.iter_mut() {
+            if let Some(ic) = icons.get(&g.name) {
+                g.icon = game_icon(ic);
+            }
+        }
+    }
+    wall.profile = Some(p.clone());
+    wall.updated_at = util::now_ms();
+    state.store.save_wall(wall).await?;
+    Ok(Json(json!({ "profile": p })))
+}
+
+/// Icono de un juego: emoji/texto corto o URL https / archivo propio.
+fn game_icon(s: &str) -> String {
+    let s = s.trim();
+    if s.starts_with("https://") || s.starts_with("/uploads/") || s.starts_with("/media/") {
+        return sanitize::safe_url(s);
+    }
+    sanitize::plain(s, 16)
+}
+
+#[derive(Deserialize)]
+pub struct Playtime {
+    pub name: String,
+    #[serde(default)]
+    pub icon: Option<String>,
+    pub start: i64,
+    pub end: i64,
+}
+
+/// POST /api/walls/me/playtime — suma una sesión (o un tramo de la sesión en curso) al
+/// acumulado del juego. Idempotente por `start`: reenviar el mismo tramo no duplica horas.
+pub async fn add_playtime(State(state): State<AppState>, a: AuthUser, Json(req): Json<Playtime>) -> AppResult<Json<Value>> {
+    let now = util::now_ms();
+    let name = sanitize::plain(req.name.trim(), 80);
+    if name.is_empty() || req.start <= 0 || req.end < req.start || req.end > now + 120_000 || req.end - req.start > 48 * 3_600_000 {
+        return Err(bad("sesión de juego inválida"));
+    }
+    ensure_wall(&state, &a.user.id).await?;
+    let mut wall = state.store.walls.get(&a.user.id).map(|w| w.clone()).unwrap_or_else(|| default_wall(&a.user.id));
+    let mut p = wall.profile.take().unwrap_or_default();
+    let idx = match p.games.iter().position(|g| g.name.eq_ignore_ascii_case(&name)) {
+        Some(i) => i,
+        None => {
+            if p.games.len() >= 60 {
+                // se descarta el juego menos jugado
+                if let Some((i, _)) = p.games.iter().enumerate().min_by_key(|(_, g)| g.ms) {
+                    p.games.remove(i);
+                }
+            }
+            p.games.push(GameStat { name: name.clone(), ..Default::default() });
+            p.games.len() - 1
+        }
+    };
+    let g = &mut p.games[idx];
+    if let Some(ic) = req.icon.as_deref().filter(|s| !s.trim().is_empty()) {
+        g.icon = game_icon(ic);
+    }
+    let delta = match g.sessions.iter_mut().find(|s| s.start == req.start) {
+        Some(s) => {
+            let d = (req.end - s.end).max(0);
+            s.end = s.end.max(req.end);
+            d
+        }
+        None => {
+            g.sessions.push(GameSession { start: req.start, end: req.end });
+            req.end - req.start
+        }
+    };
+    g.sessions.sort_by_key(|s| -s.start);
+    g.sessions.truncate(20);
+    g.ms += delta;
+    g.last = g.last.max(req.end);
+    let out = g.clone();
+    p.games.sort_by_key(|g| -g.last);
+    wall.profile = Some(p);
+    state.store.save_wall(wall).await?;
+    Ok(Json(json!({ "game": out })))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -311,5 +476,19 @@ mod tests {
         // migración del formato antiguo
         let old = clean_background(WallBackground { kind: "gif".into(), value: "https://res.cloudinary.com/x/a.gif".into(), ..Default::default() });
         assert_eq!((old.kind.as_str(), old.image.as_str(), old.fit.as_str()), ("neutral", "https://res.cloudinary.com/x/a.gif", "tile"));
+    }
+
+    #[test]
+    fn item_style_clamped() {
+        let s = clean_style(Some(ItemStyle {
+            opacity: Some(5.0),
+            blur: Some(f64::NAN),
+            border_color: "red;x:url(a)".into(),
+            shadow_color: "#ff00ff80".into(),
+            ..Default::default()
+        }))
+        .unwrap();
+        assert_eq!((s.opacity, s.blur, s.border_color.as_str(), s.shadow_color.as_str()), (Some(1.0), None, "", "#ff00ff80"));
+        assert!(clean_style(Some(ItemStyle::default())).is_none());
     }
 }

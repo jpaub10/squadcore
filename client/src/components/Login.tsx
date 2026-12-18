@@ -63,7 +63,7 @@ export default function Login() {
   if (mismatch)
     return (
       <div className="app-h flex items-center justify-center bg-bg p-4">
-        <div className="card pop w-full max-w-sm space-y-4 p-6">
+        <div className="sc-card card pop w-full max-w-sm space-y-4 p-6">
           <RegenerateKeys
             user={mismatch.user}
             password={password}
@@ -78,7 +78,7 @@ export default function Login() {
 
   return (
     <div className="app-h flex items-center justify-center bg-bg p-4">
-      <form onSubmit={submit} className="card pop w-full max-w-sm space-y-4 p-6">
+      <form onSubmit={submit} className="sc-card card pop w-full max-w-sm space-y-4 p-6">
         <div className="flex flex-col items-center gap-2 pb-2">
           <Logo />
           <h1 className="text-2xl font-bold">SquadCore</h1>
@@ -88,7 +88,7 @@ export default function Login() {
           (editServer ? (
             <label className="block space-y-1">
               <span className="text-xs text-mute">Servidor</span>
-              <input className="input" value={server} onChange={(e) => setServer(e.target.value)} placeholder="https://squadcore.onrender.com" autoCapitalize="none" />
+              <input className="sc-input input" value={server} onChange={(e) => setServer(e.target.value)} placeholder="https://squadcore.onrender.com" autoCapitalize="none" />
               {defaultServer && server !== defaultServer && (
                 <button type="button" className="text-xs text-accent underline" onClick={() => setServer(defaultServer)}>
                   Usar el servidor oficial
@@ -105,14 +105,14 @@ export default function Login() {
           ))}
         <label className="block space-y-1">
           <span className="text-xs text-mute">Usuario</span>
-          <input className="input" autoComplete="username" autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} required />
+          <input className="sc-input input" autoComplete="username" autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} required />
         </label>
         <label className="block space-y-1">
           <span className="text-xs text-mute">Contraseña</span>
-          <input className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <input className="sc-input input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         </label>
         {err && <p className="rounded bg-red-500/15 p-2 text-sm text-red-400">{err}</p>}
-        <button className="btn btn-accent w-full py-2.5" disabled={busy}>
+        <button className="sc-btn btn btn-accent w-full py-2.5" disabled={busy}>
           {busy ? status || "Entrando…" : "Entrar"}
         </button>
         <p className="text-center text-[11px] text-mute"><Icon name="lock" className="sc-lead" /> Mensajes cifrados de extremo a extremo (X25519 · Ed25519 · AES-256-GCM)</p>

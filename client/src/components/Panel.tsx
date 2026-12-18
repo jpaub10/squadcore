@@ -22,7 +22,7 @@ export function Panel({ title, actions, children, wide }: { title: ReactNode; ac
 
 export function Section({ title, children, right }: { title: string; children: ReactNode; right?: ReactNode }) {
   return (
-    <section className="section-card card p-4">
+    <section className="section-card sc-card card p-4">
       <div className="mb-3 flex items-center gap-2">
         <h3 className="section-title flex-1 font-semibold">{withIcon(title)}</h3>
         {right}

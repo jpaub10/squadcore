@@ -11,6 +11,9 @@ import { safeUrl as safeHttpsUrl, scopeWallCss } from "../lib/css-sanitize";
 import { Icon, withIcon } from "./Icon";
 import { prepareImage } from "../lib/image-prep";
 import { linkifyText } from "../lib/linkify";
+import { bgWithOpacity, compactStyle, itemBoxStyle, itemOuterStyle } from "../lib/wall-style";
+import type { ItemStyle } from "../lib/types";
+import { openProfileEditor } from "./ProfileEditor";
 import {
   GRADIENT_PRESETS,
   NEUTRAL,
@@ -23,6 +26,7 @@ import {
   overlayStyle,
   patternStyle,
   safeColor,
+  tintStyle,
   type Fit,
   type GradKind,
   type Pattern,
@@ -54,16 +58,16 @@ const FRAMES: [string, string][] = [
   ["sketch", "Dibujado a mano"],
   ["aurora", "Aurora"],
 ];
-const FONTS = ["", "comic", "pixel", "gothic", "typewriter", "script", "impact", "mono"];
+export const FONTS = ["", "comic", "pixel", "gothic", "typewriter", "script", "impact", "mono"];
 
-interface WallData {
+export interface WallData {
   wall: Wall;
   owner: User;
   guestbook: GuestbookEntry[];
   top_friends: User[];
 }
 
-function safeUrl(u: string) {
+export function safeUrl(u: string) {
   return /^(https?:\/\/|\/uploads\/)[^\s"'()<>\\]+$/.test(u) ? u : "";
 }
 
@@ -219,22 +223,27 @@ function WallPage({ uid, editable }: { uid: string; editable: boolean }) {
           </div>
         </div>
         {!editable && (
-          <button className="btn btn-accent" onClick={() => openDm(owner.id)}>
+          <button className="sc-btn btn btn-accent" onClick={() => openDm(owner.id)}>
             <Icon name="chat" className="sc-lead" /> Mensaje
           </button>
         )}
         {editable && !edit && (
-          <button className="btn btn-accent" onClick={() => setEdit(true)}>
+          <button className="sc-btn btn btn-ghost" onClick={() => openProfileEditor()} title="Avatar, banner (Muro 2), nombre y bio">
+            <Icon name="user" className="sc-lead" /> Editar perfil
+          </button>
+        )}
+        {editable && !edit && (
+          <button className="sc-btn btn btn-accent" onClick={() => setEdit(true)}>
             <Icon name="edit" className="sc-lead" /> Editar collage
           </button>
         )}
         {editable && edit && (
           <>
-            <button className="btn btn-accent" disabled={!dirty} onClick={save}>
+            <button className="sc-btn btn btn-accent" disabled={!dirty} onClick={save}>
               <Icon name="save" className="sc-lead" /> Guardar
             </button>
             <button
-              className="btn btn-ghost"
+              className="sc-btn btn btn-ghost"
               onClick={() => {
                 if (dirty && !confirm("¿Descartar cambios?")) return;
                 setWall({ ...data.wall, background: normalizeBg(data.wall.background) });
@@ -322,9 +331,10 @@ function WallPage({ uid, editable }: { uid: string; editable: boolean }) {
 }
 
 /** Capas del fondo: base → imagen/GIF (encuadre + filtros) → oscurecer/aclarar → trama → ruido → CRT. */
-function BgLayers({ bg, dark }: { bg: WallBg; dark: boolean }) {
+export function BgLayers({ bg, dark }: { bg: WallBg; dark: boolean }) {
   const img = imageStyle(bg);
   const ov = overlayStyle(bg);
+  const tint = tintStyle(bg);
   const pat = patternStyle(bg, dark);
   const grain = grainStyle(bg);
   return (
@@ -332,6 +342,7 @@ function BgLayers({ bg, dark }: { bg: WallBg; dark: boolean }) {
       <div className="absolute inset-0" style={baseStyle(bg)} />
       {img && <div className="sc-wall-bg-image absolute" style={img} />}
       {ov && <div className="absolute inset-0" style={ov} />}
+      {tint && <div className="sc-wall-bg-tint absolute inset-0" style={tint} />}
       {pat && <div className="absolute inset-0" style={pat} />}
       {grain && <div className="absolute inset-0" style={grain} />}
       {bg.crt && <div className="wall-crt absolute inset-0" />}
@@ -339,7 +350,7 @@ function BgLayers({ bg, dark }: { bg: WallBg; dark: boolean }) {
   );
 }
 
-function Item(props: {
+export function Item(props: {
   it: WallItem;
   scale: number;
   snap: boolean;
@@ -388,7 +399,7 @@ function Item(props: {
   const font = it.font ? `wall-font-${it.font}` : "";
   const frame = it.frame && it.frame !== "none" ? `frame-${it.frame}` : "";
   const color = safeCss(it.color);
-  const bg = safeCss(it.bg);
+  const bg = bgWithOpacity(safeCss(it.bg), it.style);
 
   let inner: React.ReactNode;
   switch (it.kind) {
@@ -489,13 +500,15 @@ function Item(props: {
 
   const media = it.kind === "image" || it.kind === "gif" || it.kind === "sticker";
   if (!media && frame) inner = <div className={`relative h-full w-full ${frame}`}>{inner}</div>;
+  // 🎛️ ajustes finos (solo si el elemento los tiene: los muros antiguos no cambian su DOM)
+  if (it.style) inner = <div className="sc-wall-item-box relative h-full w-full" style={itemBoxStyle(it.style)}>{inner}</div>;
 
   return (
     <div
       data-item
       data-kind={it.kind}
       className={`sc-wall-item wall-widget absolute ${edit ? "cursor-move touch-none" : ""}`}
-      style={{ left: it.x, top: it.y, width: it.w, height: it.h, transform: `rotate(${it.rot}deg)`, zIndex: it.z, outline: selected ? "2px dashed var(--sc-accent)" : undefined, outlineOffset: 4 }}
+      style={{ ...itemOuterStyle(it.style), left: it.x, top: it.y, width: it.w, height: it.h, transform: `rotate(${it.rot}deg)`, zIndex: it.z, outline: selected ? "2px dashed var(--sc-accent)" : undefined, outlineOffset: 4 }}
       onPointerDown={(e) => start("move", e)}
       onPointerMove={move}
       onPointerUp={end}
@@ -505,14 +518,14 @@ function Item(props: {
       {edit && selected && (
         <>
           <span
-            className="absolute -right-3 -bottom-3 h-6 w-6 cursor-nwse-resize touch-none rounded-full border-2 border-white bg-cyan-400 shadow"
+            className="absolute -right-3 -bottom-3 h-6 w-6 cursor-nwse-resize touch-none rounded-full border-2 border-hilite bg-cyan-400 shadow"
             onPointerDown={(e) => start("resize", e)}
             onPointerMove={move}
             onPointerUp={end}
             title="Redimensionar (Shift: libre)"
           />
           <span
-            className="absolute -top-9 left-1/2 h-6 w-6 -translate-x-1/2 cursor-grab touch-none rounded-full border-2 border-white bg-pink-500 text-center text-xs leading-5 text-white shadow"
+            className="absolute -top-9 left-1/2 h-6 w-6 -translate-x-1/2 cursor-grab touch-none rounded-full border-2 border-hilite bg-pink-500 text-center text-xs leading-5 text-onmedia shadow"
             onPointerDown={(e) => start("rotate", e)}
             onPointerMove={move}
             onPointerUp={end}
@@ -550,16 +563,16 @@ function Toolbar(props: {
       {s ? (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-xs font-bold text-mute uppercase">{s.kind}</span>
-          <button className="btn btn-ghost px-2" title="Al frente" onClick={() => patch(s.id, { z: maxZ + 1 })}>
+          <button className="sc-btn btn btn-ghost px-2" title="Al frente" onClick={() => patch(s.id, { z: maxZ + 1 })}>
             ⏫
           </button>
-          <button className="btn btn-ghost px-2" title="Subir capa" onClick={() => patch(s.id, { z: s.z + 1 })}>
+          <button className="sc-btn btn btn-ghost px-2" title="Subir capa" onClick={() => patch(s.id, { z: s.z + 1 })}>
             ⬆
           </button>
-          <button className="btn btn-ghost px-2" title="Bajar capa" onClick={() => patch(s.id, { z: s.z - 1 })}>
+          <button className="sc-btn btn btn-ghost px-2" title="Bajar capa" onClick={() => patch(s.id, { z: s.z - 1 })}>
             ⬇
           </button>
-          <button className="btn btn-ghost px-2" title="Al fondo" onClick={() => patch(s.id, { z: minZ - 1 })}>
+          <button className="sc-btn btn btn-ghost px-2" title="Al fondo" onClick={() => patch(s.id, { z: minZ - 1 })}>
             ⏬
           </button>
           <label className="flex items-center gap-1 text-xs">
@@ -575,7 +588,7 @@ function Toolbar(props: {
             />
             <span className="w-8 tabular-nums">{s.rot}°</span>
           </label>
-          <select className="input w-auto py-1" value={s.frame || "none"} onChange={(e) => patch(s.id, { frame: e.target.value })}>
+          <select className="sc-input input w-auto py-1" value={s.frame || "none"} onChange={(e) => patch(s.id, { frame: e.target.value })}>
             {FRAMES.map(([f, label]) => (
               <option key={f} value={f}>
                 Marco: {label}
@@ -584,7 +597,7 @@ function Toolbar(props: {
           </select>
           {(s.kind === "text" || s.kind === "marquee" || s.kind === "mood") && (
             <>
-              <select className="input w-auto py-1" value={s.font} onChange={(e) => patch(s.id, { font: e.target.value })}>
+              <select className="sc-input input w-auto py-1" value={s.font} onChange={(e) => patch(s.id, { font: e.target.value })}>
                 {FONTS.map((f) => (
                   <option key={f} value={f}>
                     fuente: {f || "normal"}
@@ -597,74 +610,75 @@ function Toolbar(props: {
               <label className="flex items-center gap-1 text-xs">
                 fondo <input type="color" value={s.bg || "#000000"} onChange={(e) => patch(s.id, { bg: e.target.value })} />
               </label>
-              <button className="btn btn-ghost px-2 text-xs" onClick={() => patch(s.id, { bg: "" })}>
+              <button className="sc-btn btn btn-ghost px-2 text-xs" onClick={() => patch(s.id, { bg: "" })}>
                 sin fondo
               </button>
-              <input type="number" className="input w-16 px-1 py-1" title="tamaño" value={s.size || 18} onChange={(e) => patch(s.id, { size: Number(e.target.value) || 18 })} />
+              <input type="number" className="sc-input input w-16 px-1 py-1" title="tamaño" value={s.size || 18} onChange={(e) => patch(s.id, { size: Number(e.target.value) || 18 })} />
             </>
           )}
-          <button className="btn btn-danger ml-auto px-2" onClick={() => props.remove(s.id)}>
+          <button className="sc-btn btn btn-danger ml-auto px-2" onClick={() => props.remove(s.id)}>
             <Icon name="trash" />
           </button>
           {(s.kind === "text" || s.kind === "marquee" || s.kind === "song" || s.kind === "mood") && (
             <textarea
-              className="input mt-1 w-full"
+              className="sc-input input mt-1 w-full"
               rows={2}
               placeholder={s.kind === "song" ? "Artista – Canción" : "Escribe… (**negrita**, _cursiva_)"}
               value={stripTags(s.content)}
               onChange={(e) => patch(s.id, { content: e.target.value })}
             />
           )}
+          <ItemStyleControls it={s} patch={(p) => patch(s.id, p)} applyAll={(st) => setWall({ ...wall, items: wall.items.map((i) => ({ ...i, style: st })) })} />
         </div>
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-1">
             {(["add", "bg", "friends", "css"] as const).map((t) => (
-              <button key={t} className={`btn px-2 py-1 text-xs ${tab === t ? "btn-accent" : "btn-ghost"}`} onClick={() => setTab(t)}>
+              <button key={t} className={`sc-btn btn px-2 py-1 text-xs ${tab === t ? "btn-accent" : "btn-ghost"}`} onClick={() => setTab(t)}>
                 {{ add: "➕ Añadir", bg: "🎨 Fondo del Muro", friends: "⭐ Top Amigos", css: "⚡ CSS del muro" }[t]}
               </button>
             ))}
             <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-xs">
               <input type="checkbox" checked={props.snap} onChange={(e) => props.setSnap(e.target.checked)} /> Ajustar a cuadrícula
             </label>
-            <button className="btn btn-ghost px-2 py-1 text-xs" onClick={props.clear}>
+            <button className="sc-btn btn btn-ghost px-2 py-1 text-xs" onClick={props.clear}>
               🧹 Limpiar Muro
             </button>
           </div>
           <p className="text-[11px] text-mute">Toca un elemento para moverlo, redimensionarlo (esquina), rotarlo (⟳) o cambiar su capa y marco.</p>
           {tab === "add" && (
             <div className="flex flex-wrap gap-1.5">
-              <button className="btn btn-ghost" onClick={() => props.addItem("identity")}>
+              <button className="sc-btn btn btn-ghost" onClick={() => props.addItem("identity")}>
                 🪪 Identidad
               </button>
-              <button className="btn btn-ghost" onClick={() => props.addMedia("gif")}>
+              <button className="sc-btn btn btn-ghost" onClick={() => props.addMedia("gif")}>
                 🎞️ GIF
               </button>
-              <button className="btn btn-ghost" onClick={() => props.addMedia("image")}>
+              <button className="sc-btn btn btn-ghost" onClick={() => props.addMedia("image")}>
                 <Icon name="camera" className="sc-lead" /> Foto
               </button>
-              <button className="btn btn-ghost" onClick={() => props.addMedia("sticker")}>
+              <button className="sc-btn btn btn-ghost" onClick={() => props.addMedia("sticker")}>
                 <Icon name="star" className="sc-lead" /> Sticker
               </button>
-              <button className="btn btn-ghost" onClick={() => props.addItem("text", "escribe algo ✨")}>
+              <button className="sc-btn btn btn-ghost" onClick={() => props.addItem("text", "escribe algo ✨")}>
                 🔤 Texto
               </button>
-              <button className="btn btn-ghost" onClick={() => props.addItem("marquee", "★ bienvenidos ★")}>
+              <button className="sc-btn btn btn-ghost" onClick={() => props.addItem("marquee", "★ bienvenidos ★")}>
                 〰️ Marquesina
               </button>
-              <button className="btn btn-ghost" onClick={() => props.addItem("song", "Artista – Canción")}>
+              <button className="sc-btn btn btn-ghost" onClick={() => props.addItem("song", "Artista – Canción")}>
                 <Icon name="music" className="sc-lead" /> Canción
               </button>
-              <button className="btn btn-ghost" onClick={() => props.addItem("mood")}>
+              <button className="sc-btn btn btn-ghost" onClick={() => props.addItem("mood")}>
                 😶 Mood
               </button>
-              <button className="btn btn-ghost" onClick={() => props.addItem("counter")}>
+              <button className="sc-btn btn btn-ghost" onClick={() => props.addItem("counter")}>
                 🔢 Contador
               </button>
-              <button className="btn btn-ghost" onClick={() => props.addItem("topfriends")}>
+              <button className="sc-btn btn btn-ghost" onClick={() => props.addItem("topfriends")}>
                 👯 Top Amigos
               </button>
-              <button className="btn btn-ghost" onClick={() => props.addItem("guestbook")}>
+              <button className="sc-btn btn btn-ghost" onClick={() => props.addItem("guestbook")}>
                 <Icon name="book" className="sc-lead" /> Guestbook
               </button>
             </div>
@@ -679,7 +693,7 @@ function Toolbar(props: {
                 return (
                   <button
                     key={id}
-                    className={`btn ${on ? "btn-accent" : "btn-ghost"}`}
+                    className={`sc-btn btn ${on ? "btn-accent" : "btn-ghost"}`}
                     onClick={() =>
                       setWall({ ...wall, top_friends: on ? wall.top_friends.filter((x) => x !== id) : [...wall.top_friends, id].slice(0, 8) })
                     }
@@ -727,7 +741,7 @@ function Guestbook({ data, refresh, compact }: { data: WallData; refresh: () => 
       </div>
       <form onSubmit={sign} className="mb-3 flex gap-1.5">
         <input className="wall-input min-w-0 flex-1" placeholder="Deja tu firma…" value={text} onChange={(e) => setText(e.target.value)} maxLength={600} />
-        <button className="btn btn-accent px-3 py-1 text-xs">Firmar</button>
+        <button className="sc-btn btn btn-accent px-3 py-1 text-xs">Firmar</button>
       </form>
       <ul className="space-y-2">
         {data.guestbook.length === 0 && <li className="text-xs opacity-50">Aún no hay firmas. ¡Sé el primero!</li>}
@@ -795,12 +809,12 @@ function WallCssEditor({ wall, setWall }: { wall: Wall; setWall: (w: Wall) => vo
       />
       {err ? <p className="text-xs text-red-400"><Icon name="warning" className="sc-lead" /> {err}</p> : <p className="text-xs text-mute">✓ Encapsulado en tu muro · vista previa en vivo · se guarda con 💾</p>}
       <div className="flex flex-wrap gap-1.5">
-        <button type="button" className="btn btn-ghost px-2 text-xs" onClick={() => downloadText("squadcore-wall-template.css", wallTemplate())}>
+        <button type="button" className="sc-btn btn btn-ghost px-2 text-xs" onClick={() => downloadText("squadcore-wall-template.css", wallTemplate())}>
           <Icon name="download" className="sc-lead" /> Plantilla CSS del Muro
         </button>
         <button
           type="button"
-          className="btn btn-ghost px-2 text-xs"
+          className="sc-btn btn btn-ghost px-2 text-xs"
           onClick={async () => {
             try {
               const text = await pickCssFile();
@@ -816,11 +830,11 @@ function WallCssEditor({ wall, setWall }: { wall: Wall; setWall: (w: Wall) => vo
           <Icon name="upload" className="sc-lead" /> Importar .css
         </button>
         {draft.trim() && (
-          <button type="button" className="btn btn-ghost px-2 text-xs" onClick={() => downloadText("mi-muro.css", draft)}>
+          <button type="button" className="sc-btn btn btn-ghost px-2 text-xs" onClick={() => downloadText("mi-muro.css", draft)}>
             <Icon name="save" className="sc-lead" /> Descargar
           </button>
         )}
-        <button type="button" className="btn btn-ghost px-2 text-xs" onClick={() => confirm("¿Quitar el CSS de tu muro?") && setDraft("")}>
+        <button type="button" className="sc-btn btn btn-ghost px-2 text-xs" onClick={() => confirm("¿Quitar el CSS de tu muro?") && setDraft("")}>
           <Icon name="sync" className="sc-lead" /> Restaurar por defecto
         </button>
       </div>
@@ -830,7 +844,7 @@ function WallCssEditor({ wall, setWall }: { wall: Wall; setWall: (w: Wall) => vo
 
 // ---------------- 🎨 Fondo del Muro ----------------
 
-function Seg<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
+export function Seg<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
   return (
     <div className="inline-flex flex-wrap rounded-lg border border-line p-0.5">
       {options.map(([v, label]) => (
@@ -842,7 +856,7 @@ function Seg<T extends string>({ value, options, onChange }: { value: T; options
   );
 }
 
-function Slider({ label, value, min, max, step = 1, unit = "", onChange }: { label: string; value: number; min: number; max: number; step?: number; unit?: string; onChange: (v: number) => void }) {
+export function Slider({ label, value, min, max, step = 1, unit = "", onChange }: { label: string; value: number; min: number; max: number; step?: number; unit?: string; onChange: (v: number) => void }) {
   return (
     <label className="flex items-center gap-2 text-xs">
       <span className="w-24 shrink-0 text-mute">{label}</span>
@@ -855,7 +869,7 @@ function Slider({ label, value, min, max, step = 1, unit = "", onChange }: { lab
   );
 }
 
-function ColorField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+export function ColorField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   const hex = /^#[0-9a-f]{6}$/i.test(value) ? value : "#121316";
@@ -863,7 +877,7 @@ function ColorField({ value, onChange }: { value: string; onChange: (v: string) 
     <span className="inline-flex items-center gap-1">
       <input type="color" className="h-7 w-9 cursor-pointer rounded border border-line bg-transparent" value={hex} onChange={(e) => onChange(e.target.value)} />
       <input
-        className="input w-28 px-1.5 py-1 font-mono text-xs"
+        className="sc-input input w-28 px-1.5 py-1 font-mono text-xs"
         value={draft}
         placeholder="#hex / hsl()"
         onChange={(e) => {
@@ -875,7 +889,7 @@ function ColorField({ value, onChange }: { value: string; onChange: (v: string) 
   );
 }
 
-function BackgroundPanel({ bg, set }: { bg: WallBg; set: (b: WallBg) => void }) {
+export function BackgroundPanel({ bg, set }: { bg: WallBg; set: (b: WallBg) => void }) {
   const patch = (p: Partial<WallBg>) => set({ ...bg, ...p });
   const grad = bg.gradient || GRADIENT_PRESETS[0]!.g;
   const setGrad = (g: Partial<typeof grad>) => patch({ kind: "gradient", gradient: { ...grad, ...g } });
@@ -963,7 +977,7 @@ function BackgroundPanel({ bg, set }: { bg: WallBg; set: (b: WallBg) => void }) 
                 </span>
               ))}
               {grad.stops.length < 3 && (
-                <button className="btn btn-ghost px-2 py-1 text-xs" onClick={() => setGrad({ stops: [...grad.stops, "#2a2b30"] })}>
+                <button className="sc-btn btn btn-ghost px-2 py-1 text-xs" onClick={() => setGrad({ stops: [...grad.stops, "#2a2b30"] })}>
                   + parada
                 </button>
               )}
@@ -977,12 +991,12 @@ function BackgroundPanel({ bg, set }: { bg: WallBg; set: (b: WallBg) => void }) 
       <section className="space-y-2 rounded-xl border border-line p-3">
         <h4 className="text-xs font-semibold tracking-wide text-mute uppercase">2 · Imagen o GIF</h4>
         <div className="flex flex-wrap items-center gap-1.5">
-          <button className="btn btn-ghost px-2 py-1 text-xs" onClick={uploadImage}>
+          <button className="sc-btn btn btn-ghost px-2 py-1 text-xs" onClick={uploadImage}>
             <Icon name="upload" className="sc-lead" /> Subir JPG/PNG/WebP/GIF
           </button>
-          <input className="input min-w-0 flex-1 px-2 py-1 text-xs" placeholder="o pega una URL https://…" value={url} onChange={(e) => setUrl(e.target.value)} />
+          <input className="sc-input input min-w-0 flex-1 px-2 py-1 text-xs" placeholder="o pega una URL https://…" value={url} onChange={(e) => setUrl(e.target.value)} />
           <button
-            className="btn btn-ghost px-2 py-1 text-xs"
+            className="sc-btn btn btn-ghost px-2 py-1 text-xs"
             onClick={() => {
               const u = safeHttpsUrl(url);
               if (!u || !u.startsWith("https://")) return toast("Solo URLs https://");
@@ -993,7 +1007,7 @@ function BackgroundPanel({ bg, set }: { bg: WallBg; set: (b: WallBg) => void }) 
             Usar
           </button>
           {bg.image && (
-            <button className="btn btn-ghost px-2 py-1 text-xs" onClick={() => patch({ image: "" })}>
+            <button className="sc-btn btn btn-ghost px-2 py-1 text-xs" onClick={() => patch({ image: "" })}>
               Quitar
             </button>
           )}
@@ -1032,6 +1046,18 @@ function BackgroundPanel({ bg, set }: { bg: WallBg; set: (b: WallBg) => void }) 
         <Slider label="Intensidad" value={Math.round(Math.abs(overlay) * 100)} min={0} max={85} unit="%" onChange={(v) => patch({ overlay: (overlay < 0 ? -v : v) / 100 })} />
         <Slider label="Desenfoque" value={bg.blur || 0} min={0} max={20} unit="px" onChange={(v) => patch({ blur: v })} />
         <Slider label="Saturación" value={bg.saturate || 100} min={50} max={180} unit="%" onChange={(v) => patch({ saturate: v })} />
+        <Slider label="Tono" value={bg.hue || 0} min={-180} max={180} unit="°" onChange={(v) => patch({ hue: v })} />
+        {bg.image && <Slider label="Opacidad imagen" value={Math.round((bg.image_opacity ?? 1) * 100)} min={0} max={100} unit="%" onChange={(v) => patch({ image_opacity: v / 100 })} />}
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="w-24 shrink-0 text-mute">Tinte de color</span>
+          <ColorField value={bg.tint || "#7c3aed"} onChange={(c) => patch({ tint: c, tint_opacity: bg.tint_opacity || 0.25 })} />
+          {bg.tint && (
+            <button className="text-mute hover:text-fg" onClick={() => patch({ tint: "", tint_opacity: 0 })}>
+              quitar
+            </button>
+          )}
+        </div>
+        {bg.tint && <Slider label="Opacidad tinte" value={Math.round((bg.tint_opacity || 0) * 100)} min={0} max={100} unit="%" onChange={(v) => patch({ tint_opacity: v / 100 })} />}
         <Slider label="Ruido analógico" value={Math.round((bg.grain || 0) * 100)} min={0} max={50} unit="%" onChange={(v) => patch({ grain: v / 100 })} />
         <label className="flex items-center gap-2 text-xs">
           <input type="checkbox" checked={!!bg.crt} onChange={(e) => patch({ crt: e.target.checked })} /> Efecto CRT (scanlines + viñeta)
@@ -1040,7 +1066,7 @@ function BackgroundPanel({ bg, set }: { bg: WallBg; set: (b: WallBg) => void }) 
 
       <section className="space-y-2 rounded-xl border border-line p-3">
         <h4 className="text-xs font-semibold tracking-wide text-mute uppercase">4 · Trama superpuesta</h4>
-        <select className="input w-auto py-1 text-xs" value={bg.pattern || "none"} onChange={(e) => patch({ pattern: e.target.value as Pattern, pattern_opacity: bg.pattern_opacity || 0.3 })}>
+        <select className="sc-input input w-auto py-1 text-xs" value={bg.pattern || "none"} onChange={(e) => patch({ pattern: e.target.value as Pattern, pattern_opacity: bg.pattern_opacity || 0.3 })}>
           <option value="none">Ninguna</option>
           <option value="dots">Puntos</option>
           <option value="grid">Cuadrícula técnica</option>
@@ -1053,6 +1079,72 @@ function BackgroundPanel({ bg, set }: { bg: WallBg; set: (b: WallBg) => void }) 
         )}
         <p className="text-[11px] text-mute">Los cambios se ven en vivo en el muro. Pulsa 💾 Guardar para publicarlos.</p>
       </section>
+    </div>
+  );
+}
+
+// ---------------- 🎛️ Ajustes finos de cada elemento ----------------
+
+/** Color + opacidad + desenfoque + tono + borde + sombra para CUALQUIER elemento del muro o del banner. */
+export function ItemStyleControls({ it, patch, applyAll }: { it: WallItem; patch: (p: Partial<WallItem>) => void; applyAll?: (s: ItemStyle | null) => void }) {
+  const [open, setOpen] = useState(false);
+  const st: ItemStyle = it.style || {};
+  const set = (p: Partial<ItemStyle>) => patch({ style: compactStyle({ ...st, ...p }) });
+  const hex = (c: string | undefined, d: string) => (c && /^#[0-9a-f]{6}$/i.test(c) ? c : d);
+  return (
+    <div className="sc-item-style w-full rounded-lg border border-line p-2">
+      <button type="button" className="flex w-full items-center gap-1 text-xs font-semibold text-mute" onClick={() => setOpen(!open)}>
+        🎛️ Ajustes finos (color, opacidad, desenfoque, tono, borde, sombra) <span className="ml-auto">{open ? "▴" : "▾"}</span>
+      </button>
+      {open && (
+        <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+          <label className="flex items-center gap-2 text-xs">
+            <span className="w-24 shrink-0 text-mute">Color texto</span>
+            <input type="color" value={hex(it.color, "#ffffff")} onChange={(e) => patch({ color: e.target.value })} />
+            {it.color && <button className="text-mute" onClick={() => patch({ color: "" })}>✕</button>}
+          </label>
+          <label className="flex items-center gap-2 text-xs">
+            <span className="w-24 shrink-0 text-mute">Color fondo</span>
+            <input type="color" value={hex(it.bg, "#000000")} onChange={(e) => patch({ bg: e.target.value })} />
+            {it.bg && <button className="text-mute" onClick={() => patch({ bg: "" })}>✕</button>}
+          </label>
+          <Slider label="Opacidad" value={Math.round((st.opacity ?? 1) * 100)} min={0} max={100} unit="%" onChange={(v) => set({ opacity: v >= 100 ? undefined : v / 100 })} />
+          <Slider label="Opacidad fondo" value={Math.round((st.bg_opacity ?? 1) * 100)} min={0} max={100} unit="%" onChange={(v) => set({ bg_opacity: v >= 100 ? undefined : v / 100 })} />
+          <Slider label="Desenfoque" value={st.blur || 0} min={0} max={20} unit="px" onChange={(v) => set({ blur: v || undefined })} />
+          <Slider label="Vidrio (fondo)" value={st.backdrop || 0} min={0} max={30} unit="px" onChange={(v) => set({ backdrop: v || undefined })} />
+          <Slider label="Tono" value={st.hue || 0} min={-180} max={180} unit="°" onChange={(v) => set({ hue: v || undefined })} />
+          <Slider label="Saturación" value={st.saturate ?? 100} min={0} max={300} unit="%" onChange={(v) => set({ saturate: v === 100 ? undefined : v })} />
+          <Slider label="Brillo" value={st.brightness ?? 100} min={20} max={200} unit="%" onChange={(v) => set({ brightness: v === 100 ? undefined : v })} />
+          <Slider label="Esquinas" value={st.radius ?? 0} min={0} max={120} unit="px" onChange={(v) => set({ radius: v || undefined })} />
+          <label className="flex items-center gap-2 text-xs">
+            <span className="w-24 shrink-0 text-mute">Borde</span>
+            <input type="color" value={hex(st.border_color, "#ffffff")} onChange={(e) => set({ border_color: e.target.value, border_width: st.border_width || 2 })} />
+            <input type="range" className="min-w-0 flex-1" min={0} max={20} value={st.border_width || 0} onChange={(e) => set({ border_width: Number(e.target.value) || undefined })} />
+            <span className="w-8 tabular-nums">{st.border_width || 0}px</span>
+          </label>
+          <label className="flex items-center gap-2 text-xs">
+            <span className="w-24 shrink-0 text-mute">Sombra</span>
+            <input type="color" value={hex(st.shadow_color, "#000000")} onChange={(e) => set({ shadow_color: e.target.value, shadow_blur: st.shadow_blur || 16 })} />
+            <input type="range" className="min-w-0 flex-1" min={0} max={80} value={st.shadow_blur || 0} onChange={(e) => set({ shadow_blur: Number(e.target.value) || undefined })} />
+            <span className="w-8 tabular-nums">{st.shadow_blur || 0}px</span>
+          </label>
+          <label className="flex items-center gap-2 text-xs">
+            <span className="w-24 shrink-0 text-mute">Brillo de texto</span>
+            <input type="color" value={hex(st.text_shadow, "#000000")} onChange={(e) => set({ text_shadow: e.target.value })} />
+            {st.text_shadow && <button className="text-mute" onClick={() => set({ text_shadow: undefined })}>✕</button>}
+          </label>
+          <div className="flex items-center gap-1.5 sm:col-span-2">
+            <button type="button" className="sc-btn btn btn-ghost px-2 py-1 text-xs" onClick={() => patch({ style: null })}>
+              <Icon name="undo" className="sc-lead" /> Quitar ajustes
+            </button>
+            {applyAll && (
+              <button type="button" className="sc-btn btn btn-ghost px-2 py-1 text-xs" onClick={() => confirm("¿Copiar estos ajustes finos a TODOS los elementos?") && applyAll(it.style || null)}>
+                Copiar a todos
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -28,7 +28,7 @@ export function StatusPicker({ onClose }: { onClose: () => void }) {
     <div ref={ref} className="status-picker absolute left-2 top-14 z-40 w-72 overflow-hidden rounded-xl border border-line bg-panel shadow-2xl">
       <div className="border-b border-line p-2">
         <input
-          className="input w-full py-1.5 text-sm"
+          className="sc-input input w-full py-1.5 text-sm"
           placeholder="💬 ¿Qué estás haciendo? (mensaje de estado)"
           value={text}
           maxLength={120}

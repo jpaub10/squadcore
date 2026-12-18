@@ -69,7 +69,7 @@ export function SoundPanel() {
       </div>
       <div className="flex flex-wrap gap-1.5">
         {SAMPLES.map(([s, label]) => (
-          <button key={s} className="btn btn-ghost px-2 py-1 text-xs" disabled={!p.on} onClick={() => playSfx(s, true)}>
+          <button key={s} className="sc-btn btn btn-ghost px-2 py-1 text-xs" disabled={!p.on} onClick={() => playSfx(s, true)}>
             ▶ {label}
           </button>
         ))}

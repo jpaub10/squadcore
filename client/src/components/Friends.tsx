@@ -4,6 +4,7 @@ import { errMsg, loadFriends, openDm, openWall, toast, useApp } from "../lib/sto
 import { copy } from "../lib/util";
 import { Avatar } from "./Avatar";
 import { activityLine } from "../lib/presence";
+import { openUserMenu } from "./UserCard";
 import { Panel, Section } from "./Panel";
 import { ConnectionPicker, defaultConn, type ConnValue } from "./Connections";
 import { Icon } from "./Icon";
@@ -62,7 +63,7 @@ export default function Friends() {
       <Section title="Tu identificador">
         <div className="flex flex-wrap items-center gap-3">
           <code className="rounded-lg bg-panel2 px-4 py-2 text-2xl font-bold tracking-widest text-accent">{me.friend_code}</code>
-          <button className="btn btn-accent" onClick={async () => (await copy(me.friend_code)) && toast("Código copiado")}>
+          <button className="sc-btn btn btn-accent" onClick={async () => (await copy(me.friend_code)) && toast("Código copiado")}>
             ⧉ Copiar
           </button>
         </div>
@@ -72,8 +73,8 @@ export default function Friends() {
       <Section title="Agregar por código">
         <form className="space-y-2" onSubmit={(e) => (e.preventDefault(), add(code, conn))}>
           <div className="flex gap-2">
-            <input className="input font-mono uppercase" placeholder="SC#XXXX" value={code} onChange={(e) => setCode(e.target.value)} maxLength={8} />
-            <button className="btn btn-accent shrink-0" disabled={busy || code.length < 4}>
+            <input className="sc-input input font-mono uppercase" placeholder="SC#XXXX" value={code} onChange={(e) => setCode(e.target.value)} maxLength={8} />
+            <button className="sc-btn btn btn-accent shrink-0" disabled={busy || code.length < 4}>
               Enviar solicitud
             </button>
           </div>
@@ -102,10 +103,10 @@ export default function Friends() {
                   {r.include_me === false && <span className="block text-xs text-mute">te quiere presentar a sus socios (él/ella no queda conectado)</span>}
                   {!!r.intro_names?.length && <span className="block text-xs text-accent">🤝 también te conectará con: {r.intro_names.join(", ")}</span>}
                 </span>
-                <button className="btn btn-accent" onClick={() => respond(r.id, true)}>
+                <button className="sc-btn btn btn-accent" onClick={() => respond(r.id, true)}>
                   Aceptar
                 </button>
-                <button className="btn btn-ghost" onClick={() => respond(r.id, false)}>
+                <button className="sc-btn btn btn-ghost" onClick={() => respond(r.id, false)}>
                   Rechazar
                 </button>
               </li>
@@ -122,20 +123,22 @@ export default function Friends() {
             if (!u) return null;
             return (
               <li key={id} className="flex items-center gap-3 rounded-md p-1.5 hover:bg-panel2">
-                <Avatar user={u} size={40} dot />
+                <button onClick={(e) => openUserMenu(u.id, e)} title="Foto · Perfil · Muro">
+                  <Avatar user={u} size={40} dot />
+                </button>
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{u.display_name}</div>
                   <div className="truncate text-xs text-mute">
                     @{u.handle} · {u.online && u.activity ? <span className="text-accent">{activityLine(u.activity)}</span> : u.online && u.presence?.text ? u.presence.text : u.mood || u.bio || u.friend_code}
                   </div>
                 </div>
-                <button className="btn btn-accent px-2" onClick={() => openDm(id)} title="Mensaje">
+                <button className="sc-btn btn btn-accent px-2" onClick={() => openDm(id)} title="Mensaje">
                   💬
                 </button>
-                <button className="btn btn-ghost px-2" onClick={() => openWall(id)} title="Ver muro">
+                <button className="sc-btn btn btn-ghost px-2" onClick={() => openWall(id)} title="Ver muro">
                   <Icon name="wall" />
                 </button>
-                <button className="btn btn-ghost px-2" onClick={() => unfriend(id)} title="Quitar">
+                <button className="sc-btn btn btn-ghost px-2" onClick={() => unfriend(id)} title="Quitar">
                   ✕
                 </button>
               </li>
@@ -149,19 +152,21 @@ export default function Friends() {
           <ul className="space-y-1">
             {others.map((u) => (
               <li key={u.id} className="flex items-center gap-3 rounded-md p-1.5">
-                <Avatar user={u} size={36} dot />
+                <button onClick={(e) => openUserMenu(u.id, e)} title="Foto · Perfil · Muro">
+                  <Avatar user={u} size={36} dot />
+                </button>
                 <div className="min-w-0 flex-1">
                   <div className="truncate">{u.display_name}</div>
                   <div className="text-xs text-mute">@{u.handle}</div>
                 </div>
-                <button className="btn btn-ghost px-2" onClick={() => openWall(u.id)}>
+                <button className="sc-btn btn btn-ghost px-2" onClick={() => openWall(u.id)}>
                   <Icon name="wall" />
                 </button>
                 {outgoing.has(u.id) ? (
                   <span className="text-xs text-mute">pendiente…</span>
                 ) : (
                   !friendSet.has(u.id) && (
-                    <button className="btn btn-ghost" onClick={() => add(u.friend_code)}>
+                    <button className="sc-btn btn btn-ghost" onClick={() => add(u.friend_code)}>
                       + Agregar
                     </button>
                   )

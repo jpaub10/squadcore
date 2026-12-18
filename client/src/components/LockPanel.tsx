@@ -18,15 +18,15 @@ export function LockPanel() {
         {has ? (
           <>
             <span className="self-center text-green-400">✅ Tienes tu clave creada</span>
-            <button className="btn btn-ghost" onClick={() => setDlg("change")}>
+            <button className="sc-btn btn btn-ghost" onClick={() => setDlg("change")}>
               Cambiar clave
             </button>
-            <button className="btn btn-ghost" onClick={lockNow}>
+            <button className="sc-btn btn btn-ghost" onClick={lockNow}>
               Cerrar mensajes abiertos
             </button>
           </>
         ) : (
-          <button className="btn btn-primary" onClick={() => setDlg("new")}>
+          <button className="sc-btn btn btn-primary" onClick={() => setDlg("new")}>
             Crear mi clave
           </button>
         )}

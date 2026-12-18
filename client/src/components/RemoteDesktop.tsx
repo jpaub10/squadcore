@@ -83,10 +83,10 @@ export function RemoteLayer() {
             )}
             {inc.kind === "ask" && !canShare() && <p className="text-xs text-red-400">Este dispositivo no puede compartir la pantalla (usa un PC).</p>}
             <div className="flex gap-2">
-              <button className="btn btn-ghost flex-1" onClick={() => void answerRemote(false)}>
+              <button className="sc-btn btn btn-ghost flex-1" onClick={() => void answerRemote(false)}>
                 Rechazar
               </button>
-              <button className="btn btn-primary flex-1" disabled={inc.kind === "ask" && !canShare()} onClick={() => void answerRemote(true, allow).then(() => setAllow(false))}>
+              <button className="sc-btn btn btn-primary flex-1" disabled={inc.kind === "ask" && !canShare()} onClick={() => void answerRemote(true, allow).then(() => setAllow(false))}>
                 {inc.kind === "ask" ? "Compartir pantalla" : "Aceptar"}
               </button>
             </div>
@@ -102,18 +102,18 @@ export function RemoteLayer() {
         </div>
       )}
       {s.session?.role === "host" && (
-        <div className="rd-host-banner fixed inset-x-0 top-0 z-[80] flex flex-wrap items-center justify-center gap-3 bg-red-600 px-3 py-1.5 text-sm text-white shadow-lg">
-          <span className="rec-dot bg-white!" />
+        <div className="rd-host-banner fixed inset-x-0 top-0 z-[80] flex flex-wrap items-center justify-center gap-3 bg-red-600 px-3 py-1.5 text-sm text-onmedia shadow-lg">
+          <span className="rec-dot bg-hilite!" />
           <b>
             {users[s.session.peer]?.display_name || "Alguien"} {s.session.control ? "está CONTROLANDO tu equipo" : "está viendo tu pantalla"}
           </b>
           <span className="text-xs opacity-80">({s.session.state})</span>
           {s.session.control && (
-            <button className="rounded bg-white/20 px-2 py-0.5 hover:bg-white/30" onClick={revokeControl}>
+            <button className="rounded bg-hilite/20 px-2 py-0.5 hover:bg-hilite/30" onClick={revokeControl}>
               Quitar control
             </button>
           )}
-          <button className="rounded bg-white px-2 py-0.5 font-semibold text-red-700" onClick={() => endRemote()}>
+          <button className="rounded bg-hilite px-2 py-0.5 font-semibold text-red-700" onClick={() => endRemote()}>
             Terminar
           </button>
           {canHostControl() && <span className="text-xs opacity-80">Ctrl+Shift+F12 corta al instante</span>}
@@ -158,7 +158,7 @@ function Viewer() {
     sendControl({ t: "k", code: e.code, key: e.key, down });
   };
   return (
-    <div className="fixed inset-0 z-[75] flex flex-col bg-black">
+    <div className="fixed inset-0 z-[75] flex flex-col bg-stage">
       <div className="flex items-center gap-2 bg-panel px-3 py-1.5 text-sm">
         <Icon name="monitor" />
         <b className="truncate">Pantalla de {users[s.peer]?.display_name || "…"}</b>
@@ -168,7 +168,7 @@ function Viewer() {
         </span>
         <span className="flex-1" />
         <button
-          className="btn btn-ghost px-2"
+          className="sc-btn btn btn-ghost px-2"
           title="Pantalla completa"
           onClick={() => {
             const B = (window as any).SCCall;
@@ -180,7 +180,7 @@ function Viewer() {
         >
           <Icon name="frame" />
         </button>
-        <button className="btn bg-red-500 px-3 text-white" onClick={() => endRemote()}>
+        <button className="sc-btn btn bg-red-500 px-3 text-onmedia" onClick={() => endRemote()}>
           Terminar
         </button>
       </div>

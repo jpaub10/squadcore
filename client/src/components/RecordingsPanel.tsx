@@ -43,7 +43,7 @@ export function RecordingsPanel() {
           {canOpenFolder() ? " y en Descargas/SquadCore." : "; pulsa Descargar para tener el archivo."}
         </p>
         {canOpenFolder() && (
-          <button className="btn btn-ghost shrink-0 px-2 text-xs" onClick={() => void openRecordingsFolder()}>
+          <button className="sc-btn btn btn-ghost shrink-0 px-2 text-xs" onClick={() => void openRecordingsFolder()}>
             <Icon name="folder" /> Abrir carpeta
           </button>
         )}
@@ -58,7 +58,7 @@ export function RecordingsPanel() {
             <div className="min-w-0 flex-1">
               {editing === m.id ? (
                 <input
-                  className="input w-full py-1 text-sm"
+                  className="sc-input input w-full py-1 text-sm"
                   autoFocus
                   defaultValue={m.name}
                   maxLength={80}
@@ -98,7 +98,7 @@ export function RecordingsPanel() {
           </div>
           {playing?.id === m.id &&
             (m.mode === "video" ? (
-              <video className="mt-2 max-h-80 w-full rounded-lg bg-black" src={playing.url} controls autoPlay />
+              <video className="mt-2 max-h-80 w-full rounded-lg bg-stage" src={playing.url} controls autoPlay />
             ) : (
               <audio className="mt-2 w-full" src={playing.url} controls autoPlay />
             ))}

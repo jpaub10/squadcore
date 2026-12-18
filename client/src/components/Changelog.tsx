@@ -12,7 +12,7 @@ function inline(s: string): ReactNode[] {
   while ((m = re.exec(s))) {
     if (m.index > last) out.push(s.slice(last, m.index));
     if (m[1]) out.push(<b key={k++}>{m[1]}</b>);
-    else if (m[2]) out.push(<code key={k++} className="rounded bg-black/20 px-1 text-[0.9em]">{m[2]}</code>);
+    else if (m[2]) out.push(<code key={k++} className="rounded bg-shade/20 px-1 text-[0.9em]">{m[2]}</code>);
     else if (m[3]) out.push(<i key={k++}>{m[3]}</i>);
     last = m.index + m[0].length;
   }
@@ -53,7 +53,7 @@ export function ChangelogList({ limit }: { limit?: number }) {
         </Fragment>
       ))}
       {limit && RELEASES.length > limit && (
-        <button className="btn btn-ghost w-full text-sm" onClick={() => setAll(!all)}>
+        <button className="sc-btn btn btn-ghost w-full text-sm" onClick={() => setAll(!all)}>
           {all ? "Ver menos" : `Ver todas las versiones (${RELEASES.length})`}
         </button>
       )}
@@ -78,12 +78,12 @@ export function ChangelogModal() {
   const idx = Math.max(0, RELEASES.findIndex((r) => r.version === open));
   const shown = RELEASES.slice(idx, idx + 3);
   return (
-    <div className="changelog-modal fixed inset-0 z-[90] flex items-end justify-center bg-black/60 p-0 md:items-center md:p-6" onClick={() => setOpen(null)}>
+    <div className="changelog-modal fixed inset-0 z-[90] flex items-end justify-center bg-backdrop/60 p-0 md:items-center md:p-6" onClick={() => setOpen(null)}>
       <div className="safe-bottom flex max-h-[85vh] w-full max-w-lg flex-col rounded-t-2xl border border-line bg-bg shadow-2xl md:rounded-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-2 border-b border-line px-4 py-3">
           <Icon name="sparkles" className="text-accent" />
           <h2 className="flex-1 font-semibold">Novedades de SquadCore</h2>
-          <button className="btn btn-ghost" onClick={() => setOpen(null)} title="Cerrar">
+          <button className="sc-btn btn btn-ghost" onClick={() => setOpen(null)} title="Cerrar">
             <Icon name="close" />
           </button>
         </div>

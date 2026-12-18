@@ -50,7 +50,7 @@ export default function TopNav() {
           );
         })}
       </div>
-      <button className="btn btn-ghost shrink-0 px-2 text-xs" onClick={() => setState({ paletteOpen: true })}>
+      <button className="sc-btn btn btn-ghost shrink-0 px-2 text-xs" onClick={() => setState({ paletteOpen: true })}>
         Ctrl K
       </button>
     </nav>

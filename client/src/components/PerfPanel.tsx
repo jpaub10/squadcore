@@ -46,7 +46,7 @@ export function PerfPanel() {
         <Toggle k="blur" label="Efectos de vidrio (desenfoque)" hint="Bonitos pero caros para la GPU en equipos modestos." />
         <label className="flex items-center gap-2">
           Precargar imágenes que llegan
-          <select className="input w-auto! py-1" value={p.prefetch} onChange={(e) => set({ prefetch: e.target.value as PerfPrefs["prefetch"] })}>
+          <select className="sc-input input w-auto! py-1" value={p.prefetch} onChange={(e) => set({ prefetch: e.target.value as PerfPrefs["prefetch"] })}>
             <option value="always">siempre</option>
             <option value="wifi">solo con Wi-Fi</option>
             <option value="never">al abrirlas</option>
@@ -54,7 +54,7 @@ export function PerfPanel() {
         </label>
         <label className="flex items-center gap-2">
           Calidad de las fotos que envías
-          <select className="input w-auto! py-1" value={p.imgMax} onChange={(e) => set({ imgMax: Number(e.target.value) })}>
+          <select className="sc-input input w-auto! py-1" value={p.imgMax} onChange={(e) => set({ imgMax: Number(e.target.value) })}>
             <option value={2560}>alta (2560 px)</option>
             <option value={1920}>media (1920 px)</option>
             <option value={1280}>liviana (1280 px)</option>
@@ -65,7 +65,7 @@ export function PerfPanel() {
       <div className="flex flex-wrap items-center gap-2 rounded-lg bg-panel2/50 p-2">
         <span className="flex-1 text-xs text-mute">{usage ? `Almacenamiento usado en este dispositivo: ${mb(usage.used)} de ${mb(usage.quota)}` : "Almacenamiento: —"}</span>
         <button
-          className="btn btn-ghost py-1 text-xs"
+          className="sc-btn btn btn-ghost py-1 text-xs"
           onClick={async () => {
             await clearCaches();
             setUsage(await storageUsage());

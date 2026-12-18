@@ -139,7 +139,7 @@ export default function Sidebar() {
         </div>
         {statusOpen && <StatusPicker onClose={() => setStatusOpen(false)} />}
         <span title={connected ? "Conectado" : "Reconectando…"} className={`h-2.5 w-2.5 rounded-full ${connected ? "bg-green-500" : "animate-pulse bg-yellow-500"}`} />
-        <button className="btn btn-ghost px-2 text-xs" onClick={() => setState({ paletteOpen: true })} title="Buscar (Ctrl/⌘+K)">
+        <button className="sc-btn btn btn-ghost px-2 text-xs" onClick={() => setState({ paletteOpen: true })} title="Buscar (Ctrl/⌘+K)">
           ⌘K
         </button>
       </div>
@@ -160,7 +160,7 @@ export default function Sidebar() {
       </nav>
 
       <div className="px-3 py-2">
-        <input className="input" placeholder="Buscar chats…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="sc-input input" placeholder="Buscar chats…" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
 
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto pb-2">

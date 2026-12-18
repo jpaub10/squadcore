@@ -30,7 +30,7 @@ export function CallProfiles({ s }: { s: VoiceSettings }) {
     <div className="space-y-2 rounded-lg border border-line p-2">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="font-medium">Perfil</span>
-        <select className="input w-auto! min-w-0 flex-1 py-1" value={cur && !dirty ? cur.name : ""} onChange={(e) => e.target.value && apply(all.find((p) => p.name === e.target.value)!)}>
+        <select className="sc-input input w-auto! min-w-0 flex-1 py-1" value={cur && !dirty ? cur.name : ""} onChange={(e) => e.target.value && apply(all.find((p) => p.name === e.target.value)!)}>
           {(!cur || dirty) && <option value="">Personalizado (sin guardar)</option>}
           {all.map((p) => (
             <option key={p.name} value={p.name}>
@@ -40,7 +40,7 @@ export function CallProfiles({ s }: { s: VoiceSettings }) {
           ))}
         </select>
         <button
-          className="btn btn-ghost py-1 text-xs"
+          className="sc-btn btn btn-ghost py-1 text-xs"
           title="Guardar los ajustes actuales como perfil"
           onClick={() => {
             const name = prompt("Nombre del perfil", cur && !cur.builtin ? cur.name : "Mi perfil")?.trim().slice(0, 40);
@@ -53,7 +53,7 @@ export function CallProfiles({ s }: { s: VoiceSettings }) {
           <Icon name="save" /> Guardar
         </button>
         {cur && !cur.builtin && (
-          <button className="btn btn-ghost py-1 text-xs text-red-400" onClick={() => confirm(`¿Borrar el perfil "${cur.name}"?`) && save(custom.filter((c) => c.name !== cur.name))}>
+          <button className="sc-btn btn btn-ghost py-1 text-xs text-red-400" onClick={() => confirm(`¿Borrar el perfil "${cur.name}"?`) && save(custom.filter((c) => c.name !== cur.name))}>
             <Icon name="trash" />
           </button>
         )}
@@ -121,7 +121,7 @@ function Sel({ label, v, opts, on }: { label: string; v: string | number; opts: 
   return (
     <label className="flex items-center gap-2 text-xs">
       <span className="w-36 shrink-0">{label}</span>
-      <select className="input w-auto! min-w-0 flex-1 py-1 text-xs" value={v} onChange={(e) => on(e.target.value)}>
+      <select className="sc-input input w-auto! min-w-0 flex-1 py-1 text-xs" value={v} onChange={(e) => on(e.target.value)}>
         {opts.map(([k, l]) => (
           <option key={k} value={k}>
             {l}
@@ -171,7 +171,7 @@ function MicMeter({ gateDb }: { gateDb: number }) {
   const pct = (x: number) => `${Math.min(100, Math.max(0, ((x + 100) / 100) * 100))}%`;
   return (
     <div className="flex items-center gap-2 text-xs">
-      <button className="btn btn-ghost py-1 text-xs" onClick={() => setOn(!on)}>
+      <button className="sc-btn btn btn-ghost py-1 text-xs" onClick={() => setOn(!on)}>
         <Icon name={on ? "stop" : "mic"} /> {on ? "Detener" : "Probar micro"}
       </button>
       <div className="relative h-3 flex-1 overflow-hidden rounded-full bg-panel2">

@@ -12,6 +12,14 @@
   --color-mine: var(--sc-mine);
   --color-theirs: var(--sc-theirs);
   --color-onaccent: var(--sc-onaccent);
+  /* capas sobre fotos/vídeo y velos de los modales (temables; por defecto = los valores de siempre) */
+  --color-backdrop: var(--sc-backdrop);
+  --color-shade: var(--sc-shade);
+  --color-hilite: var(--sc-hilite);
+  --color-stage: var(--sc-stage);
+  --color-onmedia: var(--sc-on-media);
+  --color-tile: var(--sc-tile);
+  --color-danger: var(--sc-danger);
   --font-ui: var(--sc-font);
 }
 
@@ -179,8 +187,8 @@ body {
   background: var(--sc-panel2);
 }
 .btn-danger {
-  background: #c0392b;
-  color: #fff;
+  background: var(--sc-danger);
+  color: var(--sc-on-danger);
 }
 .input {
   @apply w-full rounded-md px-3 py-2 text-sm outline-none;
@@ -745,3 +753,105 @@ body {
 .sc-nofx .chat-aurora, .sc-nofx .chat-doodles { display: none !important; }
 .sc-noblur *, .sc-noblur *::before, .sc-noblur *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 .sc-perf-hud { position: fixed; left: 8px; bottom: 8px; z-index: 9999; pointer-events: none; padding: 3px 8px; border-radius: 6px; background: #000c; color: #7CFC9A; font: 11px/1.4 ui-monospace, monospace; }
+
+/* ───────────── 🎬 Animación al entrar a un chat (Personalizar chat → Animación) ─────────────
+   Variables: --sc-enter-ms, --sc-enter-ease (y --sc-enter-name para keyframes propios).
+   Clases: .sc-enter .sc-enter-<fade|slide|zoom|glitch|blur|typewriter|flash|custom> */
+.sc-enter { animation: var(--sc-enter-name, none) var(--sc-enter-ms, 380ms) var(--sc-enter-ease, ease-out) backwards; }
+.sc-enter-fade { --sc-enter-name: sc-enter-fade; }
+.sc-enter-slide { --sc-enter-name: sc-enter-slide; }
+.sc-enter-zoom { --sc-enter-name: sc-enter-zoom; }
+.sc-enter-glitch { --sc-enter-name: sc-enter-glitch; }
+.sc-enter-blur { --sc-enter-name: sc-enter-blur; }
+.sc-enter-typewriter { --sc-enter-name: sc-enter-type; animation-timing-function: steps(14, end); }
+.sc-enter-flash { --sc-enter-name: sc-enter-flash; }
+@keyframes sc-enter-fade { from { opacity: 0; } }
+@keyframes sc-enter-slide { from { opacity: 0; transform: translateX(28px); } }
+@keyframes sc-enter-zoom { from { opacity: 0; transform: scale(0.92); } 70% { transform: scale(1.012); } }
+@keyframes sc-enter-blur { from { opacity: 0; filter: blur(14px) saturate(1.4); transform: scale(1.02); } }
+@keyframes sc-enter-type { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes sc-enter-flash { from { filter: brightness(1.9) saturate(1.5); } }
+@keyframes sc-enter-glitch {
+  0% { opacity: 0; transform: translate(-6px, 0) skewX(8deg); filter: hue-rotate(90deg) contrast(1.6); clip-path: inset(10% 0 60% 0); }
+  20% { opacity: 1; transform: translate(5px, 0); clip-path: inset(50% 0 20% 0); }
+  40% { transform: translate(-3px, 0) skewX(-4deg); filter: hue-rotate(-60deg); clip-path: inset(0 0 0 0); }
+  60% { transform: translate(2px, 0); filter: none; }
+  100% { transform: none; filter: none; }
+}
+/* capas extra sobre la zona de mensajes (.chat-stage ya es position: relative) */
+.sc-enter-glitch .chat-stage::after,
+.sc-enter-flash .chat-stage::after,
+.sc-enter-typewriter .chat-stage::after {
+  content: ""; position: absolute; inset: 0; z-index: 7; pointer-events: none;
+  animation: var(--sc-enter-ov) var(--sc-enter-ms, 380ms) var(--sc-enter-ease, ease-out) both;
+}
+.sc-enter-glitch .chat-stage::after { --sc-enter-ov: sc-enter-ov-fade; background: repeating-linear-gradient(0deg, rgb(0 0 0 / 0.35) 0 1px, transparent 1px 3px); }
+.sc-enter-flash .chat-stage::after { --sc-enter-ov: sc-enter-ov-fade; background: radial-gradient(circle at 50% 40%, color-mix(in oklab, var(--sc-accent) 55%, transparent), transparent 70%); }
+.sc-enter-typewriter .chat-stage::after { --sc-enter-ov: sc-enter-ov-caret; inset: auto 0 auto 0; top: 0; height: 2px; background: var(--sc-accent); box-shadow: 0 0 10px var(--sc-accent); }
+@keyframes sc-enter-ov-fade { from { opacity: 1; } to { opacity: 0; } }
+@keyframes sc-enter-ov-caret { from { top: 0; opacity: 1; } 99% { opacity: 1; } to { top: 100%; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .sc-enter, .sc-enter .chat-stage::after { animation: none !important; }
+}
+
+/* ───────────── 🧩 Cobertura total: variables globales + clases semánticas estables ─────────────
+   Variables "amigables" (solo lectura: se calculan de las --sc-* del tema; para cambiarlas usa las --sc-*
+   o los alias del JSON). Disponibles en cualquier selector de tu Custom CSS:
+     --bg-app --bg-surface --bg-elevated --bg-chat --accent --accent-2 --on-accent
+     --text-main --text-muted --border --radius --danger --backdrop
+   Clases estables (se añaden a las de siempre, que siguen funcionando):
+     .sc-btn .sc-input .sc-card .sc-modal .sc-menu .sc-menu-item .sc-badge .sc-tab .sc-lightbox
+     .sc-profile-card .sc-profile-banner .sc-user-menu .sc-cropper .sc-theme-colors .sc-enter */
+:root {
+  --sc-backdrop: #000;
+  --sc-shade: #000;
+  --sc-hilite: #fff;
+  --sc-stage: #000;
+  --sc-on-media: #fff;
+  --sc-tile: #171717;
+  --sc-danger: #c0392b;
+  --sc-on-danger: #fff;
+}
+:root,
+body,
+[data-theme] {
+  --bg-app: var(--sc-bg);
+  --bg-surface: var(--sc-panel);
+  --bg-elevated: var(--sc-panel2);
+  --bg-chat: var(--sc-chat-bg);
+  --accent: var(--sc-accent);
+  --accent-2: var(--sc-accent2);
+  --on-accent: var(--sc-onaccent);
+  --text-main: var(--sc-fg);
+  --text-muted: var(--sc-mute);
+  --border: var(--sc-line);
+  --radius: var(--sc-radius);
+  --danger: var(--sc-danger);
+  --backdrop: color-mix(in oklab, var(--sc-backdrop) 50%, transparent);
+}
+/* controles nativos con los colores del tema (antes: desplegables blancos, casillas azules…) */
+:root { color-scheme: dark; }
+[data-theme="paper"] { color-scheme: light; }
+input[type="checkbox"],
+input[type="radio"],
+input[type="range"],
+progress { accent-color: var(--sc-accent); }
+select option,
+select optgroup { background: var(--sc-panel2); color: var(--sc-fg); }
+::selection { background: color-mix(in oklab, var(--sc-accent) 35%, transparent); }
+:focus-visible { outline: 2px solid color-mix(in oklab, var(--sc-accent) 70%, transparent); outline-offset: 2px; }
+.input:focus-visible,
+.composer-input:focus-visible { outline: none; }
+/* barras de desplazamiento (WebKit/Blink; Firefox usa scrollbar-color) */
+* { scrollbar-color: var(--sc-line) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--sc-line); border-radius: 999px; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: var(--sc-mute); background-clip: content-box; }
+::-webkit-scrollbar-corner { background: transparent; }
+/* semánticas */
+.sc-modal { color: var(--sc-fg); }
+.sc-menu { background: var(--sc-panel); border-color: var(--sc-line); }
+.sc-menu-item:hover { background: var(--sc-panel2); }
+.sc-badge { border-radius: 999px; }
+.sc-tab[aria-selected="true"] { background: var(--sc-accent); color: var(--sc-onaccent); }

@@ -41,7 +41,7 @@ export function LockedBubble({ m }: { m: Message }) {
   return (
     <>
       <button className="sc-locked flex items-center gap-2 py-1 text-left" onClick={() => void tryOpen()}>
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/20 text-lg">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-shade/20 text-lg">
           <Icon name="lock" />
         </span>
         <span>
@@ -86,10 +86,10 @@ function UnlockModal({ onClose, onOpen }: { onClose: () => void; onOpen: () => v
           void go();
         }}
       >
-        <input className="input" type="password" autoFocus placeholder="Tu clave de mensajes secretos" value={pin} onChange={(e) => setPin(e.target.value)} />
+        <input className="sc-input input" type="password" autoFocus placeholder="Tu clave de mensajes secretos" value={pin} onChange={(e) => setPin(e.target.value)} />
         {err && <p className="text-xs text-red-400">{err}</p>}
         <p className="text-xs text-mute">Es TU clave (no la de la otra persona). Los mensajes quedan abiertos 5 minutos y se cierran solos al salir de la app.</p>
-        <button className="btn btn-primary w-full" disabled={busy || pin.length < 4}>
+        <button className="sc-btn btn btn-primary w-full" disabled={busy || pin.length < 4}>
           {busy ? "Abriendo…" : "Abrir"}
         </button>
       </form>
@@ -129,11 +129,11 @@ export function LockSetupModal({ onClose, onDone, change }: { onClose: () => voi
             nadie (ni el servidor) puede recuperarla: si la olvidas, no podrás abrir esos mensajes.
           </p>
         )}
-        {change && <input className="input" type="password" placeholder="Clave actual" value={old} onChange={(e) => setOld(e.target.value)} />}
-        <input className="input" type="password" autoFocus placeholder="Nueva clave (mín. 4)" value={pin} onChange={(e) => setPin(e.target.value)} />
-        <input className="input" type="password" placeholder="Repite la clave" value={pin2} onChange={(e) => setPin2(e.target.value)} />
+        {change && <input className="sc-input input" type="password" placeholder="Clave actual" value={old} onChange={(e) => setOld(e.target.value)} />}
+        <input className="sc-input input" type="password" autoFocus placeholder="Nueva clave (mín. 4)" value={pin} onChange={(e) => setPin(e.target.value)} />
+        <input className="sc-input input" type="password" placeholder="Repite la clave" value={pin2} onChange={(e) => setPin2(e.target.value)} />
         {err && <p className="text-xs text-red-400">{err}</p>}
-        <button className="btn btn-primary w-full" disabled={busy || pin.length < 4}>
+        <button className="sc-btn btn btn-primary w-full" disabled={busy || pin.length < 4}>
           {busy ? "Guardando…" : change ? "Cambiar clave" : "Crear clave"}
         </button>
       </form>

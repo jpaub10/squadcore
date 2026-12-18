@@ -61,10 +61,10 @@ export default function Downloads() {
   const android = repo && (
     <Section title={`🤖 Android${mine === "android" ? "  · tu dispositivo" : ""}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <a className="btn btn-accent px-4 py-2.5 text-base" href={`https://github.com/${repo}/releases/latest/download/SquadCore-Android.apk`} rel="noreferrer">
+        <a className="sc-btn btn btn-accent px-4 py-2.5 text-base" href={`https://github.com/${repo}/releases/latest/download/SquadCore-Android.apk`} rel="noreferrer">
           <Icon name="phone" className="sc-lead" /> Descargar para Android (.apk){apk ? <span className="opacity-80"> · {mb(apk.size)}</span> : null}
         </a>
-        <a className="btn btn-ghost" href={releasesPage} target="_blank" rel="noreferrer">
+        <a className="sc-btn btn btn-ghost" href={releasesPage} target="_blank" rel="noreferrer">
           Ver todas las versiones ↗
         </a>
       </div>
@@ -96,10 +96,10 @@ export default function Downloads() {
         </p>
       )}
       {err && (
-        <div className="card p-4 text-sm">
+        <div className="sc-card card p-4 text-sm">
           <p>{err}</p>
           {releasesPage && (
-            <a className="btn btn-ghost mt-2" href={releasesPage} target="_blank" rel="noreferrer">
+            <a className="sc-btn btn btn-ghost mt-2" href={releasesPage} target="_blank" rel="noreferrer">
               Abrir página de Releases en GitHub ↗
             </a>
           )}
@@ -116,7 +116,7 @@ export default function Downloads() {
               ) : (
                 <div className="flex flex-wrap gap-2">
                   {files.map((f) => (
-                    <a key={f.name} href={f.browser_download_url} className={`btn ${p.id === mine ? "btn-accent" : "btn-ghost"}`} rel="noreferrer">
+                    <a key={f.name} href={f.browser_download_url} className={`sc-btn btn ${p.id === mine ? "btn-accent" : "btn-ghost"}`} rel="noreferrer">
                       ⬇ {f.name} <span className="opacity-70">({mb(f.size)})</span>
                     </a>
                   ))}
@@ -181,7 +181,7 @@ function AutoUpdateCard() {
           <p className="text-sm">
             Activa <b>una sola vez</b> la casilla <b>“Permitir de esta fuente”</b> y SquadCore se actualizará sin que tengas que descargar nada.
           </p>
-          <button className="btn btn-accent mt-2" onClick={enableAutoInstall}>
+          <button className="sc-btn btn btn-accent mt-2" onClick={enableAutoInstall}>
             Activar actualizaciones automáticas
           </button>
         </>

@@ -220,6 +220,41 @@ export interface WallItem {
   bg: string;
   content: string;
   size: number;
+  /** 🎛️ ajustes finos opcionales (opacidad, desenfoque, tono, borde, sombra…) */
+  style?: ItemStyle | null;
+}
+
+export interface ItemStyle {
+  opacity?: number;
+  blur?: number;
+  hue?: number;
+  saturate?: number;
+  brightness?: number;
+  backdrop?: number;
+  border_color?: string;
+  border_width?: number;
+  radius?: number;
+  shadow_color?: string;
+  shadow_blur?: number;
+  text_shadow?: string;
+  bg_opacity?: number;
+}
+
+/** "Muro 2": banner del perfil + mini-lienzo + horas de juego públicas. */
+export interface WallProfile {
+  banner?: WallBg | null;
+  banner_items?: WallItem[];
+  banner_h?: number;
+  banner_opacity?: number | null;
+  accent?: string;
+  games?: GameStat[];
+}
+export interface GameStat {
+  name: string;
+  icon?: string;
+  ms: number;
+  last: number;
+  sessions?: { start: number; end: number }[];
 }
 
 export interface Wall {
@@ -231,6 +266,7 @@ export interface Wall {
   top_friends: string[];
   updated_at: number;
   css?: string;
+  profile?: WallProfile | null;
 }
 
 export interface GuestbookEntry {
@@ -264,6 +300,18 @@ export interface Prefs {
   alias?: Record<string, string>;
   /** personalización por chat (sala → ajustes) */
   chat?: Record<string, ChatPrefs>;
+  /** 🎬 animación al entrar a cada chat (sala → animación; "*" = la de todos) */
+  chatTransitions?: Record<string, ChatTransition>;
+}
+
+export type TransitionKind = "none" | "fade" | "slide" | "zoom" | "glitch" | "blur" | "typewriter" | "flash" | "custom";
+export interface ChatTransition {
+  kind: TransitionKind;
+  /** 150–1000 ms */
+  ms?: number;
+  easing?: string;
+  /** keyframes propios (solo con kind = custom): "from {…} to {…}" */
+  custom?: string;
 }
 
 export interface ChatPrefs {

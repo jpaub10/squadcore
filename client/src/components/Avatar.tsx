@@ -11,7 +11,7 @@ export function Avatar({ user, size = 36, dot = false }: { user?: User | null; s
         <img src={mediaUrl(user.avatar_url)} alt="" className="h-full w-full rounded-full object-cover" draggable={false} />
       ) : (
         <div
-          className="flex h-full w-full items-center justify-center rounded-full font-bold text-white"
+          className="flex h-full w-full items-center justify-center rounded-full font-bold text-onmedia"
           style={{ background: hashColor(user?.id || name), fontSize: size * 0.38 }}
         >
           {initials(name)}

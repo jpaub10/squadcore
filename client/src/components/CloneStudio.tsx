@@ -91,14 +91,14 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
           ["Palabras / mensaje", st.avg_words.toFixed(1)],
           ["Emojis", st.emojis.join(" ") || "—"],
         ].map(([k, v]) => (
-          <div key={k} className="card p-2">
+          <div key={k} className="sc-card card p-2">
             <div className="text-[11px] text-mute">{k}</div>
             <div className="truncate font-bold">{v}</div>
           </div>
         ))}
       </div>
       <div className="flex flex-wrap gap-2">
-        <button className="btn btn-accent" disabled={!!learning} onClick={learn}>
+        <button className="sc-btn btn btn-accent" disabled={!!learning} onClick={learn}>
           {withIcon(learning || "📚 Aprender de mis chats")}
         </button>
         <label className="flex items-center gap-2 text-xs">
@@ -110,10 +110,10 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
       <div className="space-y-2 rounded-lg border border-line p-3">
         <b><Icon name="tag" className="sc-lead" /> Etiqueta</b>
         <div className="flex flex-wrap gap-2">
-          <button className={`btn px-3 text-xs ${!ghost ? "btn-accent" : "btn-ghost"}`} onClick={() => onGhost(false)}>
+          <button className={`sc-btn btn px-3 text-xs ${!ghost ? "btn-accent" : "btn-ghost"}`} onClick={() => onGhost(false)}>
             <Icon name="bot" className="sc-lead" /> Etiqueta discreta en cada mensaje
           </button>
-          <button className={`btn px-3 text-xs ${ghost ? "btn-accent" : "btn-ghost"}`} onClick={() => onGhost(true)}>
+          <button className={`sc-btn btn px-3 text-xs ${ghost ? "btn-accent" : "btn-ghost"}`} onClick={() => onGhost(true)}>
             <Icon name="ghost" className="sc-lead" /> Modo fantasma discreto
           </button>
         </div>
@@ -134,7 +134,7 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
               ["gemini", "✨ Gemini Flash (gratis)"],
             ] as [Provider, string][]
           ).map(([id, label]) => (
-            <button key={id} className={`btn px-3 text-xs ${cfg.provider === id ? "btn-accent" : "btn-ghost"}`} onClick={() => update({ provider: id })}>
+            <button key={id} className={`sc-btn btn px-3 text-xs ${cfg.provider === id ? "btn-accent" : "btn-ghost"}`} onClick={() => update({ provider: id })}>
               {label}
             </button>
           ))}
@@ -142,17 +142,17 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
         {cfg.provider !== "local" && (
           <div className="space-y-2">
             <input
-              className="input font-mono text-xs"
+              className="sc-input input font-mono text-xs"
               type="password"
               autoComplete="off"
               placeholder={cfg.provider === "groq" ? "API key de console.groq.com (gsk_…)" : "API key de aistudio.google.com"}
               value={cfg.apiKey}
               onChange={(e) => update({ apiKey: e.target.value.trim() })}
             />
-            <input className="input text-xs" placeholder={`Modelo (por defecto ${DEFAULT_MODEL[cfg.provider]})`} value={cfg.model} onChange={(e) => update({ model: e.target.value })} />
+            <input className="sc-input input text-xs" placeholder={`Modelo (por defecto ${DEFAULT_MODEL[cfg.provider]})`} value={cfg.model} onChange={(e) => update({ model: e.target.value })} />
             <div className="flex items-center gap-2">
               <button
-                className="btn btn-ghost px-3 text-xs"
+                className="sc-btn btn btn-ghost px-3 text-xs"
                 onClick={() =>
                   testProvider()
                     .then((r) => toast(`✅ Funciona: “${r.slice(0, 60)}”`))
@@ -188,7 +188,7 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
                 )}
               </div>
               <input
-                className="input mt-1 text-xs"
+                className="sc-input input mt-1 text-xs"
                 placeholder="Nota de relación / tono (opcional)"
                 value={cfg.notes[p.key] || ""}
                 maxLength={300}
@@ -203,15 +203,15 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
         <b><Icon name="lab" className="sc-lead" /> Simulador de prueba en vivo</b>
         <p className="text-[11px] text-mute">Escribe como si fueras tu amigo en ese chat: verás qué respondería tu gemelo (no se envía nada).</p>
         <div className="flex flex-wrap gap-2">
-          <select className="input w-auto text-xs" value={sim.room} onChange={(e) => setSim({ ...sim, room: e.target.value })}>
+          <select className="sc-input input w-auto text-xs" value={sim.room} onChange={(e) => setSim({ ...sim, room: e.target.value })}>
             {chats.map((r) => (
               <option key={r.id} value={r.id}>
                 {roomTitle(r, users, me.id)}
               </option>
             ))}
           </select>
-          <input className="input min-w-0 flex-1" value={sim.q} onChange={(e) => setSim({ ...sim, q: e.target.value })} onKeyDown={(e) => e.key === "Enter" && simulate()} />
-          <button className="btn btn-accent shrink-0" disabled={sim.busy || !sim.q.trim()} onClick={simulate}>
+          <input className="sc-input input min-w-0 flex-1" value={sim.q} onChange={(e) => setSim({ ...sim, q: e.target.value })} onKeyDown={(e) => e.key === "Enter" && simulate()} />
+          <button className="sc-btn btn btn-accent shrink-0" disabled={sim.busy || !sim.q.trim()} onClick={simulate}>
             {sim.busy ? "Pensando…" : "Probar"}
           </button>
         </div>
@@ -225,7 +225,7 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
       </div>
 
       <button
-        className="btn btn-ghost text-xs"
+        className="sc-btn btn btn-ghost text-xs"
         onClick={async () => {
           if (confirm("¿Borrar todo lo que el gemelo aprendió? (se conservan motor, key y notas)")) {
             await resetClone();

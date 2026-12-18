@@ -1,10 +1,12 @@
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { clean, stripTags } from "../lib/sanitize";
-import { editChat, errMsg, getState, loadMessages, loadUsers, loadReminders, openWall, sendChat, setState, toast, toggleMute, upsertMessage, useApp } from "../lib/store";
+import { editChat, errMsg, getState, loadMessages, loadUsers, loadReminders, sendChat, setState, toast, toggleMute, upsertMessage, useApp } from "../lib/store";
 import { attachmentSrc, openMessage } from "../lib/e2ee";
 import { playSfx } from "../lib/sounds";
 import { ChatCustomize } from "./ChatCustomize";
+import { openUserMenu } from "./UserCard";
+import { kfName, reducedMotion, safeEasing, safeMs, sanitizeKeyframes, transitionFor } from "../lib/chat-transition";
 import { RemoteMenu } from "./RemoteDesktop";
 import { RaffleCardView, RaffleCreate, RaffleResultView } from "./Raffle";
 import { BondBadge, BondView } from "./Bonds";
@@ -55,6 +57,7 @@ function Chat({ room }: { room: Room }) {
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const prevHeight = useRef(0);
+  const enter = useChatEnter(room.id);
 
   const title = roomTitle(room, users, me.id);
   const icon = roomIcon(room, users, me.id);
@@ -227,12 +230,13 @@ function Chat({ room }: { room: Room }) {
   const secLabel = encrypted ? "🔒 Cifrado de extremo a extremo" : "🔓 Se cifrará al enviar el primer mensaje";
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div ref={enter.ref} className={`flex h-full min-h-0 flex-col ${enter.className}`} style={enter.style}>
+      {enter.css && <style>{enter.css}</style>}
       <header className="chat-header flex items-center gap-2 border-b border-line bg-panel px-2 py-2 md:gap-3 md:px-3">
         <button className="text-xl md:hidden" onClick={() => setState({ mobileMain: false })} aria-label="Volver">
           <Icon name="back" />
         </button>
-        <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => other && openWall(other.id)}>
+        <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={(e) => other && openUserMenu(other.id, e)}>
           {other ? (
             <span className={`sc-ring ${other.online ? "on" : ""}`}>
               <Avatar user={other} size={40} dot />
@@ -281,7 +285,7 @@ function Chat({ room }: { room: Room }) {
           {more && (
             <>
               <div className="fixed inset-0 z-30" onClick={() => setMore(false)} />
-              <div className="pop card absolute top-11 right-0 z-40 w-60 overflow-hidden p-1 shadow-2xl">
+              <div className="pop sc-menu sc-card card absolute top-11 right-0 z-40 w-60 overflow-hidden p-1 shadow-2xl">
                 {headerActions.map((a) => (
                   <button
                     key={a.title}
@@ -312,8 +316,8 @@ function Chat({ room }: { room: Room }) {
                   <Icon name="warning" className="sc-lead" /> <b>{u?.display_name}</b> tiene llaves de cifrado nuevas (¿reinstaló o le restablecieron el acceso?). El chat sigue funcionando;
                   compara la huella con él/ella cuando puedas:
                 </span>
-                {u?.keys && <code className="rounded bg-black/20 px-1">{fingerprint(u.keys.x, u.keys.ed)}</code>}
-                <button className="btn btn-ghost px-2 py-0.5 text-xs" onClick={() => trustNewKey(uid).then(() => toast("🔑 Huella confirmada"))}>
+                {u?.keys && <code className="rounded bg-shade/20 px-1">{fingerprint(u.keys.x, u.keys.ed)}</code>}
+                <button className="sc-btn btn btn-ghost px-2 py-0.5 text-xs" onClick={() => trustNewKey(uid).then(() => toast("🔑 Huella confirmada"))}>
                   ✓ Verifiqué la huella
                 </button>
                 <button
@@ -335,7 +339,7 @@ function Chat({ room }: { room: Room }) {
         <div className="flex items-center gap-2 border-b border-line bg-red-500/10 px-3 py-1.5 text-xs">
           <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
           <span><Icon name="offline" className="sc-lead" /> Sin conexión en tiempo real — reconectando… (los mensajes nuevos aparecerán al reconectar)</span>
-          <button className="btn btn-ghost ml-auto px-2 py-0.5 text-xs" onClick={() => socket.reconnectNow()}>
+          <button className="sc-btn btn btn-ghost ml-auto px-2 py-0.5 text-xs" onClick={() => socket.reconnectNow()}>
             Reconectar
           </button>
         </div>
@@ -345,7 +349,7 @@ function Chat({ room }: { room: Room }) {
           <span>
             <Icon name="lock" className="sc-lead" /> Cifrado de extremo a extremo · {keyTrouble} mensaje{keyTrouble === 1 ? "" : "s"} sin llave válida en este dispositivo
           </span>
-          <button className="btn btn-ghost px-2 py-0.5 text-xs" onClick={resync} disabled={resyncing}>
+          <button className="sc-btn btn btn-ghost px-2 py-0.5 text-xs" onClick={resync} disabled={resyncing}>
             {resyncing ? "Sincronizando…" : withIcon("🔄 Re-sincronizar llaves del chat")}
           </button>
           <button className="ml-auto px-1 text-base leading-none opacity-60 hover:opacity-100" title="Cerrar aviso" onClick={ackTrouble}>
@@ -356,14 +360,14 @@ function Chat({ room }: { room: Room }) {
       {groupEdit && <GroupEditor room={room} onClose={() => setGroupEdit(false)} />}
       {search !== null && (
         <div className="flex items-center gap-2 border-b border-line bg-panel px-3 py-2">
-          <input autoFocus className="input" placeholder="Buscar mensajes (se busca en tu dispositivo)…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input autoFocus className="sc-input input" placeholder="Buscar mensajes (se busca en tu dispositivo)…" value={search} onChange={(e) => setSearch(e.target.value)} />
           <span className="shrink-0 text-xs text-mute">{search.trim().length >= 2 ? `${shown.length} resultados` : ""}</span>
           {hasMore && deep !== "done" && (
-            <button className="btn btn-ghost shrink-0 px-2 text-xs" onClick={searchAll} disabled={deep === "loading"} title="Descarga y descifra el historial completo">
+            <button className="sc-btn btn btn-ghost shrink-0 px-2 text-xs" onClick={searchAll} disabled={deep === "loading"} title="Descarga y descifra el historial completo">
               {deep === "loading" ? "Descifrando…" : "Todo el historial"}
             </button>
           )}
-          <button className="btn btn-ghost px-2" onClick={() => setSearch(null)}>
+          <button className="sc-btn btn btn-ghost px-2" onClick={() => setSearch(null)}>
             <Icon name="close" />
           </button>
         </div>
@@ -573,7 +577,7 @@ function MessageRowInner(props: {
   const body = (
     <>
       {m.reply_to && !(m.bot && room.kind === "dm") && (
-        <div className="mb-1 rounded border-l-4 bg-black/15 px-2 py-1 text-xs" style={{ borderColor: hashColor(m.reply_to.author_id) }}>
+        <div className="mb-1 rounded border-l-4 bg-shade/15 px-2 py-1 text-xs" style={{ borderColor: hashColor(m.reply_to.author_id) }}>
           <div className="font-semibold" style={{ color: hashColor(m.reply_to.author_id) }}>
             {users[m.reply_to.author_id]?.display_name || "Usuario"}
           </div>
@@ -684,11 +688,11 @@ function MessageRowInner(props: {
 
   if (style === "discord") {
     return (
-      <div className={`sc-msg msg-row ${mine ? "me" : "other"} group relative flex gap-3 rounded px-2 hover:bg-black/10 ${grouped ? "py-0.5" : "mt-3 py-1"}`} data-mine={mine} data-author={author?.handle} data-bot={m.bot} {...gestureProps}>
+      <div className={`sc-msg msg-row ${mine ? "me" : "other"} group relative flex gap-3 rounded px-2 hover:bg-shade/10 ${grouped ? "py-0.5" : "mt-3 py-1"}`} data-mine={mine} data-author={author?.handle} data-bot={m.bot} {...gestureProps}>
         {actions}
         <div className="w-10 shrink-0">
           {!grouped && (
-            <button onClick={() => author && openWall(author.id)}>
+            <button onClick={(e) => author && openUserMenu(author.id, e)}>
               <Avatar user={author} size={40} />
             </button>
           )}
@@ -733,7 +737,7 @@ function MessageRowInner(props: {
       {avatarCol && (
         <div className="w-6 shrink-0">
           {!props.run || props.run === "run-end" ? (
-            <button onClick={() => author && openWall(author.id)} title={name}>
+            <button onClick={(e) => author && openUserMenu(author.id, e)} title={name}>
               <Avatar user={author} size={24} />
             </button>
           ) : null}
@@ -745,7 +749,7 @@ function MessageRowInner(props: {
           className={`msg-bubble ${style === "capsule" ? "bubble-capsule" : "bubble-whatsapp"} ${mine ? "mine bg-mine" : "theirs bg-theirs"} ${!grouped ? "tail" : ""} ${props.run} ${jumbo ? "jumbo" : ""}`}
         >
           {showName && (
-            <button className="mb-0.5 block text-xs font-semibold" style={{ color: hashColor(m.author_id) }} onClick={() => author && openWall(author.id)}>
+            <button className="mb-0.5 block text-xs font-semibold" style={{ color: hashColor(m.author_id) }} onClick={(e) => author && openUserMenu(author.id, e)}>
               {name}
             </button>
           )}
@@ -792,7 +796,7 @@ function CallCardView({ c, room, meId, users }: { c: CallCard; room: Room; meId:
   const who = room.kind === "group" && !c.missed ? c.participants.map((u) => (u === meId ? "tú" : users[u]?.display_name?.split(" ")[0] || "…")).join(", ") : "";
   return (
     <div className="sc-call-card flex min-w-52 items-center gap-3 py-0.5">
-      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg ${bad ? "bg-red-500/20 text-red-400" : "bg-black/20"}`}>
+      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg ${bad ? "bg-red-500/20 text-red-400" : "bg-shade/20"}`}>
         <Icon name={c.missed ? (mineCall ? "call" : "incoming") : c.video ? "video" : "call"} />
       </span>
       <span className="min-w-0 flex-1">
@@ -826,7 +830,7 @@ function ReminderCardView({ m, mine }: { m: Message; mine: boolean }) {
     }
   }
   return (
-    <div className="mb-1 rounded-lg border border-line bg-black/15 p-2">
+    <div className="mb-1 rounded-lg border border-line bg-shade/15 p-2">
       <div className="text-xs text-mute">
         <Icon name="alarm" className="sc-lead" /> Recordatorio · aviso {c.alert}/{c.of} · {new Date(c.due_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
       </div>
@@ -834,15 +838,15 @@ function ReminderCardView({ m, mine }: { m: Message; mine: boolean }) {
       {c.notes && <div className="text-sm opacity-80">{c.notes}</div>}
       {mine && rem && (
         <div className="mt-2 flex flex-wrap gap-1.5">
-          <button className="btn btn-accent px-2 py-1 text-xs" onClick={() => act("complete")}>
+          <button className="sc-btn btn btn-accent px-2 py-1 text-xs" onClick={() => act("complete")}>
             {done ? withIcon("↺ Reabrir") : <><Icon name="check" className="sc-lead" /> Completado</>}
           </button>
           {!done && (
             <>
-              <button className="btn btn-ghost px-2 py-1 text-xs" onClick={() => act("snooze", { minutes: 10 })}>
+              <button className="sc-btn btn btn-ghost px-2 py-1 text-xs" onClick={() => act("snooze", { minutes: 10 })}>
                 <Icon name="alarm" className="sc-lead" /> 10 min
               </button>
-              <button className="btn btn-ghost px-2 py-1 text-xs" onClick={() => act("snooze", { minutes: 60 })}>
+              <button className="sc-btn btn btn-ghost px-2 py-1 text-xs" onClick={() => act("snooze", { minutes: 60 })}>
                 <Icon name="alarm" className="sc-lead" /> 1 h
               </button>
             </>
@@ -855,7 +859,7 @@ function ReminderCardView({ m, mine }: { m: Message; mine: boolean }) {
 
 function ActionSheet({ m, me, onClose, onEdit }: { m: Message; me: User; room: Room; onClose: () => void; onEdit: (m: Message) => void }) {
   return (
-    <div className="fixed inset-0 z-40 flex items-end bg-black/50" onClick={onClose}>
+    <div className="sc-modal fixed inset-0 z-40 flex items-end bg-backdrop/50" onClick={onClose}>
       <div className="safe-bottom pop w-full rounded-t-2xl bg-panel p-3" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex justify-around text-2xl">
           {QUICK_EMOJIS.map((e) => (
@@ -865,19 +869,19 @@ function ActionSheet({ m, me, onClose, onEdit }: { m: Message; me: User; room: R
           ))}
         </div>
         <div className="grid gap-1">
-          <button className="btn btn-ghost justify-start" onClick={() => (setState({ replyTo: m }), onClose())}>
+          <button className="sc-btn btn btn-ghost justify-start" onClick={() => (setState({ replyTo: m }), onClose())}>
             <Icon name="reply" className="sc-lead" /> Responder
           </button>
-          <button className="btn btn-ghost justify-start" onClick={() => (navigator.clipboard?.writeText(m.raw ?? stripTags(m.text)), toast("Copiado"), onClose())}>
+          <button className="sc-btn btn btn-ghost justify-start" onClick={() => (navigator.clipboard?.writeText(m.raw ?? stripTags(m.text)), toast("Copiado"), onClose())}>
             ⧉ Copiar texto
           </button>
           {m.author_id === me.id && !m.bot && !m.lock && (
-            <button className="btn btn-ghost justify-start" onClick={() => (onEdit(m), onClose())}>
+            <button className="sc-btn btn btn-ghost justify-start" onClick={() => (onEdit(m), onClose())}>
               <Icon name="edit" className="sc-lead" /> Editar
             </button>
           )}
           {(m.author_id === me.id || me.role === "admin") && (
-            <button className="btn btn-ghost justify-start text-red-400" onClick={() => (remove(m), onClose())}>
+            <button className="sc-btn btn btn-ghost justify-start text-red-400" onClick={() => (remove(m), onClose())}>
               <Icon name="trash" className="sc-lead" /> Eliminar
             </button>
           )}
@@ -1129,16 +1133,16 @@ function AttImg({ a, roomId, authorId }: { a: Attachment; roomId: string; author
   }, [err]);
   if (err === "no-peers" || err === "p2p-failed")
     return a.enc?.t ? (
-      <button className="msg-image relative mb-1 block overflow-hidden rounded-md bg-black/20 text-left" style={imgBox(a.width, a.height)} onClick={() => setTries((n) => n + 1)}>
+      <button className="msg-image relative mb-1 block overflow-hidden rounded-md bg-shade/20 text-left" style={imgBox(a.width, a.height)} onClick={() => setTries((n) => n + 1)}>
         <img src={a.enc.t} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover blur-md" />
-        <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/45 p-3 text-center text-[11px] text-white">
+        <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-shade/45 p-3 text-center text-[11px] text-onmedia">
           <Icon name="cloud" />
           {err === "p2p-failed" ? "No se pudo conectar directo con quien la tiene" : "Llegará cuando quien la envió esté conectado"}
           <span className="opacity-70">se reintenta sola · toca para reintentar ya</span>
         </span>
       </button>
     ) : (
-      <button className="mb-1 flex items-center gap-2 rounded-md bg-black/15 px-3 py-2 text-left text-xs" onClick={() => setTries((n) => n + 1)}>
+      <button className="mb-1 flex items-center gap-2 rounded-md bg-shade/15 px-3 py-2 text-left text-xs" onClick={() => setTries((n) => n + 1)}>
         <Icon name="cloud" />
         <span>
           Archivo P2P: llegará cuando un dispositivo que lo tiene esté conectado
@@ -1150,16 +1154,16 @@ function AttImg({ a, roomId, authorId }: { a: Attachment; roomId: string; author
   const box = imgBox(nat?.w || a.width, nat?.h || a.height);
   if (!src)
     return (
-      <div className="msg-image msg-image-loading relative mb-1 overflow-hidden rounded-md bg-black/20" style={box}>
+      <div className="msg-image msg-image-loading relative mb-1 overflow-hidden rounded-md bg-shade/20" style={box}>
         {a.enc?.t && <img src={a.enc.t} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover blur-md" />}
-        <div className="absolute inset-0 animate-pulse bg-black/20" />
-        <div className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-gradient-to-t from-black/60 to-transparent px-2 pt-4 pb-1.5 text-[10px] text-white">
+        <div className="absolute inset-0 animate-pulse bg-shade/20" />
+        <div className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-gradient-to-t from-shade/60 to-transparent px-2 pt-4 pb-1.5 text-[10px] text-onmedia">
           <span className="truncate">
             {status === "buscando" ? "P2P · buscando…" : status === "conectando" ? "P2P · conectando…" : status === "recibiendo" ? `P2P · ${Math.round((pct ?? 0) * 100)}%` : status === "respaldo" ? "📬 buzón cifrado" : ""}
           </span>
         </div>
         {status === "recibiendo" && pct != null && (
-          <div className="absolute inset-x-0 bottom-0 h-0.5 bg-white/20">
+          <div className="absolute inset-x-0 bottom-0 h-0.5 bg-hilite/20">
             <div className="h-full bg-[var(--accent,#00a884)] transition-[width] duration-150" style={{ width: `${Math.round(pct * 100)}%` }} />
           </div>
         )}
@@ -1167,7 +1171,7 @@ function AttImg({ a, roomId, authorId }: { a: Attachment; roomId: string; author
     );
   return (
     <>
-      <button type="button" className="msg-image mb-1 block overflow-hidden rounded-md bg-black/10" style={box} onClick={() => setView(true)} title="Ver imagen">
+      <button type="button" className="msg-image mb-1 block overflow-hidden rounded-md bg-shade/10" style={box} onClick={() => setView(true)} title="Ver imagen">
         <img
           src={src}
           alt=""
@@ -1205,16 +1209,16 @@ function ImageViewer({ src, onClose }: { src: string; onClose: () => void }) {
     return () => window.removeEventListener("keydown", k);
   }, [onClose]);
   return (
-    <div className="image-viewer fixed inset-0 z-[80] flex flex-col bg-black/95" onClick={onClose}>
+    <div className="image-viewer fixed inset-0 z-[80] flex flex-col bg-backdrop/95" onClick={onClose}>
       <div className="safe-top flex items-center justify-end gap-2 p-2" onClick={(e) => e.stopPropagation()}>
-        <a href={src} download={`squadcore-${Date.now()}`} className="btn btn-ghost text-white" title="Descargar">
+        <a href={src} download={`squadcore-${Date.now()}`} className="sc-btn btn btn-ghost text-onmedia" title="Descargar">
           <Icon name="download" />
         </a>
-        <button className="btn btn-ghost text-white" onClick={() => setZoom(!zoom)} title={zoom ? "Ajustar a la pantalla" : "Tamaño real"}>
+        <button className="sc-btn btn btn-ghost text-onmedia" onClick={() => setZoom(!zoom)} title={zoom ? "Ajustar a la pantalla" : "Tamaño real"}>
           <Icon name={zoom ? "close" : "search"} className={zoom ? "hidden" : ""} />
           {zoom ? "Ajustar" : ""}
         </button>
-        <button className="btn btn-ghost text-white" onClick={onClose} title="Cerrar">
+        <button className="sc-btn btn btn-ghost text-onmedia" onClick={onClose} title="Cerrar">
           <Icon name="close" />
         </button>
       </div>
@@ -1266,4 +1270,37 @@ function dismissKeyAlert(uid: string, fp: string) {
   } catch {
     /* sin almacenamiento */
   }
+}
+
+/** 🎬 Animación de entrada del chat (al abrirlo; "Probar" la repite con el evento sc-enter-replay). */
+function useChatEnter(roomId: string) {
+  const t = useApp((s) => transitionFor(s.prefs, roomId));
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const replay = () => {
+      const el = ref.current;
+      if (!el) return;
+      el.classList.remove("sc-enter");
+      void el.offsetWidth; // reinicia la animación
+      el.classList.add("sc-enter");
+    };
+    window.addEventListener("sc-enter-replay", replay);
+    return () => window.removeEventListener("sc-enter-replay", replay);
+  }, []);
+  return useMemo(() => {
+    if (!t || reducedMotion()) return { ref, className: "", style: undefined, css: "" };
+    let css = "";
+    let name = "";
+    if (t.kind === "custom") {
+      try {
+        const body = sanitizeKeyframes(t.custom || "");
+        name = kfName(body);
+        css = `@keyframes ${name} { ${body} }`;
+      } catch {
+        return { ref, className: "", style: undefined, css: "" };
+      }
+    }
+    const style = { "--sc-enter-ms": `${safeMs(t.ms)}ms`, "--sc-enter-ease": safeEasing(t.easing), ...(name ? { "--sc-enter-name": name } : {}) } as React.CSSProperties;
+    return { ref, className: `sc-enter sc-enter-${t.kind}`, style, css };
+  }, [t]);
 }

@@ -124,7 +124,7 @@ export function ConnectionPicker(props: {
 
       {(v.mode === "partners" || v.mode === "custom") && props.allowRestrict !== false && (
         <input
-          className="input text-xs"
+          className="sc-input input text-xs"
           placeholder="Grupo puente privado (opcional): nombre, p. ej. proyecto-x"
           value={v.bridge}
           onChange={(e) => set({ bridge: e.target.value })}
@@ -200,14 +200,14 @@ export function GroupEditor({ room, onClose }: { room?: Room; onClose: () => voi
 
   const canEdit = !room || isAdmin || room.owner === me.id;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
-      <div className="modal-card card pop w-full max-w-lg space-y-3 p-4" onClick={(e) => e.stopPropagation()}>
+    <div className="sc-modal fixed inset-0 z-50 flex items-center justify-center bg-backdrop/50 p-4" onClick={onClose}>
+      <div className="modal-card sc-card card pop w-full max-w-lg space-y-3 p-4" onClick={(e) => e.stopPropagation()}>
         <h2 className="text-lg font-bold">{room ? `Grupo #${room.name}` : "🔒 Nuevo grupo privado"}</h2>
         <div className="grid grid-cols-[70px_1fr] gap-2">
-          <input className="input text-center" value={icon} onChange={(e) => setIcon(e.target.value)} maxLength={8} disabled={!canEdit} />
-          <input className="input" placeholder="nombre-del-grupo" value={name} onChange={(e) => setName(e.target.value)} maxLength={30} disabled={!canEdit} />
+          <input className="sc-input input text-center" value={icon} onChange={(e) => setIcon(e.target.value)} maxLength={8} disabled={!canEdit} />
+          <input className="sc-input input" placeholder="nombre-del-grupo" value={name} onChange={(e) => setName(e.target.value)} maxLength={30} disabled={!canEdit} />
         </div>
-        <input className="input" placeholder="Tema (opcional)" value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={120} disabled={!canEdit} />
+        <input className="sc-input input" placeholder="Tema (opcional)" value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={120} disabled={!canEdit} />
         {!room && (
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={voice} onChange={(e) => setVoice(e.target.checked)} />
@@ -241,15 +241,15 @@ export function GroupEditor({ room, onClose }: { room?: Room; onClose: () => voi
         <p className="text-[11px] text-mute"><Icon name="key" className="sc-lead" /> Cifrado E2EE: la llave del grupo solo se envuelve para los incluidos; si quitas a alguien, rota automáticamente.</p>
         <div className="flex flex-wrap justify-end gap-2">
           {room?.private && (
-            <button className="btn btn-danger mr-auto" onClick={leave}>
+            <button className="sc-btn btn btn-danger mr-auto" onClick={leave}>
               Salir del grupo
             </button>
           )}
-          <button className="btn btn-ghost" onClick={onClose}>
+          <button className="sc-btn btn btn-ghost" onClick={onClose}>
             Cancelar
           </button>
           {canEdit && (
-            <button className="btn btn-accent" disabled={busy || !name.trim() || members.length < 2} onClick={save}>
+            <button className="sc-btn btn btn-accent" disabled={busy || !name.trim() || members.length < 2} onClick={save}>
               {room ? "Guardar" : "Crear grupo"}
             </button>
           )}
@@ -387,7 +387,7 @@ export function AdminMatrix() {
       <div>
         <div className="mb-1 flex items-center justify-between">
           <b className="text-sm">Grupos</b>
-          <button className="btn btn-ghost px-2 text-xs" onClick={() => setBridge({ name: "", members: [] })}>
+          <button className="sc-btn btn btn-ghost px-2 text-xs" onClick={() => setBridge({ name: "", members: [] })}>
             <Icon name="bridge" className="sc-lead" /> Nuevo grupo puente (sin mí)
           </button>
         </div>
@@ -439,10 +439,10 @@ function MemberPicker(props: {
 }) {
   const [m, setM] = useState<string[]>(props.initial);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={props.onCancel}>
-      <div className="modal-card card pop w-full max-w-md space-y-3 p-4" onClick={(e) => e.stopPropagation()}>
+    <div className="sc-modal fixed inset-0 z-50 flex items-center justify-center bg-backdrop/50 p-4" onClick={props.onCancel}>
+      <div className="modal-card sc-card card pop w-full max-w-md space-y-3 p-4" onClick={(e) => e.stopPropagation()}>
         <h3 className="font-bold">{props.title}</h3>
-        {props.onName && <input className="input" placeholder="nombre-del-grupo" value={props.nameField} onChange={(e) => props.onName!(e.target.value)} maxLength={30} />}
+        {props.onName && <input className="sc-input input" placeholder="nombre-del-grupo" value={props.nameField} onChange={(e) => props.onName!(e.target.value)} maxLength={30} />}
         <div className="max-h-72 space-y-1 overflow-y-auto">
           {props.people.map((p) => (
             <label key={p.id} className="flex items-center gap-2 rounded px-2 py-1 hover:bg-panel2">
@@ -453,10 +453,10 @@ function MemberPicker(props: {
           ))}
         </div>
         <div className="flex justify-end gap-2">
-          <button className="btn btn-ghost" onClick={props.onCancel}>
+          <button className="sc-btn btn btn-ghost" onClick={props.onCancel}>
             Cancelar
           </button>
-          <button className="btn btn-accent" disabled={m.length < 2 || (props.onName && !props.nameField?.trim())} onClick={() => props.onSave(m)}>
+          <button className="sc-btn btn btn-accent" disabled={m.length < 2 || (props.onName && !props.nameField?.trim())} onClick={() => props.onSave(m)}>
             Guardar
           </button>
         </div>

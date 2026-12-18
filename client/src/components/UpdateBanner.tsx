@@ -50,7 +50,7 @@ export function UpdateBanner() {
       {n.kind === "android-dl" && (
         <span className="flex items-center gap-2">
           Descargando v{n.version}… {n.pct ?? 0}%
-          <span className="h-1 w-16 overflow-hidden rounded bg-black/30">
+          <span className="h-1 w-16 overflow-hidden rounded bg-shade/30">
             <span className="block h-full bg-[var(--accent,#00a884)]" style={{ width: `${n.pct ?? 0}%` }} />
           </span>
         </span>

@@ -32,7 +32,7 @@ export function NotifyPrompt() {
           <div className="mt-2 flex gap-2">
             {!ios && (
               <button
-                className="btn btn-accent px-3 py-1 text-xs"
+                className="sc-btn btn btn-accent px-3 py-1 text-xs"
                 disabled={busy}
                 onClick={async () => {
                   setBusy(true);
@@ -46,7 +46,7 @@ export function NotifyPrompt() {
               </button>
             )}
             <button
-              className="btn btn-ghost px-3 py-1 text-xs"
+              className="sc-btn btn btn-ghost px-3 py-1 text-xs"
               onClick={() => {
                 localStorage.setItem("sc_notif_prompt", ios ? "ios" : "no");
                 setShow(false);

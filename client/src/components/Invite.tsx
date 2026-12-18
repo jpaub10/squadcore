@@ -59,7 +59,7 @@ export default function Invite({ token }: { token: string }) {
 
   return (
     <div className="app-h flex items-center justify-center overflow-y-auto bg-bg p-4">
-      <form onSubmit={submit} className="card pop w-full max-w-md space-y-4 p-6">
+      <form onSubmit={submit} className="sc-card card pop w-full max-w-md space-y-4 p-6">
         <div className="flex flex-col items-center gap-2">
           <Logo />
           <h1 className="text-xl font-bold">{info?.reset ? "Restablecer acceso" : "Bienvenid@ al squad"}</h1>
@@ -74,31 +74,31 @@ export default function Invite({ token }: { token: string }) {
               <span className="text-xs text-mute">Handle (para iniciar sesión)</span>
               <div className="flex items-center gap-1">
                 <span className="text-mute">@</span>
-                <input className="input" value={handle} onChange={(e) => setHandle(e.target.value.toLowerCase())} pattern="[a-z0-9_.]{3,20}" required autoCapitalize="none" />
+                <input className="sc-input input" value={handle} onChange={(e) => setHandle(e.target.value.toLowerCase())} pattern="[a-z0-9_.]{3,20}" required autoCapitalize="none" />
               </div>
             </label>
             <label className="block space-y-1">
               <span className="text-xs text-mute">Nombre visible</span>
-              <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} />
+              <input className="sc-input input" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} />
             </label>
             <label className="block space-y-1">
               <span className="text-xs text-mute">Bio (opcional)</span>
-              <input className="input" value={bio} onChange={(e) => setBio(e.target.value)} maxLength={300} />
+              <input className="sc-input input" value={bio} onChange={(e) => setBio(e.target.value)} maxLength={300} />
             </label>
             <div className="grid grid-cols-2 gap-2">
-              <input className="input" type="password" placeholder="Contraseña (8+)" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} minLength={8} required />
-              <input className="input" type="password" placeholder="Repetir" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} minLength={8} required />
+              <input className="sc-input input" type="password" placeholder="Contraseña (8+)" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} minLength={8} required />
+              <input className="sc-input input" type="password" placeholder="Repetir" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} minLength={8} required />
             </div>
           </>
         )}
         {err && <p className="rounded bg-red-500/15 p-2 text-sm text-red-400">{err}</p>}
         {info && (
-          <button className="btn btn-accent w-full py-2.5" disabled={busy}>
+          <button className="sc-btn btn btn-accent w-full py-2.5" disabled={busy}>
             {busy ? "Creando…" : "Entrar a SquadCore"}
           </button>
         )}
         {!info && err && (
-          <a href="/" className="btn btn-ghost w-full">
+          <a href="/" className="sc-btn btn btn-ghost w-full">
             Ir al inicio
           </a>
         )}
