@@ -13,7 +13,7 @@
 // - El perfil (y la API key) se guardan cifrados con tu llave personal E2EE.
 import { openPersonal, sealPersonal } from "../crypto/messages";
 import { api } from "./api";
-import { TwinEngine, type Pair, type Reply } from "./twin-engine";
+import { TwinEngine, deaccent, intents, type Pair, type Reply } from "./twin-engine";
 
 // ---------------- modelo ----------------
 
@@ -32,9 +32,24 @@ interface Style {
   chain: Record<string, Record<string, number>>;
   samples: string[]; // mis últimos mensajes en este chat (few-shot)
   pairs: [string, string][]; // (legado v1/v2: se migra al motor)
+  // ---- v3 (opcionales: los perfiles viejos siguen sirviendo) ----
+  /** n-gramas de 1 a 3 palabras sin stopwords: muletillas, vocativos, jerga */
+  grams?: Record<string, number>;
+  /** mensajes con tildes / mensajes con ≥3 palabras */
+  acc?: number;
+  accN?: number;
+  /** preguntas con ¿ / preguntas */
+  invQ?: number;
+  qN?: number;
+  /** mensajes con letras estiradas (siii, nooo) */
+  stretch?: number;
+  /** mensajes enviados justo después de otro tuyo (ráfaga de mensajitos) */
+  burst?: number;
+  /** nº de palabras de los últimos mensajes (rango típico) */
+  lens?: number[];
 }
 
-export type Provider = "local" | "groq" | "gemini";
+export type Provider = "local" | "groq" | "gemini" | "openrouter";
 
 export interface CloneSettings {
   provider: Provider;
@@ -44,6 +59,8 @@ export interface CloneSettings {
   notes: Record<string, string>;
   /** responder también en salas de grupo cuando te mencionan */
   groups: boolean;
+  /** con el modo fantasma: TÚ sigues viendo la 🤖 en lo que contestó el clon (los demás no) */
+  selfTag?: boolean;
 }
 
 interface ProfileV2 {
@@ -53,6 +70,8 @@ interface ProfileV2 {
   settings: CloneSettings;
   /** memoria del motor local: (me escribieron → respondí) */
   pairs?: Pair[];
+  /** anti-repetición: últimas 10 respuestas del gemelo por chat */
+  sent?: Record<string, string[]>;
 }
 
 const newStyle = (): Style => ({
@@ -77,6 +96,7 @@ const empty = (): ProfileV2 => ({ v: 2, global: newStyle(), peers: {}, settings:
 export const DEFAULT_MODEL: Record<Exclude<Provider, "local">, string> = {
   groq: "llama-3.3-70b-versatile",
   gemini: "gemini-flash-latest",
+  openrouter: "meta-llama/llama-3.3-70b-instruct:free",
 };
 
 const STOP = new Set(
@@ -199,12 +219,13 @@ function scheduleSave(ms = 15_000) {
 
 // ---------------- aprendizaje ----------------
 
-function learnInto(s: Style, text: string) {
+function learnInto(s: Style, text: string, burst = false) {
   const t = text.trim();
   const toks = tokenize(t);
   if (!toks.length) return;
   s.n++;
   s.words += toks.length;
+  learnDeep(s, t, toks, burst);
   const letters = [...t].filter((c) => /\p{L}/u.test(c));
   if (letters.length) {
     const lower = letters.filter((c) => c === c.toLowerCase()).length / letters.length;
@@ -234,7 +255,150 @@ function learnInto(s: Style, text: string) {
     for (const k of Object.keys(s.chain)) if (!keep.has(k)) delete s.chain[k];
   }
   s.samples.push(t.slice(0, 280));
-  if (s.samples.length > 40) s.samples.splice(0, s.samples.length - 40);
+  if (s.samples.length > 60) s.samples.splice(0, s.samples.length - 60);
+}
+
+/** v3: muletillas (n-gramas), ortografía real, ritmo y longitud. */
+function learnDeep(s: Style, t: string, toks: string[], burst: boolean) {
+  const low = toks.map((x) => x.toLowerCase()).filter((w) => !/^\p{Extended_Pictographic}+$/u.test(w));
+  const g = (s.grams ||= {});
+  for (let n = 1; n <= 3; n++)
+    for (let i = 0; i + n <= low.length; i++) {
+      const gram = low.slice(i, i + n);
+      // fuera n-gramas hechos solo de palabras vacías ("de la", "que") o de números
+      if (gram.every((w) => STOP.has(w) || /^\d+$/.test(w)) || gram.some((w) => w.length > 18)) continue;
+      bump(g, gram.join(" "), n === 1 ? 1 : 1.2);
+    }
+  s.grams = prune(g, 160);
+  if (toks.length >= 3) {
+    s.accN = (s.accN || 0) + 1;
+    if (/[áéíóúÁÉÍÓÚ]/.test(t)) s.acc = (s.acc || 0) + 1;
+  }
+  if (t.includes("?")) {
+    s.qN = (s.qN || 0) + 1;
+    if (t.includes("¿")) s.invQ = (s.invQ || 0) + 1;
+  }
+  if (/(\p{L})\1{2,}/u.test(t)) s.stretch = (s.stretch || 0) + 1;
+  if (burst) s.burst = (s.burst || 0) + 1;
+  (s.lens ||= []).push(toks.length);
+  if (s.lens.length > 80) s.lens.splice(0, s.lens.length - 80);
+}
+
+// ---------------- 1. StyleProfile: lo que el gemelo sabe de cómo escribes en un chat ----------------
+
+export interface StyleProfile {
+  messages: number;
+  /** mezcla con tu estilo general porque el chat tiene pocos mensajes */
+  blended: boolean;
+  avgWords: number;
+  minWords: number;
+  maxWords: number;
+  lowercase: number;
+  /** 0..1: qué tanto usas tildes */
+  accents: number;
+  /** 0..1 de tus preguntas abren con ¿ (null = sin datos) */
+  invertedQ: number | null;
+  stretch: number;
+  /** 0..1: tendencia a mandar varios mensajitos seguidos */
+  burst: number;
+  fillers: string[];
+  openers: string[];
+  closers: string[];
+  laughs: string[];
+  emojis: string[];
+  samples: string[];
+}
+
+const pct = (arr: number[], p: number) => {
+  if (!arr.length) return 0;
+  const a = [...arr].sort((x, y) => x - y);
+  return a[Math.min(a.length - 1, Math.floor((a.length - 1) * p))]!;
+};
+const ratio = (a = 0, b = 0) => (b ? a / b : 0);
+
+function rawProfile(s: Style) {
+  return {
+    n: s.n,
+    avg: s.n ? s.words / s.n : 0,
+    min: pct(s.lens || [], 0.1),
+    max: pct(s.lens || [], 0.9),
+    lower: s.lower,
+    acc: ratio(s.acc, s.accN),
+    invQ: s.qN ? ratio(s.invQ, s.qN) : null,
+    stretch: ratio(s.stretch, s.n),
+    burst: ratio(s.burst, s.n),
+  };
+}
+
+/** Muletillas: n-gramas frecuentes, sin repetir los contenidos en otro igual de frecuente. */
+function fillersOf(s: Style, n = 10): string[] {
+  const g = Object.entries(s.grams || {}).filter(([, c]) => c >= 2.4);
+  g.sort((a, b) => b[1] - a[1] || b[0].length - a[0].length);
+  const out: [string, number][] = [];
+  for (const [k, c] of g) {
+    if (out.some(([o, oc]) => (o.includes(k) || k.includes(o)) && Math.abs(oc - c) <= Math.max(1, c * 0.25))) continue;
+    out.push([k, c]);
+    if (out.length >= n) break;
+  }
+  return out.map(([k]) => k);
+}
+
+/** Los mensajes más representativos (largo típico + tus muletillas/risas/emojis), en orden. */
+function representative(samples: string[], st: { avg: number }, marks: string[], n: number): string[] {
+  const scored = samples.map((t, i) => {
+    const w = tokenize(t).length;
+    const low = t.toLowerCase();
+    const hits = marks.filter((m) => m && low.includes(m)).length;
+    return { i, t, s: -Math.abs(w - st.avg) / Math.max(2, st.avg) + hits * 0.6 + i / samples.length / 2 };
+  });
+  return scored
+    .sort((a, b) => b.s - a.s)
+    .slice(0, n)
+    .sort((a, b) => a.i - b.i)
+    .map((x) => x.t);
+}
+
+/** Perfil de estilo de un chat; con menos de 15 mensajes se mezcla con tu perfil general. */
+export function styleProfile(peer: string): StyleProfile {
+  const g = profile.global;
+  const p = profile.peers[peer];
+  const w = p ? Math.min(1, p.n / 15) : 0;
+  const a = rawProfile(g);
+  const b = p ? rawProfile(p) : a;
+  const mix = (x: number, y: number) => y * w + x * (1 - w);
+  const merge = (pick: (s: Style) => string[], n: number) => [...new Set([...(p ? pick(p) : []), ...(w < 1 ? pick(g) : [])])].slice(0, n);
+  const fillers = merge((s) => fillersOf(s), 10);
+  const laughs = merge((s) => top(s.laughs, 3), 3);
+  const emojis = merge((s) => top(s.emojis, 10), 10);
+  const avg = mix(a.avg, b.avg);
+  const pool = [...(p?.samples || []), ...(w < 1 ? g.samples.filter((x) => !p?.samples.includes(x)) : [])];
+  return {
+    messages: p?.n || 0,
+    blended: w < 1,
+    avgWords: avg,
+    minWords: Math.max(1, Math.round(mix(a.min, b.min))),
+    maxWords: Math.max(2, Math.round(mix(a.max, b.max))),
+    lowercase: mix(a.lower, b.lower),
+    accents: mix(a.acc, b.acc),
+    invertedQ: b.invQ === null ? a.invQ : a.invQ === null ? b.invQ : mix(a.invQ, b.invQ),
+    stretch: mix(a.stretch, b.stretch),
+    burst: mix(a.burst, b.burst),
+    fillers,
+    openers: merge((s) => top(s.openers, 5, 2).filter((k) => !STOP.has(k)), 5),
+    closers: merge((s) => top(s.closers, 4, 2).filter((k) => !STOP.has(k)), 4),
+    laughs,
+    emojis,
+    samples: representative(pool, { avg }, [...fillers, ...laughs, ...emojis], 25),
+  };
+}
+
+/** Ajusta un texto generado a tu ortografía real (minúsculas, tildes, ¿¡) sin tocar el contenido. */
+export function styleize(text: string, st: StyleProfile): string {
+  let t = text;
+  if (st.lowercase > 0.85) t = t.toLowerCase();
+  if (st.accents < 0.15) t = t.normalize("NFD").replace(/[\u0300-\u036f]/g, (c, i, all) => (c === "\u0303" && /n/i.test(all[i - 1] || "") ? c : "")).normalize("NFC");
+  if (st.invertedQ !== null && st.invertedQ < 0.2) t = t.replace(/[¿¡]/g, "");
+  return t;
 }
 
 /**
@@ -242,25 +406,25 @@ function learnInto(s: Style, text: string) {
  * `prompt` = lo último que te escribieron antes (para aprender cómo respondes); `ctx` = el mensaje
  * anterior a ese (contexto).
  */
-export function learn(text: string, peer?: string, prompt?: string, ctx?: string) {
+export function learn(text: string, peer?: string, prompt?: string, ctx?: string, burst = false) {
   const t = text.trim();
   if (!loaded || !t || t.length > 2000 || t.startsWith("/")) return;
-  learnInto(profile.global, t);
+  learnInto(profile.global, t, burst);
   if (peer) {
-    learnInto((profile.peers[peer] ||= newStyle()), t);
+    learnInto((profile.peers[peer] ||= newStyle()), t, burst);
     if (prompt) engine.learn(prompt, t, peer, Date.now(), ctx);
   }
   scheduleSave();
 }
 
 /** Aprendizaje masivo desde el historial (botón "📚 Aprender de mis chats"). */
-export function learnBatch(items: { text: string; peer: string; prompt?: string; ctx?: string; ts?: number }[]) {
+export function learnBatch(items: { text: string; peer: string; prompt?: string; ctx?: string; ts?: number; burst?: boolean }[]) {
   if (!loaded) return;
   for (const it of items) {
     const t = it.text.trim();
     if (!t || t.length > 2000) continue;
-    learnInto(profile.global, t);
-    learnInto((profile.peers[it.peer] ||= newStyle()), t);
+    learnInto(profile.global, t, it.burst);
+    learnInto((profile.peers[it.peer] ||= newStyle()), t, it.burst);
     if (it.prompt) engine.learn(it.prompt, t, it.peer, it.ts ?? Date.now(), it.ctx);
   }
   scheduleSave(1000);
@@ -312,6 +476,32 @@ export function stats() {
   };
 }
 
+/** «🔄 Re-entrenar»: borra el estilo y la memoria aprendidos (conserva motor, key, notas y anti-repetición) para volver a aprender del historial actual. */
+export function resetLearning() {
+  const keep = { settings: profile.settings, sent: profile.sent };
+  profile = { ...empty(), ...keep };
+  engine.load([]);
+}
+
+/** Anti-repetición: recuerda lo que el gemelo envió en ese chat (últimas 10). */
+export function noteSent(peer: string, text: string) {
+  const s = (profile.sent ||= {});
+  const l = (s[peer] ||= []);
+  l.push(text.slice(0, 200));
+  if (l.length > 10) l.splice(0, l.length - 10);
+  scheduleSave();
+}
+const norm = (t: string) => deaccent(t.toLowerCase()).replace(/[^\p{L}\p{N} ]/gu, "").replace(/\s+/g, " ").trim();
+function repeated(peer: string, text: string) {
+  const n = norm(text);
+  return !!n && (profile.sent?.[peer] || []).some((x) => norm(x) === n);
+}
+
+/** ¿Muestro la 🤖 en mis propios mensajes del clon aunque esté en modo fantasma? */
+export function selfTag(): boolean {
+  return !!profile.settings.selfTag;
+}
+
 export async function resetClone() {
   const keep = profile.settings;
   profile = empty();
@@ -329,9 +519,53 @@ export interface Ctx {
   peerName: string;
   roomName: string;
   isGroup: boolean;
-  /** últimos mensajes (más antiguo primero), ya descifrados */
-  history: { author: string; mine: boolean; text: string }[];
+  /** últimos mensajes (más antiguo primero), ya descifrados; `ago` = minutos desde que se envió */
+  history: { author: string; mine: boolean; text: string; ago?: number }[];
   incoming: string;
+}
+
+// ---------------- 2. contexto estructurado del hilo ----------------
+
+export interface Thread {
+  /** lo que te escribieron desde tu último mensaje (si fueron varios, se responde al conjunto) */
+  unanswered: string[];
+  /** preguntas que te hicieron y aún no respondiste */
+  pending: string[];
+  /** planes / datos concretos mencionados (horas, días, lugares, juegos, música) */
+  plans: string[];
+  /** broma en curso (varias risas recientes) */
+  joking: boolean;
+}
+
+const PLAN_RE = [
+  /\b(?:a las|tipo|como a las)\s+\d{1,2}(?::\d{2})?\s?(?:am|pm)?\b/i,
+  /\b(?:hoy|mañana|manana|pasado mañana|esta noche|el (?:lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|domingo)|el finde|fin de semana)\b/i,
+  /\b(?:en (?:mi|tu|su) casa|en el \w+|en la \w+|donde siempre)\b/i,
+  /\b(?:jugar|partida|fifa|lol|valorant|minecraft|fortnite|cod|rocket|server|ranked)\b/i,
+  /\b(?:canci[oó]n|tema|playlist|spotify|concierto|álbum|album|escucha|escuchaste)\b/i,
+];
+
+export function analyzeThread(ctx: Ctx): Thread {
+  const h = ctx.history;
+  let lastMine = -1;
+  for (let i = h.length - 1; i >= 0; i--)
+    if (h[i]!.mine) {
+      lastMine = i;
+      break;
+    }
+  const unanswered = h
+    .slice(lastMine + 1)
+    .filter((x) => !x.mine)
+    .map((x) => x.text)
+    .slice(-5);
+  const pending = unanswered.filter((t) => /\?\s*$/.test(t.trim()) || intents(t).includes("pregunta"));
+  const plans: string[] = [];
+  for (const x of h.slice(-12)) for (const re of PLAN_RE) {
+    const m = x.text.match(re);
+    if (m && !plans.includes(m[0].toLowerCase())) plans.push(m[0].toLowerCase());
+  }
+  const joking = h.slice(-6).filter((x) => intents(x.text).includes("risa")).length >= 2;
+  return { unanswered: unanswered.length ? unanswered : [ctx.incoming], pending, plans: plans.slice(-6), joking };
 }
 
 type Intent = "botcheck" | "greeting" | "thanks" | "laugh" | "farewell" | "plan" | "when" | "where" | "why" | "how" | "what" | "yesno" | "media" | "feeling" | "other";
@@ -364,16 +598,47 @@ function styleFor(peer: string): Style {
  * Motor local (twin-engine): tu respuesta a algo parecido, o un patrón tuyo para ese tipo de
  * mensaje. null = no sabe qué responderías → el gemelo no responde.
  */
-export function localReply(ctx: Ctx): Reply | null {
+export function localReply(ctx: Ctx, avoid: string[] = []): Reply | null {
   if (intentOf(ctx.incoming) === "botcheck") {
     // honestidad: si preguntan en serio, lo admite (en tu estilo)
     return { text: styleFor(ctx.peer).lower > 0.85 ? "jaja sí, te está escribiendo mi gemelo 🤖" : "Jaja sí, te está escribiendo mi gemelo 🤖", conf: 1, via: "memoria", act: "info" };
   }
   const prev = ctx.history.length >= 2 ? ctx.history[ctx.history.length - 2]!.text : undefined;
-  return engine.reply(ctx.incoming, ctx.peer, { ctx: prev });
+  return engine.reply(ctx.incoming, ctx.peer, { ctx: prev, avoid });
 }
 
 function systemPrompt(ctx: Ctx): string {
+  const sp = styleProfile(ctx.peer);
+  const th = analyzeThread(ctx);
+  const note = profile.settings.notes[ctx.peer]?.trim();
+  const sent = profile.sent?.[ctx.peer] || [];
+  const burst = sp.burst >= 0.3;
+  return [
+    `Eres el gemelo digital (Auto-Clon) de ${ctx.me.name} (@${ctx.me.handle}) en el chat privado de un grupo de amigos.`,
+    `Escribes EN PRIMERA PERSONA como ${ctx.me.name}, ${ctx.isGroup ? `en la sala ${ctx.roomName}` : `hablando con ${ctx.peerName}`}.`,
+    "Sigue el hilo REAL de la conversación: responde a lo último que te dijeron (si te mandaron varios mensajes seguidos, respóndelos en conjunto), contesta las preguntas pendientes y usa los datos ya mencionados (horas, lugares, juegos). No prometas cosas importantes (dinero, citas definitivas, secretos).",
+    'NUNCA digas que estás ausente, ocupado, que no estás disponible ni "te respondo luego". NUNCA hables como asistente, no seas formal ni robótico, no ofrezcas ayuda.',
+    `Si alguien pregunta sinceramente si eres un bot, una IA o el clon, admítelo con naturalidad (eres el Auto-Clon de ${ctx.me.name}) y sigue la charla.`,
+    "ESTILO EXACTO en este chat (cópialo, no lo exageres):",
+    `- largo: normalmente ${sp.minWords}–${sp.maxWords} palabras (promedio ${sp.avgWords.toFixed(0)}). Si escribe corto, NUNCA escribas párrafos.`,
+    `- ${sp.lowercase > 0.85 ? "todo en minúsculas" : "mayúsculas normales"}; ${sp.accents < 0.15 ? "sin tildes" : sp.accents > 0.6 ? "con tildes" : "tildes a veces"}; ${sp.invertedQ === null ? "" : sp.invertedQ < 0.2 ? "sin ¿ ni ¡ de apertura; " : "con ¿ y ¡; "}${sp.stretch > 0.08 ? "a veces estira letras (siii, nooo)" : "sin estirar letras"}.`,
+    sp.fillers.length ? `- muletillas / jerga / vocativos suyos: "${sp.fillers.join('", "')}" (úsalas con naturalidad, no todas a la vez)` : "",
+    sp.laughs.length ? `- se ríe así: "${sp.laughs.join('", "')}"` : "",
+    sp.emojis.length ? `- emojis típicos aquí: ${sp.emojis.join(" ")}` : "- casi sin emojis",
+    burst ? "- suele mandar varios mensajitos cortos seguidos: puedes responder con 1 o 2 líneas cortas, cada línea será un mensaje aparte." : "- manda un solo mensaje: responde en UNA línea.",
+    note ? `Nota sobre esta relación / tono: ${note}` : "",
+    th.pending.length ? `Preguntas pendientes que debes contestar: ${th.pending.map((q) => `"${q.slice(0, 120)}"`).join(" · ")}` : "",
+    th.plans.length ? `Datos del plan en curso: ${th.plans.join(", ")}` : "",
+    th.joking ? "Hay una broma en curso: sigue el tono." : "",
+    sent.length ? `NO repitas estas respuestas que ya diste aquí: ${sent.slice(-10).map((x) => `"${x.slice(0, 60)}"`).join(", ")}` : "",
+    `Responde SOLO con el texto (${burst ? "1 o 2 líneas cortas" : "una línea"}), sin comillas, sin "${ctx.me.name}:", sin explicaciones.`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** (prompt v2, se conserva como referencia y respaldo) */
+export function systemPromptV2(ctx: Ctx): string {
   const s = styleFor(ctx.peer);
   const st = peerStats(ctx.peer);
   const note = profile.settings.notes[ctx.peer]?.trim();
@@ -394,8 +659,8 @@ function systemPrompt(ctx: Ctx): string {
 }
 
 function examples(ctx: Ctx): string {
-  const s = profile.peers[ctx.peer];
-  const mine = (s?.samples || profile.global.samples).slice(-25);
+  // los 20–30 mensajes más representativos de ESE chat (mezclados con el estilo general si hay pocos)
+  const mine = styleProfile(ctx.peer).samples;
   const pairs = engine.pairs
     .filter((p) => p.p === ctx.peer)
     .slice(-8)
@@ -408,14 +673,15 @@ function examples(ctx: Ctx): string {
     .join("\n\n");
 }
 
+const agoLabel = (m?: number) => (m === undefined ? "" : m < 1 ? "[ahora] " : m < 60 ? `[hace ${Math.round(m)} min] ` : m < 1440 ? `[hace ${Math.round(m / 60)} h] ` : `[hace ${Math.round(m / 1440)} d] `);
 function transcript(ctx: Ctx): string {
   return ctx.history
-    .slice(-15)
-    .map((h) => `${h.mine ? `${ctx.me.name} (tú)` : h.author}: ${h.text.replace(/\s+/g, " ").slice(0, 300)}`)
+    .slice(-30)
+    .map((h) => `${agoLabel(h.ago)}${h.mine ? `${ctx.me.name} (tú)` : h.author}: ${h.text.replace(/\s+/g, " ").slice(0, 300)}`)
     .join("\n");
 }
 
-async function llmReply(ctx: Ctx): Promise<string> {
+async function llmReply(ctx: Ctx, temperature = 0.9): Promise<string> {
   const { provider, apiKey } = profile.settings;
   if (provider === "local" || !apiKey) throw new Error("sin proveedor");
   const model = profile.settings.model.trim() || DEFAULT_MODEL[provider];
@@ -423,14 +689,16 @@ async function llmReply(ctx: Ctx): Promise<string> {
   const ctrl = new AbortController();
   const timer = window.setTimeout(() => ctrl.abort(), 15_000);
   try {
-    if (provider === "groq") {
-      const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    if (provider === "groq" || provider === "openrouter") {
+      // los dos hablan el formato de OpenAI (OpenRouter: modelos ":free" sin tarjeta)
+      const url = provider === "groq" ? "https://api.groq.com/openai/v1/chat/completions" : "https://openrouter.ai/api/v1/chat/completions";
+      const r = await fetch(url, {
         method: "POST",
         signal: ctrl.signal,
-        headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+        headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}`, ...(provider === "openrouter" ? { "X-Title": "SquadCore" } : {}) },
         body: JSON.stringify({
           model,
-          temperature: 0.9,
+          temperature,
           max_tokens: 120,
           messages: [
             { role: "system", content: systemPrompt(ctx) },
@@ -438,7 +706,7 @@ async function llmReply(ctx: Ctx): Promise<string> {
           ],
         }),
       });
-      if (!r.ok) throw new Error(`Groq ${r.status}`);
+      if (!r.ok) throw new Error(`${provider === "groq" ? "Groq" : "OpenRouter"} ${r.status}`);
       const j = await r.json();
       return String(j.choices?.[0]?.message?.content || "");
     }
@@ -449,7 +717,7 @@ async function llmReply(ctx: Ctx): Promise<string> {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt(ctx) }] },
         contents: [{ role: "user", parts: [{ text: user }] }],
-        generationConfig: { temperature: 0.9, maxOutputTokens: 120 },
+        generationConfig: { temperature, maxOutputTokens: 120 },
       }),
     });
     if (!r.ok) throw new Error(`Gemini ${r.status}`);
@@ -464,24 +732,130 @@ async function llmReply(ctx: Ctx): Promise<string> {
 const AWAY = /no estoy disponible|estoy ausente|te respondo (luego|despu[eé]s|m[aá]s tarde)|ahora no (puedo|estoy)|como (una )?ia|soy un asistente|modelo de lenguaje/i;
 
 function clean(text: string, ctx: Ctx): string {
-  let t = text.trim().replace(/^["'«]|["'»]$/g, "");
-  t = t.replace(new RegExp(`^${ctx.me.name}\\s*(\\(tú\\))?\\s*:\\s*`, "i"), "").split("\n")[0]!.trim();
-  return t.slice(0, 400);
+  return cleanParts(text, ctx, 1)[0] || "";
 }
 
-/** Genera la respuesta del gemelo para `ctx` (LLM si hay key; si no o si falla, motor local). */
-export async function generateReply(ctx: Ctx): Promise<{ text: string; engine: "llm" | "local"; conf?: number; via?: string; from?: string }> {
-  if (profile.settings.provider !== "local" && profile.settings.apiKey) {
-    try {
-      const t = clean(await llmReply(ctx), ctx);
-      if (t && !(AWAY.test(t) && intentOf(ctx.incoming) !== "botcheck")) return { text: t, engine: "llm" };
-    } catch {
-      /* fallback local */
+/** Limpia la salida del LLM en 1–2 burbujas (si tu estilo es mandar mensajitos seguidos). */
+function cleanParts(text: string, ctx: Ctx, max: number): string[] {
+  const name = new RegExp(`^${ctx.me.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*(\\(tú\\))?\\s*:\\s*`, "i");
+  return text
+    .split("\n")
+    .map((l) => l.trim().replace(/^[-•]\s*/, "").replace(/^\[[^\]]*\]\s*/, "").replace(name, "").replace(/^["'«]|["'»]$/g, "").trim())
+    .filter(Boolean)
+    .slice(0, max)
+    .map((l) => l.slice(0, 400));
+}
+
+/** Recorta si el modelo se pasó mucho del largo típico (p. ej. escribes 4 palabras y devolvió un párrafo). */
+function fitLength(t: string, sp: StyleProfile): string {
+  const words = tokenize(t);
+  const cap = Math.max(6, sp.maxWords * 2);
+  if (words.length <= cap) return t;
+  const first = t.match(/^.+?[.!?…](\s|$)/)?.[0]?.trim();
+  if (first && tokenize(first).length <= cap) return first;
+  return t.split(/\s+/).slice(0, cap).join(" ");
+}
+
+// ---------------- 3b. respaldo local: Markov de TUS respuestas por intención ----------------
+
+/**
+ * Sin memoria parecida: genera con una cadena de Markov (trigramas) entrenada SOLO con lo que tú
+ * respondiste a mensajes del mismo tipo (saludo, plan/hora, risa, pregunta, gracias…), dando más
+ * peso a ese chat. Si hay muy pocos ejemplos de ese tipo, devuelve null y el gemelo calla.
+ */
+export function markovReply(ctx: Ctx, rnd: () => number = Math.random): string | null {
+  const want = intents(ctx.incoming).filter((x) => x !== "botcheck");
+  if (!want.length) return null;
+  const spec = want.filter((x) => x !== "pregunta" && x !== "risa");
+  const match = (q: string) => {
+    const qi = intents(q);
+    return spec.length ? spec.some((w) => qi.includes(w)) : want.every((w) => qi.includes(w));
+  };
+  const pool = engine.pairs.filter((p) => match(p.q) && tokenize(p.a).length <= 14);
+  if (pool.length < 4) return null;
+  const sp = styleProfile(ctx.peer);
+  const model = new Map<string, Map<string, number>>();
+  for (const p of pool) {
+    const w = (p.p === ctx.peer ? 3 : 1) * Math.log2(1 + p.n);
+    const words = ["<s>", "<s>", ...p.a.trim().split(/\s+/), "</s>"];
+    for (let i = 2; i < words.length; i++) {
+      const k = words[i - 2] + "\u0001" + words[i - 1];
+      let m = model.get(k);
+      if (!m) model.set(k, (m = new Map()));
+      m.set(words[i]!, (m.get(words[i]!) || 0) + w);
     }
   }
-  const r = localReply(ctx);
-  if (!r || AWAY.test(r.text)) return { text: "", engine: "local" }; // no sabe → calla
-  return { text: r.text, engine: "local", conf: r.conf, via: r.via, from: r.from };
+  const maxLen = Math.max(3, Math.round(sp.maxWords * 1.3));
+  const avoid = new Set((profile.sent?.[ctx.peer] || []).map(norm));
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const out: string[] = [];
+    let a = "<s>";
+    let b = "<s>";
+    while (out.length <= maxLen) {
+      const m = model.get(a + "\u0001" + b);
+      if (!m) break;
+      const tot = [...m.values()].reduce((x, y) => x + y, 0);
+      let r = rnd() * tot;
+      let next = "</s>";
+      for (const [k, v] of m) if ((r -= v) <= 0) {
+        next = k;
+        break;
+      }
+      if (next === "</s>") break;
+      out.push(next);
+      a = b;
+      b = next;
+    }
+    let t = out.join(" ").trim();
+    if (!t || out.length > maxLen) continue;
+    // la hora del mensaje manda: "¿a las 8?" → nunca "dale a las 9"
+    const want = ctx.incoming.match(/\b(?:a las|tipo|como a las)\s+(\d{1,2}(?::\d{2})?)/i)?.[1];
+    if (want) t = t.replace(/\b((?:a las|tipo|como a las)\s+)\d{1,2}(?::\d{2})?/gi, `$1${want}`);
+    if (avoid.has(norm(t))) continue;
+    return styleize(t, sp);
+  }
+  return null;
+}
+
+export interface GenResult {
+  /** todo junto (compatibilidad) */
+  text: string;
+  /** 1–2 burbujas a enviar con un pequeño retraso entre ellas */
+  parts: string[];
+  engine: "llm" | "local";
+  conf?: number;
+  via?: string;
+  from?: string;
+  thread?: Thread;
+}
+
+/** Genera la respuesta del gemelo para `ctx` (LLM si hay key; si no o si falla, motor local + Markov). */
+export async function generateReply(ctx: Ctx): Promise<GenResult> {
+  const thread = analyzeThread(ctx);
+  const sp = styleProfile(ctx.peer);
+  const done = (parts: string[], r: Omit<GenResult, "text" | "parts" | "thread">): GenResult => ({ text: parts.join("\n"), parts, thread, ...r });
+  if (profile.settings.provider !== "local" && profile.settings.apiKey) {
+    const maxParts = sp.burst >= 0.3 ? 2 : 1;
+    for (const temp of [0.9, 1.05]) {
+      try {
+        const parts = cleanParts(await llmReply(ctx, temp), ctx, maxParts).map((p) => styleize(fitLength(p, sp), sp));
+        const joined = parts.join(" ");
+        if (!parts.length || (AWAY.test(joined) && intentOf(ctx.incoming) !== "botcheck")) break;
+        if (parts.some((p) => repeated(ctx.peer, p))) continue; // anti-repetición: otro intento más creativo
+        return done(parts, { engine: "llm" });
+      } catch {
+        break; // fallback local
+      }
+    }
+  }
+  const avoid = profile.sent?.[ctx.peer] || [];
+  let r = localReply(ctx, avoid);
+  // varios mensajes seguidos del otro: si el último solo no basta, se intenta con el conjunto
+  if (!r && thread.unanswered.length > 1) r = localReply({ ...ctx, incoming: thread.unanswered.join(" ") }, avoid);
+  if (r && !AWAY.test(r.text) && !repeated(ctx.peer, r.text)) return done([r.text], { engine: "local", conf: r.conf, via: r.via, from: r.from });
+  const mk = markovReply(ctx);
+  if (mk && !AWAY.test(mk)) return done([mk], { engine: "local", conf: 0.4, via: "markov" });
+  return done([], { engine: "local" }); // no sabe → calla
 }
 
 /** Comprueba la API key con una petición mínima. */

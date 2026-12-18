@@ -19,6 +19,7 @@ import type { Attachment, BubbleStyle, CallCard, Message, ReminderCard, Room, Us
 import { joinVoice } from "../lib/voice";
 import { CinemaLiveBar, CinemaModal } from "./Cinema";
 import { fmtDay, fmtRelative, fmtTime, hashColor, QUICK_EMOJIS, displayName, roomIcon, roomTitle } from "../lib/util";
+import { selfTag as cloneSelfTag } from "../lib/clone";
 import { socket } from "../lib/ws";
 import { linkifyText } from "../lib/linkify";
 import { Avatar } from "./Avatar";
@@ -584,7 +585,7 @@ function MessageRowInner(props: {
   const { m, me, author, users, room, style, grouped } = props;
   const mine = m.author_id === me.id && !m.bot;
   const [dx, setDx] = useState(0);
-  const gesture = useRef<{ x: number; y: number; t: number; timer?: number; moved: boolean } | null>(null);
+  const gesture = useRef<{ x: number; y: number; t: number; timer?: number; moved: boolean; buzzed?: boolean; horiz?: boolean } | null>(null);
   const name = displayName(author) || "Usuario";
   const linear = style === "discord" || style === "terminal";
   const right = mine && !linear;
@@ -610,12 +611,21 @@ function MessageRowInner(props: {
       g.moved = true;
       window.clearTimeout(g.timer);
     }
-    if (ddy < 30 && ddx > 0) setDx(Math.min(ddx, 90));
+    // deslizar a la DERECHA o a la IZQUIERDA (tuyo o de otro) → responder, como en WhatsApp
+    if (g.horiz === undefined && (Math.abs(ddx) > 10 || ddy > 10)) g.horiz = Math.abs(ddx) > ddy * 1.3;
+    if (g.horiz && ddy < 40) {
+      const v = Math.max(-90, Math.min(90, ddx));
+      setDx(v);
+      if (Math.abs(v) > 60 && !g.buzzed) {
+        g.buzzed = true;
+        navigator.vibrate?.(10);
+      }
+    }
   }
   function up() {
     const g = gesture.current;
     if (g) window.clearTimeout(g.timer);
-    if (dx > 60 && !m.deleted) setState({ replyTo: m });
+    if (Math.abs(dx) > 60 && !m.deleted) setState({ replyTo: m });
     setDx(0);
     gesture.current = null;
   }
@@ -670,7 +680,7 @@ function MessageRowInner(props: {
 
   const meta = (
     <span className="sc-meta ml-2 inline-flex translate-y-0.5 items-center gap-1 float-right text-[10px] whitespace-nowrap opacity-60">
-      {m.bot && !author?.clone_ghost && (
+      {m.bot && (!author?.clone_ghost || (m.author_id === me.id && cloneSelfTag())) && (
         <span className="sc-bot-tag opacity-70" title="Respondido por su gemelo digital (Auto-Clon)">
           <Icon name="bot" />
         </span>
@@ -729,7 +739,8 @@ function MessageRowInner(props: {
     onContextMenu: (e: React.MouseEvent) => {
       if (window.matchMedia("(pointer: coarse)").matches) e.preventDefault();
     },
-    style: { transform: dx ? `translateX(${dx}px)` : undefined, transition: dx ? "none" : "transform .2s" },
+    // pan-y: el scroll vertical sigue siendo del navegador y el deslizamiento horizontal es nuestro
+    style: { transform: dx ? `translateX(${dx}px)` : undefined, transition: dx ? "none" : "transform .2s", touchAction: "pan-y" as const },
   };
 
   if (style === "terminal") {
@@ -767,7 +778,7 @@ function MessageRowInner(props: {
               <span className="font-semibold" style={{ color: hashColor(m.author_id) }}>
                 {name}
               </span>
-              {m.bot && !author?.clone_ghost && (
+              {m.bot && (!author?.clone_ghost || (m.author_id === me.id && cloneSelfTag())) && (
                 <span className="sc-bot-tag text-[10px] opacity-70" title="Respondido por su gemelo digital (Auto-Clon)">
                   🤖
                 </span>

@@ -399,12 +399,14 @@ export class TwinEngine {
   }
 
   /** Respuesta para `q` en el chat `peer` (null = no sé qué responderías: el gemelo calla). */
-  reply(q: string, peer: string, opts: { ctx?: string; now?: number; minPairs?: number; random?: () => number } = {}): Reply | null {
+  reply(q: string, peer: string, opts: { ctx?: string; now?: number; minPairs?: number; random?: () => number; avoid?: string[] } = {}): Reply | null {
     const now = opts.now ?? Date.now();
     const rnd = opts.random ?? Math.random;
     if (this.pairs.length < (opts.minPairs ?? 15) || !tokens(q).length) return null;
     const cands = this.retrieve(q, peer, opts.ctx, now);
-    const fresh = (txt: string) => !this.recent.includes(deaccent(txt.toLowerCase()));
+    // anti-repetición: lo dicho hace poco (global) + lo que el gemelo ya respondió en ESE chat
+    const avoid = (opts.avoid || []).map((t) => deaccent(t.toLowerCase()));
+    const fresh = (txt: string) => !this.recent.includes(deaccent(txt.toLowerCase())) && !avoid.includes(deaccent(txt.toLowerCase()));
     const done = (r: Reply) => {
       this.recent.push(deaccent(r.text.toLowerCase()));
       if (this.recent.length > 4) this.recent.shift();

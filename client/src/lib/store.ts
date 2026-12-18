@@ -6,7 +6,7 @@ import { identity, onKeysChanged, reloadRoomKeys, setIdentity, setUserLookup, sy
 import { b64 } from "../crypto/core";
 import { forgetDevice, isChangingKeys, resumeFromDevice } from "../crypto/session";
 import { editMessage, openMessage, openMessages, openPreview, openReminders, prefetchAttachments, sendMessage } from "./e2ee";
-import { generateReply, isAway, learn as cloneLearn, learnBatch, loadClone, peerKey, settings as cloneSettings, type Ctx } from "./clone";
+import { generateReply, isAway, learn as cloneLearn, learnBatch, loadClone, noteSent, peerKey, settings as cloneSettings, type Ctx } from "./clone";
 import { plainText } from "./markdown";
 import { stripTags } from "./sanitize";
 import { messageChoice, playChatSound, playSfx, setChatRings, setSoundDnd, soundPrefs } from "./sounds";
@@ -392,7 +392,11 @@ export async function sendChat(roomId: string, text: string, replyTo: Message | 
     const prev = [...list].reverse().find((x) => x.id !== m.id && x.author_id !== me.id && !x.bot && x.raw);
     const fresh = prev && Date.now() - prev.ts < 30 * 60_000;
     const before = fresh ? list[list.indexOf(prev) - 1] : undefined;
-    cloneLearn(plainText(text), peerKey(room, me.id), fresh ? plainText(prev.raw || "") : undefined, before?.raw ? plainText(before.raw) : undefined);
+    // ¿ráfaga? (tu mensaje anterior en este chat fue tuyo y hace menos de 90 s)
+    const mi = list.findIndex((x) => x.id === m.id);
+    const lastBefore = (mi > 0 ? list.slice(0, mi) : list.filter((x) => x.id !== m.id)).at(-1);
+    const burst = !!lastBefore && lastBefore.author_id === me.id && !lastBefore.bot && m.ts - lastBefore.ts < 90_000;
+    cloneLearn(plainText(text), peerKey(room, me.id), fresh ? plainText(prev.raw || "") : undefined, before?.raw ? plainText(before.raw) : undefined, burst);
   }
   return m;
 }
@@ -417,7 +421,7 @@ export async function learnFromHistory(onProgress?: (done: number, total: number
       if (!res.has_more) break;
     }
     all.sort((a, b) => a.ts - b.ts);
-    const items: { text: string; peer: string; prompt?: string; ctx?: string; ts?: number }[] = [];
+    const items: { text: string; peer: string; prompt?: string; ctx?: string; ts?: number; burst?: boolean }[] = [];
     let lastOther: Message | undefined;
     let beforeOther: Message | undefined;
     let prevMsg: Message | undefined;
@@ -431,6 +435,7 @@ export async function learnFromHistory(onProgress?: (done: number, total: number
           prompt: fresh ? plainText(lastOther!.raw || "") : undefined,
           ctx: fresh && beforeOther?.raw ? plainText(beforeOther.raw) : undefined,
           ts: m.ts,
+          burst: !!prevMsg && prevMsg.author_id === me.id && !prevMsg.bot && m.ts - prevMsg.ts < 90_000,
         });
         lastOther = undefined;
       } else if (m.author_id !== me.id && !m.bot) {
@@ -446,7 +451,7 @@ export async function learnFromHistory(onProgress?: (done: number, total: number
   return learned;
 }
 
-/** Contexto para el gemelo: últimos 15 mensajes descifrados del chat. */
+/** Contexto para el gemelo: últimos 30 mensajes descifrados del chat (con hace cuánto se enviaron). */
 export function cloneContext(roomId: string, incoming: string): Ctx | null {
   const s = getState();
   const me = s.me;
@@ -455,8 +460,8 @@ export function cloneContext(roomId: string, incoming: string): Ctx | null {
   const other = room.kind === "dm" ? room.members.find((u) => u !== me.id) : undefined;
   const history = (s.messages[roomId] || [])
     .filter((m) => m.raw && !m.deleted && !m.lock)
-    .slice(-15)
-    .map((m) => ({ author: s.users[m.author_id]?.display_name || "Alguien", mine: m.author_id === me.id, text: plainText(m.raw || "") }));
+    .slice(-30)
+    .map((m) => ({ author: s.users[m.author_id]?.display_name || "Alguien", mine: m.author_id === me.id, text: plainText(m.raw || ""), ago: Math.max(0, (Date.now() - m.ts) / 60_000) }));
   return {
     me: { id: me.id, name: me.display_name, handle: me.handle },
     peer: peerKey(room, me.id),
@@ -501,22 +506,39 @@ function maybeCloneReply(m: Message) {
   cloneBusy.add(room.id);
   const ctx = cloneContext(room.id, plainText(m.raw));
   if (!ctx) return void cloneBusy.delete(room.id);
-  // retardo humano: 2.5–6 s "escribiendo…"
-  const delay = 2500 + Math.random() * 3500;
+  // retardo humano: leer (según lo que te escribieron) + escribir (según el largo de la respuesta), 2.5–8 s
+  const humanDelay = (incoming: string, reply: string) => {
+    const read = Math.min(2500, 600 + incoming.length * 25);
+    const type = Math.min(5500, reply.length * 55);
+    return Math.max(2500, Math.min(8000, (read + type) * (0.85 + Math.random() * 0.3)));
+  };
   const t0 = Date.now();
   let typing: number | undefined;
+  const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
+  const youAnswered = () => {
+    // si mientras tanto respondiste tú (o llegó otro mensaje tuyo), no enviar
+    const latest = (getState().messages[room.id] || []).at(-1);
+    return !!latest && latest.author_id === me.id && !latest.bot && latest.id !== m.id;
+  };
   (async () => {
     try {
       // primero decide (el motor local es instantáneo): si no sabe qué responderías, ni siquiera "escribe"
-      const { text } = await generateReply(ctx);
-      if (!text) return;
+      const { parts } = await generateReply(ctx);
+      if (!parts.length) return;
       typing = window.setTimeout(() => socket.send({ type: "typing", room: room.id, active: true }), Math.max(0, 700 - (Date.now() - t0)));
-      await new Promise((r) => window.setTimeout(r, Math.max(0, delay - (Date.now() - t0))));
-      // si mientras tanto respondiste tú (o llegó otro mensaje tuyo), no enviar
-      const latest = (getState().messages[room.id] || []).at(-1);
-      if (latest && latest.author_id === me.id && latest.id !== m.id) return;
-      const sent = await sendMessage(room.id, { text, replyTo: m, bot: true }, getState().users);
-      upsertMessage(sent);
+      await sleep(Math.max(0, humanDelay(ctx.incoming, parts[0]!) - (Date.now() - t0)));
+      for (const [i, part] of parts.entries()) {
+        if (youAnswered()) return;
+        if (i > 0) {
+          // ráfaga: segundo mensajito tras una pausa corta, "escribiendo…" otra vez
+          socket.send({ type: "typing", room: room.id, active: true });
+          await sleep(Math.max(1200, Math.min(4000, 900 + part.length * 50)));
+          if (youAnswered()) return;
+        }
+        const sent = await sendMessage(room.id, { text: part, replyTo: i === 0 ? m : null, bot: true }, getState().users);
+        upsertMessage(sent);
+        noteSent(ctx.peer, part);
+      }
       cloneLog.set(room.id, [...recent, Date.now()]);
     } catch {
       /* otro dispositivo tuyo ya respondió (409) o la sala rotó */

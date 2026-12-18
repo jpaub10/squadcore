@@ -1,6 +1,6 @@
 // 🤖 Panel del gemelo digital: motor, memoria por interlocutor y simulador en vivo.
 import { useMemo, useState } from "react";
-import { DEFAULT_MODEL, generateReply, knownPeers, peerKey, peerStats, resetClone, saveSettings, settings, stats, testProvider, type Ctx, type Provider } from "../lib/clone";
+import { DEFAULT_MODEL, generateReply, knownPeers, peerKey, peerStats, resetClone, resetLearning, saveSettings, settings, stats, styleProfile, testProvider, type Ctx, type Provider, type StyleProfile } from "../lib/clone";
 import { cloneContext, errMsg, learnFromHistory, toast, useApp } from "../lib/store";
 import { roomTitle } from "../lib/util";
 import { Icon, withIcon } from "./Icon";
@@ -12,7 +12,8 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
   const [cfg, setCfg] = useState(settings());
   const [st, setSt] = useState(stats());
   const [learning, setLearning] = useState<string>("");
-  const [sim, setSim] = useState<{ room: string; q: string; a: string; engine: string; busy: boolean }>({ room: "", q: "oye, ¿qué haces hoy?", a: "", engine: "", busy: false });
+  const [sim, setSim] = useState<{ room: string; q: string; a: string; parts: string[]; engine: string; thread: string; busy: boolean }>({ room: "", q: "oye, ¿qué haces hoy?", a: "", parts: [], engine: "", thread: "", busy: false });
+  const [open, setOpen] = useState<string>("");
 
   const chats = useMemo(
     () =>
@@ -25,7 +26,7 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
     const keys = new Set([...knownPeers(), ...chats.map((r) => peerKey(r, me.id))]);
     return [...keys].map((k) => {
       const room = chats.find((r) => peerKey(r, me.id) === k);
-      return { key: k, label: room ? roomTitle(room, users, me.id) : k.startsWith("room:") ? "Sala" : users[k]?.display_name || "Contacto", stats: peerStats(k) };
+      return { key: k, label: room ? roomTitle(room, users, me.id) : k.startsWith("room:") ? "Sala" : users[k]?.display_name || "Contacto", stats: peerStats(k), profile: styleProfile(k) };
     });
   }, [chats, users, me.id, st]);
 
@@ -35,7 +36,11 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
     saveSettings(p);
   };
 
-  async function learn() {
+  async function learn(fresh = false) {
+    if (fresh) {
+      if (!confirm("¿Re-entrenar desde cero con el historial actual de tus chats? (se conservan motor, key y notas)")) return;
+      resetLearning();
+    }
     setLearning("Leyendo tus chats…");
     try {
       const n = await learnFromHistory((d, t) => setLearning(`Analizando chats ${d}/${t}…`));
@@ -62,11 +67,22 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
         r.engine === "llm"
           ? cfg.provider
           : r.text
-            ? `motor local · ${r.via === "memoria" ? "de memoria" : "por patrón"} · confianza ${Math.round((r.conf || 0) * 100)}%${r.from ? ` · aprendido de “${r.from.slice(0, 50)}”` : ""}`
+            ? `motor local · ${r.via === "memoria" ? "de memoria" : r.via === "markov" ? "generado con tus frases (Markov)" : "por patrón"} · confianza ${Math.round((r.conf || 0) * 100)}%${r.from ? ` · aprendido de “${r.from.slice(0, 50)}”` : ""}`
             : `motor local · aún no sabe qué responderías a esto (${st.pairs} pares aprendidos) → el gemelo no contesta`;
-      setSim((s) => ({ ...s, a: r.text || "∅ (no responde)", engine: `${how} · ${ms} ms`, busy: false }));
+      const th = r.thread;
+      const thread = th
+        ? [
+            th.unanswered.length > 1 ? `responde a ${th.unanswered.length} mensajes seguidos` : "",
+            th.pending.length ? `pregunta pendiente: “${th.pending.at(-1)!.slice(0, 50)}”` : "",
+            th.plans.length ? `plan: ${th.plans.join(", ")}` : "",
+            th.joking ? "broma en curso" : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : "";
+      setSim((s) => ({ ...s, a: r.text || "∅ (no responde)", parts: r.parts, engine: `${how} · ${ms} ms`, thread, busy: false }));
     } catch (e) {
-      setSim((s) => ({ ...s, a: errMsg(e), busy: false }));
+      setSim((s) => ({ ...s, a: errMsg(e), parts: [], busy: false }));
     }
   }
 
@@ -75,8 +91,9 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
       <div className="flex items-start gap-3">
         <p className="flex-1 text-mute">
           Cuando estás ausente (app en segundo plano o 3 min sin actividad), tu gemelo responde tus DMs{cfg.groups ? ` y las menciones @${me.handle}` : ""}{" "}
-          <b>como tú</b>: sigue el hilo con los últimos 15 mensajes e imita cómo escribes <b>con cada persona</b>. Nunca contesta “no estoy”. Vive en tus
-          dispositivos (con E2EE el servidor no puede leer nada) y sus mensajes llevan una etiqueta 🤖 discreta, visible para todos.
+          <b>como tú</b>: lee los últimos 30 mensajes (preguntas pendientes, planes, bromas) e imita cómo escribes <b>con cada persona</b>: tus muletillas,
+          largo, tildes, risas, emojis y si mandas varios mensajitos seguidos. Nunca contesta “no estoy”. Vive en tus dispositivos (con E2EE el servidor no
+          puede leer nada).
         </p>
         <label className="flex shrink-0 cursor-pointer items-center gap-2">
           <input type="checkbox" className="h-5 w-5 accent-[var(--sc-accent)]" checked={enabled} onChange={(e) => onToggle(e.target.checked)} />
@@ -98,8 +115,11 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
         ))}
       </div>
       <div className="flex flex-wrap gap-2">
-        <button className="sc-btn btn btn-accent" disabled={!!learning} onClick={learn}>
+        <button className="sc-btn btn btn-accent" disabled={!!learning} onClick={() => learn()}>
           {withIcon(learning || "📚 Aprender de mis chats")}
+        </button>
+        <button className="sc-btn btn btn-ghost" disabled={!!learning} onClick={() => learn(true)} title="Borra lo aprendido y vuelve a aprender del historial actual">
+          🔄 Re-entrenar con historial actual
         </button>
         <label className="flex items-center gap-2 text-xs">
           <input type="checkbox" checked={cfg.groups} onChange={(e) => update({ groups: e.target.checked })} />
@@ -111,16 +131,34 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
         <b><Icon name="tag" className="sc-lead" /> Etiqueta</b>
         <div className="flex flex-wrap gap-2">
           <button className={`sc-btn btn px-3 text-xs ${!ghost ? "btn-accent" : "btn-ghost"}`} onClick={() => onGhost(false)}>
-            <Icon name="bot" className="sc-lead" /> Etiqueta discreta en cada mensaje
+            <Icon name="bot" className="sc-lead" /> Etiqueta visible para todos
           </button>
-          <button className={`sc-btn btn px-3 text-xs ${ghost ? "btn-accent" : "btn-ghost"}`} onClick={() => onGhost(true)}>
-            <Icon name="ghost" className="sc-lead" /> Modo fantasma discreto
+          <button
+            className={`sc-btn btn px-3 text-xs ${ghost && cfg.selfTag ? "btn-accent" : "btn-ghost"}`}
+            onClick={() => {
+              update({ selfTag: true });
+              onGhost(true);
+            }}
+          >
+            <Icon name="eye" className="sc-lead" /> Etiqueta discreta solo para mí
+          </button>
+          <button
+            className={`sc-btn btn px-3 text-xs ${ghost && !cfg.selfTag ? "btn-accent" : "btn-ghost"}`}
+            onClick={() => {
+              update({ selfTag: false });
+              onGhost(true);
+            }}
+          >
+            <Icon name="ghost" className="sc-lead" /> Camuflaje total
           </button>
         </div>
         <p className="text-[11px] text-mute">
-          {ghost
-            ? "👻 Sus mensajes se ven como los tuyos, sin 🤖. Tus amigos solo ven “🤖 Gemelo activo” en la cabecera del chat mientras estás desconectado, y si alguien le pregunta en serio si es un bot, lo admite."
-            : "Cada respuesta lleva un 🤖 pequeño junto a la hora."}
+          {!ghost
+            ? "Cada respuesta lleva un 🤖 pequeño junto a la hora, para todos."
+            : cfg.selfTag
+              ? "👁️ Para los demás sus mensajes se ven como los tuyos; solo TÚ ves la 🤖 para saber qué contestó el clon."
+              : "👻 Sus mensajes se ven como los tuyos, sin 🤖 (tampoco para ti)."}{" "}
+          {ghost && "Tus amigos siguen viendo “🤖 Gemelo activo” en la cabecera mientras estás desconectado, y si alguien le pregunta en serio si es un bot, lo admite."}
         </p>
       </div>
 
@@ -132,6 +170,7 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
               ["local", "🧠 Local (sin internet extra)"],
               ["groq", "⚡ Groq (gratis)"],
               ["gemini", "✨ Gemini Flash (gratis)"],
+              ["openrouter", "🔀 OpenRouter (modelos :free)"],
             ] as [Provider, string][]
           ).map(([id, label]) => (
             <button key={id} className={`sc-btn btn px-3 text-xs ${cfg.provider === id ? "btn-accent" : "btn-ghost"}`} onClick={() => update({ provider: id })}>
@@ -145,7 +184,7 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
               className="sc-input input font-mono text-xs"
               type="password"
               autoComplete="off"
-              placeholder={cfg.provider === "groq" ? "API key de console.groq.com (gsk_…)" : "API key de aistudio.google.com"}
+              placeholder={cfg.provider === "groq" ? "API key de console.groq.com (gsk_…)" : cfg.provider === "openrouter" ? "API key de openrouter.ai (sk-or-…), sin tarjeta" : "API key de aistudio.google.com"}
               value={cfg.apiKey}
               onChange={(e) => update({ apiKey: e.target.value.trim() })}
             />
@@ -162,8 +201,8 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
                 Probar key
               </button>
               <span className="text-[11px] text-mute">
-                La key se guarda cifrada con tu llave personal y solo viaja de tu dispositivo al proveedor. Se le envían los últimos 15 mensajes del chat y 25
-                tuyos como ejemplo. Si falla, responde el motor local.
+                La key se guarda cifrada con tu llave personal y solo viaja de tu dispositivo al proveedor. Se le envían los últimos 30 mensajes del chat, tu
+                perfil de estilo y 25 mensajes tuyos de ese chat como ejemplo. Si falla, responde el motor local.
               </span>
             </div>
           </div>
@@ -186,7 +225,11 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
                 ) : (
                   <span className="text-mute">sin datos aún (usa tu estilo general)</span>
                 )}
+                <button className="ml-auto text-[11px] underline" onClick={() => setOpen(open === p.key ? "" : p.key)}>
+                  {open === p.key ? "ocultar" : "ver estilo"}
+                </button>
               </div>
+              {open === p.key && <StyleSummary sp={p.profile} />}
               <input
                 className="sc-input input mt-1 text-xs"
                 placeholder="Nota de relación / tono (opcional)"
@@ -216,10 +259,18 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
           </button>
         </div>
         {sim.a && (
-          <div className="rounded-lg bg-mine p-2">
-            <span className="mr-1 text-[10px] opacity-60"><Icon name="bot" /></span>
-            {sim.a}
-            <div className="mt-1 text-[10px] text-mute">{sim.engine}</div>
+          <div className="space-y-1">
+            {(sim.parts.length ? sim.parts : [sim.a]).map((t, i) => (
+              <div key={i} className="w-fit max-w-full rounded-lg bg-mine p-2">
+                <span className="mr-1 text-[10px] opacity-60"><Icon name="bot" /></span>
+                {t}
+              </div>
+            ))}
+            <div className="text-[10px] text-mute">
+              {sim.parts.length > 1 ? `${sim.parts.length} mensajitos seguidos · ` : ""}
+              {sim.engine}
+              {sim.thread ? ` · contexto: ${sim.thread}` : ""}
+            </div>
           </div>
         )}
       </div>
@@ -235,6 +286,41 @@ export function CloneStudio({ enabled, onToggle, ghost, onGhost }: { enabled: bo
       >
         Olvidar entrenamiento
       </button>
+    </div>
+  );
+}
+
+/** Resumen legible de lo que el gemelo aprendió de cómo escribes en un chat. */
+function StyleSummary({ sp }: { sp: StyleProfile }) {
+  const pctTxt = (x: number) => `${Math.round(x * 100)}%`;
+  const rows: [string, string][] = [
+    ["Muletillas / jerga", sp.fillers.length ? sp.fillers.map((f) => `“${f}”`).join(", ") : "aún no detecta"],
+    ["Largo", `${sp.minWords}–${sp.maxWords} palabras (promedio ${sp.avgWords.toFixed(1)})`],
+    ["Ritmo", sp.burst >= 0.3 ? `varios mensajitos seguidos (${pctTxt(sp.burst)})` : `un mensaje a la vez (ráfagas ${pctTxt(sp.burst)})`],
+    ["Ortografía", `${sp.lowercase > 0.85 ? "minúsculas" : "mayúsculas normales"} · tildes ${pctTxt(sp.accents)} · ${sp.invertedQ === null ? "sin preguntas aún" : `¿ en ${pctTxt(sp.invertedQ)} de preguntas`} · letras estiradas ${pctTxt(sp.stretch)}`],
+    ["Risa", sp.laughs.join(", ") || "—"],
+    ["Emojis top", sp.emojis.join(" ") || "—"],
+    ["Empieza con", sp.openers.join(", ") || "—"],
+  ];
+  return (
+    <div className="mt-2 space-y-1 rounded-md border border-line p-2 text-[11px]">
+      {sp.blended && <p className="text-mute">Pocos mensajes en este chat: se mezcla con tu estilo general.</p>}
+      {rows.map(([k, v]) => (
+        <div key={k} className="flex gap-2">
+          <span className="w-28 shrink-0 text-mute">{k}</span>
+          <span className="min-w-0 break-words">{v}</span>
+        </div>
+      ))}
+      {sp.samples.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-mute">Frases de referencia ({sp.samples.length})</summary>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4">
+            {sp.samples.map((s, i) => (
+              <li key={i}>{s}</li>
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
   );
 }

@@ -6,6 +6,26 @@ Las apps se actualizan solas (web, escritorio y, en Android, tras activar una ca
 <!-- Formato: "## vX.Y.Z — AAAA-MM-DD" + un resumen en cursiva + viñetas. La app y las notas de
      cada Release de GitHub leen este archivo: mantenlo así para que se vea bien en todos lados. -->
 
+## v1.13.0 — 2026-12-18
+
+_Gemelo digital mucho más tú, y deslizar para responder hacia cualquier lado._
+
+- 🤖 **Tu estilo con cada persona**: el gemelo aprende tus muletillas y jerga, si usas tildes o `¿¡`,
+  si estiras letras («siii»), cómo te ríes, tus emojis por chat, el largo típico de tus mensajes y si
+  mandas varios mensajitos seguidos. En chats con pocos mensajes mezcla tu estilo general.
+- 🧵 **Sigue el hilo**: lee los últimos 30 mensajes, detecta preguntas pendientes, planes (horas, días,
+  lugares, juegos, música) y bromas en curso, responde al conjunto si te escribieron varias veces y no
+  repite lo que ya dijo en ese chat.
+- ⚡ **Con API key gratis** (Groq, Gemini u **OpenRouter**, nuevo): respuestas de 1 o 2 burbujas según
+  cómo escribes, recortadas a tu largo y con tu ortografía. **Sin key**: usa tu memoria y, si no hay
+  nada parecido, arma la respuesta solo con tus propias frases de ese tipo de mensaje; si no sabe, calla.
+- ⏱️ **Más humano**: tarda según lo que lee y lo que escribe (2,5–8 s) y vuelve a «escribir…» entre burbujas.
+- 🏷️ **Etiqueta**: visible para todos, **solo para mí** (nuevo) o camuflaje total.
+- 📊 **Panel**: «ver estilo» por chat, botón **🔄 Re-entrenar con historial actual** y simulador que
+  muestra las burbujas y el contexto que tuvo en cuenta.
+- 👉👈 **Deslizar para responder**: ahora hacia la derecha **o** la izquierda, en tus mensajes y en los
+  de los demás, como en WhatsApp.
+
 ## v1.12.2 — 2026-12-18
 
 _Android: adiós definitivo al aviso «Lista para recibir llamadas»._
