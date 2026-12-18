@@ -17,6 +17,40 @@ self.addEventListener("install", (event) => {
 self.addEventListener("message", (event) => {
   if (event.data?.type === "SKIP_WAITING") self.skipWaiting();
 });
+// 📤 "Compartir con SquadCore" (Web Share Target, manifest share_target POST multipart):
+// guarda los archivos compartidos en una caché local (nunca en el servidor) y abre la app en
+// /share-target?…, que muestra «¿A qué chat o grupo de SquadCore quieres enviarlo?».
+const SHARE_CACHE = "sc-share-v1";
+self.addEventListener("fetch", (event) => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== "POST" || url.origin !== self.location.origin || url.pathname !== "/share-target") return;
+  event.respondWith(
+    (async () => {
+      const q = new URLSearchParams();
+      try {
+        const form = await event.request.formData();
+        for (const k of ["title", "text", "url"]) {
+          const v = form.get(k);
+          if (typeof v === "string" && v.trim()) q.set(k, v.slice(0, 4000));
+        }
+        const files = form.getAll("files").filter((f): f is File => typeof f !== "string").slice(0, 10);
+        const cache = await caches.open(SHARE_CACHE);
+        for (const k of await cache.keys()) await cache.delete(k);
+        const meta: { name: string; type: string }[] = [];
+        for (const [i, f] of files.entries()) {
+          await cache.put(`/__share/${i}`, new Response(f, { headers: { "content-type": f.type || "application/octet-stream" } }));
+          meta.push({ name: f.name || `archivo-${i}`, type: f.type || "" });
+        }
+        await cache.put("/__share/meta", new Response(JSON.stringify(meta), { headers: { "content-type": "application/json" } }));
+        if (files.length) q.set("files", String(files.length));
+      } catch {
+        /* formulario ilegible: se abre igual el selector con lo que haya */
+      }
+      return Response.redirect(`/share-target?${q.toString()}`, 303);
+    })(),
+  );
+});
+
 clientsClaim();
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);

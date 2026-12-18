@@ -53,13 +53,23 @@ export interface PeerView {
   quality: Quality;
 }
 
-export type ScreenPreset = "game" | "game1440" | "smooth720" | "text";
-export const SCREEN_PRESETS: Record<ScreenPreset, { label: string; hint: string; w: number; h: number; fps: number; kbps: number; motion: boolean }> = {
+export type ScreenPreset = "hd720" | "fhd30" | "fhd60" | "game" | "game1440" | "smooth720" | "text";
+export const SCREEN_PRESETS: Record<ScreenPreset, { label: string; hint: string; w: number; h: number; fps: number; kbps: number; motion: boolean; content?: "detail" | "text" | "motion" }> = {
+  // nítidos (contentHint "detail" + mantener resolución): lo que se recomienda para ver texto / interfaces
+  hd720: { label: "720p 30 FPS", hint: "Nítido y ligero. Para conexiones normales.", w: 1280, h: 720, fps: 30, kbps: 2500, motion: false, content: "detail" },
+  fhd30: { label: "1080p 30 FPS", hint: "Recomendado: texto y pantallas legibles.", w: 1920, h: 1080, fps: 30, kbps: 4000, motion: false, content: "detail" },
+  fhd60: { label: "1080p 60 FPS", hint: "Nítido y fluido. Necesita buena subida (≈ 6 Mbps por espectador).", w: 1920, h: 1080, fps: 60, kbps: 6000, motion: false, content: "detail" },
   game: { label: "Juego fluido · 1080p 60 FPS", hint: "Prioriza los FPS. Ideal para mostrar partidas.", w: 1920, h: 1080, fps: 60, kbps: 8000, motion: true },
   game1440: { label: "Máxima calidad · 1440p 60 FPS", hint: "Necesita buena subida (≈ 12 Mbps por espectador).", w: 2560, h: 1440, fps: 60, kbps: 12000, motion: true },
   smooth720: { label: "Ligero · 720p 60 FPS", hint: "Para conexiones lentas o PCs modestos.", w: 1280, h: 720, fps: 60, kbps: 3500, motion: true },
-  text: { label: "Texto nítido · 1080p 30 FPS", hint: "Código, documentos: prioriza la nitidez.", w: 1920, h: 1080, fps: 30, kbps: 5000, motion: false },
+  text: { label: "Texto nítido · 1080p 30 FPS", hint: "Código, documentos: prioriza la nitidez.", w: 1920, h: 1080, fps: 30, kbps: 5000, motion: false, content: "text" },
 };
+/** Presets del selector rápido (antes y durante la transmisión). */
+export const QUICK_SCREEN_PRESETS: ScreenPreset[] = ["hd720", "fhd30", "fhd60"];
+/** Preset válido aunque en localStorage quede uno viejo o desconocido. */
+export const screenPresetOf = (k?: string) => SCREEN_PRESETS[(k && k in SCREEN_PRESETS ? k : "fhd30") as ScreenPreset];
+/** contentHint del track de pantalla: "detail"/"text" = el encoder prioriza nitidez. */
+const screenHint = (pr: (typeof SCREEN_PRESETS)[ScreenPreset]) => pr.content || (pr.motion ? "motion" : "detail");
 
 export interface VoiceSettings {
   input: string; // deviceId
@@ -127,7 +137,7 @@ const DEFAULTS: VoiceSettings = {
   pttRelease: 200,
   globalKeys: true,
   volumes: {},
-  screenPreset: "game",
+  screenPreset: "fhd30",
   screenAudio: true,
   micGain: 1,
   gateDb: -100,
@@ -441,9 +451,21 @@ class Peer {
       return 6; // rtx/red/ulpfec al final, pero presentes
     };
     const sorted = [...caps.codecs].sort((a, b) => rank(a) - rank(b));
+    // pantalla nítida (texto / interfaces): VP9 → H.264 → AV1 → VP8 (VP9 conserva mejor el texto
+    // con el mismo bitrate); en los presets de juego (motion) se mantiene H.264 por hardware.
+    const crisp = !screenPresetOf(state.settings.screenPreset).motion && want === "auto";
+    const rankScreen = (c: RTCRtpCodec) => {
+      const m = c.mimeType.toLowerCase();
+      if (m === "video/vp9") return 0;
+      if (m === "video/h264") return 1 + rank(c) / 10;
+      if (m === "video/av1") return 2;
+      if (m === "video/vp8") return 3;
+      return 6;
+    };
+    const sortedScreen = crisp ? [...caps.codecs].sort((a, b) => rankScreen(a) - rankScreen(b)) : sorted;
     for (const i of [MID.cam, MID.screen]) {
       try {
-        this.tx[i]?.setCodecPreferences(sorted);
+        this.tx[i]?.setCodecPreferences(i === MID.screen ? sortedScreen : sorted);
       } catch {
         /* navegador sin soporte */
       }
@@ -497,7 +519,7 @@ class Peer {
       },
       vs.degradation,
     );
-    const pr = SCREEN_PRESETS[state.settings.screenPreset];
+    const pr = screenPresetOf(state.settings.screenPreset);
     void set(
       this.tx[MID.screen],
       (e) => {
@@ -1018,14 +1040,14 @@ export function androidScreenStream(side: number, fps: number): Promise<MediaStr
 export async function startScreen(preset: ScreenPreset, withAudio: boolean) {
   if (!state.current) return;
   stopScreen(false);
-  const pr = SCREEN_PRESETS[preset];
+  const pr = screenPresetOf(preset);
   saveSettings({ screenPreset: preset, screenAudio: withAudio });
   try {
     if (androidScreen()) {
       // teléfono: lado máx. y fps según el preset (más bajos para no calentar el celular)
       const s = await androidScreenStream(Math.min(1280, Math.max(pr.w, pr.h)), Math.min(15, pr.fps));
       const v = s.getVideoTracks()[0]!;
-      v.contentHint = pr.motion ? "motion" : "detail";
+      v.contentHint = screenHint(pr);
       v.onended = () => stopScreen();
       set({ localScreen: s, screen: true });
       for (const p of Object.values(peers)) void p.syncScreen();
@@ -1042,13 +1064,33 @@ export async function startScreen(preset: ScreenPreset, withAudio: boolean) {
     } as DisplayMediaStreamOptions);
     const v = s.getVideoTracks()[0];
     if (!v) return;
-    v.contentHint = pr.motion ? "motion" : "detail";
+    v.contentHint = screenHint(pr);
     v.onended = () => stopScreen();
     set({ localScreen: s, screen: true });
     for (const p of Object.values(peers)) void p.syncScreen();
     sendState();
   } catch (e) {
     if ((e as DOMException)?.name !== "NotAllowedError") set({ error: "No se pudo compartir la pantalla." });
+  }
+}
+
+/** Cambiar la calidad de la pantalla que ya se está compartiendo (sin volver a elegir ventana). */
+export async function setScreenQuality(preset: ScreenPreset) {
+  const prev = screenPresetOf(state.settings.screenPreset);
+  const pr = screenPresetOf(preset);
+  saveSettings({ screenPreset: preset });
+  const v = state.localScreen?.getVideoTracks()[0];
+  if (v && !androidScreen()) {
+    await v.applyConstraints({ width: { ideal: pr.w, max: pr.w }, height: { ideal: pr.h, max: pr.h }, frameRate: { ideal: pr.fps, max: pr.fps } }).catch(() => {});
+  }
+  if (v) v.contentHint = screenHint(pr);
+  for (const p of Object.values(peers)) {
+    p.tune();
+    // el orden de códecs solo cambia al renegociar: únicamente si pasamos de "juego" a "nítido" o al revés
+    if (prev.motion !== pr.motion) {
+      p.prefs();
+      if (p.initiator) void p.offer();
+    }
   }
 }
 

@@ -17,6 +17,7 @@ import type { Attachment, BubbleStyle, CallCard, Message, ReminderCard, Room, Us
 import { joinVoice } from "../lib/voice";
 import { fmtDay, fmtRelative, fmtTime, hashColor, QUICK_EMOJIS, displayName, roomIcon, roomTitle } from "../lib/util";
 import { socket } from "../lib/ws";
+import { linkifyText } from "../lib/linkify";
 import { Avatar } from "./Avatar";
 import { GroupEditor } from "./Connections";
 import { Icon, withIcon, type IconName } from "./Icon";
@@ -257,7 +258,7 @@ function Chat({ room }: { room: Room }) {
                   <i />
                 </span>
               )}
-              {subtitle}
+              {typeof subtitle === "string" && subtitle === room.topic ? linkifyText(subtitle) : subtitle}
             </div>
             <div className="truncate text-[10px] text-mute" title="Llave de sala AES-256-GCM distribuida con X25519 y firmas Ed25519">
               {secLabel}

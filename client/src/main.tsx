@@ -7,11 +7,17 @@ import { isTauri } from "./lib/api";
 import { applyEarly } from "./lib/theme-engine";
 import { getState } from "./lib/store";
 import { initUpdates } from "./lib/updates";
+import { installExternalLinks } from "./lib/linkify";
+import { initShare } from "./lib/share";
 
 // aplica el último tema conocido ANTES de pintar (sin parpadeo)
 applyEarly(getState().prefs);
 
 applyPerf();
+// enlaces externos: navegador del sistema en Tauri, pestaña nueva en web; bloquea javascript:/data:
+installExternalLinks();
+// 📤 lo compartido desde otras apps (PWA share_target / Android ACTION_SEND) queda pendiente hasta elegir chat
+initShare();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />

@@ -10,6 +10,7 @@ import { downloadText, pickCssFile, wallTemplate } from "../lib/css-templates";
 import { safeUrl as safeHttpsUrl, scopeWallCss } from "../lib/css-sanitize";
 import { Icon, withIcon } from "./Icon";
 import { prepareImage } from "../lib/image-prep";
+import { linkifyText } from "../lib/linkify";
 import {
   GRADIENT_PRESETS,
   NEUTRAL,
@@ -477,7 +478,7 @@ function Item(props: {
               @{o.handle} · {o.friend_code}
             </div>
             {o.mood && <div className="truncate text-sm opacity-80">{o.mood}</div>}
-            {o.bio && <div className="line-clamp-2 text-xs opacity-70">{o.bio}</div>}
+            {o.bio && <div className="line-clamp-2 text-xs opacity-70">{linkifyText(o.bio)}</div>}
             <div className="pt-1 text-[11px] opacity-50">👁 {props.wall.visits} visitas</div>
           </div>
         </div>

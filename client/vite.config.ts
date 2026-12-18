@@ -30,6 +30,18 @@ export default defineConfig({
         orientation: "any",
         start_url: "/",
         scope: "/",
+        // 📤 aparece en el menú "Compartir" de Android/Chrome (Instagram, Reels, galería, navegador…)
+        share_target: {
+          action: "/share-target",
+          method: "POST",
+          enctype: "multipart/form-data",
+          params: {
+            title: "title",
+            text: "text",
+            url: "url",
+            files: [{ name: "files", accept: ["image/*", "video/*"] }],
+          },
+        },
         icons: [
           { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
           { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },

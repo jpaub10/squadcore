@@ -27,6 +27,7 @@ import { initCallBackground } from "./lib/callbg";
 import { CallBubble } from "./components/CallBubble";
 import { RemoteLayer } from "./components/RemoteDesktop";
 import { AndroidCallsPrompt } from "./components/AndroidCalls";
+import { ShareTargetModal } from "./components/ShareTarget";
 
 function useThemeEngine() {
   const prefs = useApp((s) => s.prefs);
@@ -195,6 +196,7 @@ export default function App() {
       <CallBubble />
       <RemoteLayer />
       <AndroidCallsPrompt />
+      <ShareTargetModal />
     </div>
   );
 }

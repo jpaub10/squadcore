@@ -33,6 +33,7 @@ class MainActivity : TauriActivity() {
     }
     ViewCompat.requestApplyInsets(root)
     ScCall.takeIntent(this, intent)
+    ScShare.takeIntent(this, intent) // 📤 "Compartir con SquadCore" (ver ScShare.kt)
     ScCall.activityAlive = true
   }
 
@@ -41,6 +42,7 @@ class MainActivity : TauriActivity() {
     super.onNewIntent(intent)
     setIntent(intent)
     ScCall.takeIntent(this, intent)
+    ScShare.takeIntent(this, intent)
   }
 
   // 🖥️ permiso del sistema para compartir la pantalla del teléfono (ver ScScreen.kt)
@@ -75,5 +77,6 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(ScFiles(this), "SCFiles")
     webView.addJavascriptInterface(ScCall(this, webView), "SCCall")
     webView.addJavascriptInterface(ScScreen(this, webView), "SCScreen")
+    webView.addJavascriptInterface(ScShare(this, webView), "SCShare")
   }
 }

@@ -19,21 +19,56 @@ export function ScreenViewer({ stream, title, onClose }: { stream: MediaStream; 
   const start = useRef<{ d: number; s: number; x: number; y: number; cx: number; cy: number } | null>(null);
   const lastTap = useRef(0);
   const hideT = useRef(0);
+  // onClose por ref: si el padre pasa una función nueva en cada render, el efecto de pantalla
+  // completa NO debe reiniciarse (antes salía y volvía a pedir fullscreen sin gesto → se cerraba)
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const [isFs, setIsFs] = useState(false);
+  const fsBusy = useRef(0);
+  const keepOpen = useRef(false); // salir a ventana con ⛶ no cierra el visor
 
+  // el stream puede cambiar (renegociación WebRTC) sin tocar la pantalla completa
   useEffect(() => {
     const v = vid.current!;
-    v.srcObject = stream;
+    if (v.srcObject !== stream) v.srcObject = stream;
     void v.play().catch(() => {});
+  }, [stream]);
+
+  /** Entrar / salir de la pantalla completa real sobre el contenedor estable (nunca sobre el <video>). */
+  const toggleFs = () => {
+    const now = Date.now();
+    if (now - fsBusy.current < 600) return; // candado anti doble clic
+    fsBusy.current = now;
+    const el = box.current;
+    if (!el) return;
+    if (document.fullscreenElement !== el) void (el.requestFullscreen?.({ navigationUI: "hide" }) ?? Promise.resolve()).catch(() => {});
+    else {
+      keepOpen.current = true;
+      void document.exitFullscreen().catch(() => {});
+    }
+  };
+
+  useEffect(() => {
     // pantalla completa real (PC / navegador); en el APK, modo inmersivo nativo
     const el = box.current!;
     const B = bridge();
+    let entered = false;
     if (B?.immersive) B.immersive(true, 0);
-    else void (el.requestFullscreen?.({ navigationUI: "hide" }) ?? Promise.resolve()).catch(() => {});
+    else {
+      fsBusy.current = Date.now();
+      void (el.requestFullscreen?.({ navigationUI: "hide" }) ?? Promise.resolve()).catch(() => {});
+    }
     const onFs = () => {
-      if (!document.fullscreenElement && !B?.immersive) onClose();
+      const on = document.fullscreenElement === el;
+      setIsFs(on);
+      if (on) entered = true;
+      // solo se cierra si el usuario SALIÓ de una pantalla completa que sí se logró (Esc / gesto del sistema);
+      // si el navegador la rechazó, el visor sigue como capa a toda la ventana
+      else if (keepOpen.current) keepOpen.current = false;
+      else if (entered && !document.fullscreenElement && !B?.immersive) closeRef.current();
     };
     document.addEventListener("fullscreenchange", onFs);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeRef.current();
     addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("fullscreenchange", onFs);
@@ -46,7 +81,7 @@ export function ScreenViewer({ stream, title, onClose }: { stream: MediaStream; 
         /* */
       }
     };
-  }, [stream, onClose]);
+  }, []);
 
   // girar según la forma de lo compartido (teléfono)
   useEffect(() => {
@@ -86,6 +121,7 @@ export function ScreenViewer({ stream, title, onClose }: { stream: MediaStream; 
     <div
       ref={box}
       className="fixed inset-0 z-[95] touch-none overflow-hidden bg-black select-none"
+      onDoubleClick={(e) => e.stopPropagation()}
       onPointerMove={(e) => {
         poke();
         const p = pts.current;
@@ -156,6 +192,11 @@ export function ScreenViewer({ stream, title, onClose }: { stream: MediaStream; 
         {isPhone() && (
           <button className="rounded-full bg-white/15 p-2" title="Girar" onClick={() => setMode((m) => (m === 1 ? 2 : 1))}>
             <Icon name="undo" />
+          </button>
+        )}
+        {!bridge()?.immersive && (
+          <button className="sc-fs-toggle rounded-full bg-white/15 px-2.5 py-1 text-base leading-none" title={isFs ? "Salir a ventana" : "Pantalla completa"} aria-label="Pantalla completa" onClick={toggleFs}>
+            ⛶
           </button>
         )}
         <button className="rounded-full bg-white/15 p-2" title="Salir de pantalla completa" onClick={onClose}>

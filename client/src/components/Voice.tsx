@@ -1,6 +1,6 @@
 // 🔊 Interfaz de llamadas: canales de voz en la barra lateral, escenario de llamada (cámaras y
 // pantallas compartidas), panel de control, llamada entrante, compartir pantalla y ajustes de voz.
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { openRoom, setState, toast, useApp } from "../lib/store";
 import type { Room, User } from "../lib/types";
 import {
@@ -10,8 +10,11 @@ import {
   joinVoice,
   leaveVoice,
   myVid,
+  QUICK_SCREEN_PRESETS,
   saveSettings,
   SCREEN_PRESETS,
+  screenPresetOf,
+  setScreenQuality,
   setUserVolume,
   startScreen,
   stopScreen,
@@ -217,6 +220,11 @@ export function CallStage({ room }: { room: Room }) {
   const [size, setSize] = useState<"min" | "normal" | "max">("normal");
   const [focus, setFocus] = useState<string | null>(null);
   const [screenDlg, setScreenDlg] = useState(false);
+  // visor a pantalla completa de una pantalla compartida: vive aquí (no dentro del mosaico) para que
+  // cambiar el foco / la cuadrícula o un re-render del mosaico no lo desmonte y saque de pantalla completa
+  const [fullVid, setFullVid] = useState<string | null>(null);
+  const closeFull = useCallback(() => setFullVid(null), []);
+  const fsLock = useRef(0);
   const stageRef = useRef<HTMLDivElement>(null);
   const members = v.rooms[room.id] || [];
   const here = v.current === room.id;
@@ -258,9 +266,15 @@ export function CallStage({ room }: { room: Room }) {
   const fullscreen = () => {
     const el = stageRef.current;
     if (!el) return;
-    if (document.fullscreenElement) void document.exitFullscreen();
+    // candado anti doble clic: un segundo toggle mientras el anterior aún está en curso lo deshacía
+    const now = Date.now();
+    if (now - fsLock.current < 600) return;
+    fsLock.current = now;
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
     else void el.requestFullscreen?.().catch(() => {});
   };
+  const fullStream = fullVid ? (v.peers[fullVid]?.screen ?? null) : null;
+  const fullUser = fullVid ? users[members.find((m) => m.vid === fullVid)?.user_id || ""] : undefined;
 
   return (
     <div ref={stageRef} className={`call-stage relative flex shrink-0 flex-col border-b border-line bg-black/85 ${heights[size]} transition-[height]`}>
@@ -274,13 +288,13 @@ export function CallStage({ room }: { room: Room }) {
         {focused && size !== "min" ? (
           <div className="flex h-full gap-2">
             <div className="min-w-0 flex-1">
-              <TileView t={focused} users={users} speaking={!!v.speaking[focused.vid]} big onClick={() => setFocus(null)} />
+              <TileView t={focused} users={users} speaking={!!v.speaking[focused.vid]} big onClick={() => setFocus(null)} onFull={setFullVid} />
             </div>
             {others.length > 0 && (
               <div className="scroll-thin hidden w-40 shrink-0 flex-col gap-2 overflow-y-auto md:flex">
                 {others.map((t) => (
                   <div key={t.key} className="h-24 shrink-0">
-                    <TileView t={t} users={users} speaking={!!v.speaking[t.vid]} onClick={() => setFocus(t.key)} />
+                    <TileView t={t} users={users} speaking={!!v.speaking[t.vid]} onClick={() => setFocus(t.key)} onFull={setFullVid} />
                   </div>
                 ))}
               </div>
@@ -289,7 +303,7 @@ export function CallStage({ room }: { room: Room }) {
         ) : (
           <div className={`grid h-full gap-2 ${size === "min" ? "grid-flow-col auto-cols-[8rem]" : tiles.length <= 1 ? "grid-cols-1" : tiles.length <= 4 ? "grid-cols-2" : tiles.length <= 9 ? "grid-cols-3" : "grid-cols-4"} overflow-auto`}>
             {tiles.map((t) => (
-              <TileView key={t.key} t={t} users={users} speaking={!!v.speaking[t.vid]} onClick={() => setFocus(t.key)} compact={size === "min"} />
+              <TileView key={t.key} t={t} users={users} speaking={!!v.speaking[t.vid]} onClick={() => setFocus(t.key)} compact={size === "min"} onFull={setFullVid} />
             ))}
           </div>
         )}
@@ -300,6 +314,21 @@ export function CallStage({ room }: { room: Room }) {
         <StageBtn icon={v.deaf ? "deaf" : "headphones"} active={v.deaf} title="Ensordecer" onClick={toggleDeaf} />
         <StageBtn icon={v.video ? "video" : "video-off"} on={v.video} title="Cámara" onClick={() => void toggleCamera()} />
         {canShareScreen() && <StageBtn icon={v.screen ? "screen-off" : "screen"} on={v.screen} title={v.screen ? "Dejar de compartir" : "Compartir pantalla"} onClick={() => (v.screen ? stopScreen() : setScreenDlg(true))} />}
+        {v.screen && (
+          <select
+            className="sc-screen-quality h-9 rounded-full bg-white/10 px-2 text-xs text-white"
+            title="Calidad de la pantalla compartida"
+            value={v.settings.screenPreset}
+            onChange={(e) => void setScreenQuality(e.target.value as ScreenPreset)}
+          >
+            {!QUICK_SCREEN_PRESETS.includes(v.settings.screenPreset) && <option value={v.settings.screenPreset}>{screenPresetOf(v.settings.screenPreset).label}</option>}
+            {QUICK_SCREEN_PRESETS.map((k) => (
+              <option key={k} value={k} className="text-black">
+                {SCREEN_PRESETS[k].label}
+              </option>
+            ))}
+          </select>
+        )}
         <RecordButton />
         <StageBtn icon="hangup" danger title="Colgar" onClick={leaveVoice} />
         <span className="mx-1 h-6 w-px bg-white/20" />
@@ -308,6 +337,7 @@ export function CallStage({ room }: { room: Room }) {
         <StageBtn icon="frame" title="Pantalla completa" onClick={fullscreen} />
       </div>
       {screenDlg && <ScreenDialog onClose={() => setScreenDlg(false)} />}
+      {fullVid && fullStream && <ScreenViewer stream={fullStream} title={`Pantalla de ${fullUser?.display_name || "…"}`} onClose={closeFull} />}
     </div>
   );
 }
@@ -385,11 +415,11 @@ function StageBtn({ icon, title, onClick, active, on, danger }: { icon: IconName
   );
 }
 
-function TileView({ t, users, speaking, big, compact, onClick }: { t: Tile; users: Record<string, User>; speaking: boolean; big?: boolean; compact?: boolean; onClick: () => void }) {
+function TileView({ t, users, speaking, big, compact, onClick, onFull }: { t: Tile; users: Record<string, User>; speaking: boolean; big?: boolean; compact?: boolean; onClick: () => void; onFull: (vid: string) => void }) {
   const v = useVoice();
   const u = users[t.user_id];
   const [vol, setVol] = useState(false);
-  const [full, setFull] = useState(false);
+  const setFull = (on: boolean) => on && onFull(t.vid);
   const name = (t.me ? "Tú" : u?.display_name || "…") + (t.kind === "screen" ? " · pantalla" : "");
   const isScreen = t.kind === "screen";
   const watching = t.me || !!t.peer?.watching;
@@ -398,7 +428,6 @@ function TileView({ t, users, speaking, big, compact, onClick }: { t: Tile; user
       className={`group relative h-full min-h-0 overflow-hidden rounded-xl bg-neutral-900 ring-2 transition ${speaking && !isScreen ? "ring-green-400" : "ring-transparent"}`}
       onDoubleClick={() => (t.kind === "screen" && t.stream && !t.me ? setFull(true) : onClick())}
     >
-      {full && t.stream && <ScreenViewer stream={t.stream} title={`Pantalla de ${u?.display_name || "…"}`} onClose={() => setFull(false)} />}
       {isScreen && !watching ? (
         <div className="flex h-full flex-col items-center justify-center gap-2 p-2 text-center text-white">
           <span className="rounded bg-red-500 px-1.5 text-[10px] font-bold">EN VIVO</span>
@@ -430,8 +459,8 @@ function TileView({ t, users, speaking, big, compact, onClick }: { t: Tile; user
           </button>
         )}
         {isScreen && !t.me && watching && t.stream && (
-          <button className="sc-screen-full rounded bg-black/60 p-1 text-white" title="Ver en pantalla completa" onClick={() => setFull(true)}>
-            <Icon name="frame" />
+          <button className="sc-screen-full rounded bg-black/60 p-1 text-white" title="Ver en pantalla completa" aria-label="Pantalla completa" onClick={(e) => (e.stopPropagation(), setFull(true))}>
+            ⛶
           </button>
         )}
         {isScreen && !t.me && watching && (
@@ -479,7 +508,7 @@ function ScreenDialog({ onClose }: { onClose: () => void }) {
           Incluir el sonido (del juego / de la pestaña)
         </label>
         <p className="text-xs text-mute">
-          Se envía directo a cada persona que pulse «Ver stream» (P2P, sin servidor). Se usa H.264 por hardware cuando está disponible para no quitarle rendimiento al juego. En Windows, para el sonido, elige «Pantalla completa» y marca «Compartir audio del sistema».
+          Se envía directo a cada persona que pulse «Ver stream» (P2P, sin servidor). Los presets nítidos (720p / 1080p) priorizan que el texto se lea (VP9 si está disponible); los de juego usan H.264 por hardware para no quitarle rendimiento al juego. Puedes cambiar la calidad durante la transmisión. En Windows, para el sonido, elige «Pantalla completa» y marca «Compartir audio del sistema».
         </p>
       </div>
       <div className="mt-4 flex justify-end gap-2">

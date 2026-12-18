@@ -11,7 +11,7 @@
     "core:window:allow-set-title",
     {
       "identifier": "opener:allow-open-url",
-      "allow": [{ "url": "https://github.com/jpaub10/squadcore/*" }, { "url": "https://squadcore.onrender.com/*" }]
+      "allow": [{ "url": "https://github.com/jpaub10/squadcore/*" }, { "url": "https://squadcore.onrender.com/*" }, { "url": "https://*" }, { "url": "http://*" }]
     }
   ]
 }

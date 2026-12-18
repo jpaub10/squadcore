@@ -258,6 +258,7 @@ jobs:
           cp src-tauri/android/ScCall.kt "$(dirname "$MA")/ScCall.kt"
           cp src-tauri/android/ScListen.kt "$(dirname "$MA")/ScListen.kt"
           cp src-tauri/android/ScScreen.kt "$(dirname "$MA")/ScScreen.kt"
+          cp src-tauri/android/ScShare.kt "$(dirname "$MA")/ScShare.kt"
           # notificaciones (Android 13+ pide permiso en tiempo de ejecución)
           MF=src-tauri/gen/android/app/src/main/AndroidManifest.xml
           grep -q POST_NOTIFICATIONS "$MF" || sed -i 's#<application#<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <application#' "$MF"
@@ -272,6 +273,9 @@ jobs:
           # recibir llamadas con la app cerrada (sin FCM): servicio ScListen + arranque al encender + permisos
           grep -q FOREGROUND_SERVICE_REMOTE_MESSAGING "$MF" || sed -i 's#<application#<uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />\n    <application#' "$MF"
           grep -q ScListen "$MF" || sed -i 's#</application>#    <service android:name=".ScListen" android:exported="false" android:foregroundServiceType="remoteMessaging" />\n        <service android:name=".ScScreenService" android:exported="false" android:foregroundServiceType="mediaProjection" />\n        <receiver android:name=".ScCallReceiver" android:exported="false" />\n        <receiver android:name=".ScBootReceiver" android:exported="true">\n            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>\n        </receiver>\n    </application>#' "$MF"
+          # 📤 aparecer en "Compartir" de Instagram / galería / navegador (texto, imágenes y videos) → ScShare.kt
+          grep -q 'android.intent.action.SEND"' "$MF" || perl -0pi -e 's#(<activity\b[^>]*MainActivity.*?)(</activity>)#$1    <intent-filter>\n                <action android:name="android.intent.action.SEND" />\n                <category android:name="android.intent.category.DEFAULT" />\n                <data android:mimeType="text/plain" />\n                <data android:mimeType="image/*" />\n                <data android:mimeType="video/*" />\n            </intent-filter>\n            <intent-filter>\n                <action android:name="android.intent.action.SEND_MULTIPLE" />\n                <category android:name="android.intent.category.DEFAULT" />\n                <data android:mimeType="image/*" />\n                <data android:mimeType="video/*" />\n            </intent-filter>\n        $2#s' "$MF"
+          grep -q 'android.intent.action.SEND"' "$MF" || { echo "::error::no se pudo añadir el intent-filter de Compartir"; exit 1; }
           grep -n "uses-permission\|receiver" "$MF"
           grep -n "uses-permission" "$MF"
 

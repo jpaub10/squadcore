@@ -10,6 +10,7 @@ mod models;
 mod push;
 mod routes;
 mod sanitize;
+mod share;
 mod state;
 mod store;
 mod theme;
@@ -302,6 +303,8 @@ async fn main() -> anyhow::Result<()> {
 
     let mut app = routes::api(state.clone())
         .route("/media/{file}", axum::routing::get(media_store::serve).with_state(state.clone()))
+        // respaldo del Web Share Target de la PWA (si el service worker no lo atendió)
+        .route("/share-target", axum::routing::post(share::post))
         .nest_service("/uploads", ServeDir::new(cfg.data_dir.join("uploads")));
     if cfg.static_dir.join("index.html").exists() {
         tracing::info!("sirviendo frontend desde {}", cfg.static_dir.display());
