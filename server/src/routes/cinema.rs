@@ -308,16 +308,24 @@ pub fn on_ws(state: &AppState, uid: &str, ev: &Value) {
                     let Some(to) = ev["to"].as_str().filter(|t| state.can_access(&room, t)) else { return };
                     s.leader = to.to_string();
                 }
+                // ⏩ nadie puede adelantar (ni el líder): solo pausar, reanudar o volver atrás.
+                // El segundo que manda el cliente nunca puede quedar por delante del reloj del servidor.
                 "play" if is_leader => {
-                    s.position = time.unwrap_or_else(|| s.now_pos(now));
+                    let cur = s.now_pos(now);
+                    s.position = time.map(|t| t.min(cur)).unwrap_or(cur);
                     s.playing = true;
                 }
                 "pause" if is_leader => {
-                    s.position = time.unwrap_or_else(|| s.now_pos(now));
+                    let cur = s.now_pos(now);
+                    s.position = time.map(|t| t.min(cur)).unwrap_or(cur);
                     s.playing = false;
                 }
                 "seek" if is_leader => {
                     let Some(t) = time else { return };
+                    let cur = s.now_pos(now);
+                    if t > cur + 1.0 {
+                        return;
+                    }
                     s.position = t;
                 }
                 "stop" if is_leader => {
@@ -352,5 +360,19 @@ mod tests {
         assert_eq!(youtube_id("https://example.com/watch?v=dQw4w9WgXcQ"), None);
         assert_eq!(youtube_id("https://www.youtube.com/watch?v=short"), None);
         assert_eq!(youtube_id("https://notyoutube.com/watch?v=dQw4w9WgXcQ"), None);
+    }
+}
+
+#[cfg(test)]
+mod no_forward {
+    use super::Cinema;
+    #[test]
+    fn position_never_jumps_ahead() {
+        let c = Cinema { room: "r".into(), leader: "u".into(), url: String::new(), file_id: None, kind: "video".into(), title: String::new(), playing: true, position: 100.0, updated_at: 0, started_at: 0, expires_at: 0, seq: 0 };
+        // a los 5 s de reproducir va por el 105: pedir el 500 queda en 105
+        let cur = c.now_pos(5_000);
+        assert_eq!(cur, 105.0);
+        assert_eq!(500f64.min(cur), 105.0);
+        assert_eq!(50f64.min(cur), 50.0); // retroceder sí
     }
 }

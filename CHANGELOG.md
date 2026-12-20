@@ -6,6 +6,14 @@ Las apps se actualizan solas (web, escritorio y, en Android, tras activar una ca
 <!-- Formato: "## vX.Y.Z — AAAA-MM-DD" + un resumen en cursiva + viñetas. La app y las notas de
      cada Release de GitHub leen este archivo: mantenlo así para que se vea bien en todos lados. -->
 
+## v1.16.1 — 2026-12-20
+
+_En el Cine nadie puede adelantar la película._
+
+- ⏩ **Sin adelantar**: ni el líder ni nadie puede saltar hacia delante (ni con la barra ni con botones);
+  el servidor lo impide aunque alguien use una versión vieja de la app. Pausar, reanudar y **volver
+  atrás** para repetir una escena siguen funcionando.
+
 ## v1.16.0 — 2026-12-20
 
 _¡Llega la Discoteca! Música de YouTube juntos, chats con clave, menú de cada chat y actualizaciones al instante._

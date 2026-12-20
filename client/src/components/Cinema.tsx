@@ -107,7 +107,7 @@ function StartForm({ room }: { room: Room }) {
   };
   return (
     <div className="sc-cinema-form">
-      <p className="sc-cinema-note">Elige la película. Quien la inicia es el <b>líder</b>: solo esa persona pausa, reanuda o adelanta, y todos ven lo mismo al mismo segundo.</p>
+      <p className="sc-cinema-note">Elige la película. Quien la inicia es el <b>líder</b>: solo esa persona pausa, reanuda o vuelve atrás, y todos ven lo mismo al mismo segundo. Nadie puede adelantar la película.</p>
       <input className="sc-input input" placeholder="Título (opcional)" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} />
       <div className="flex gap-2">
         <input className="sc-input input flex-1" placeholder="Link de YouTube o directo: https://…/pelicula.mp4 o .m3u8" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === "Enter" && startLink()} />
@@ -338,7 +338,8 @@ function Screening({ room, st }: { room: Room; st: CinemaState }) {
       () => {},
     );
   const pos = () => player.current?.time() ?? expectedTime(st);
-  const seekTo = (t: number) => cinemaOp(room.id, "seek", { time: Math.max(0, dur ? Math.min(dur - 0.5, t) : t) });
+  // solo hacia atrás: el servidor también rechaza cualquier salto hacia delante
+  const seekTo = (t: number) => cinemaOp(room.id, "seek", { time: Math.max(0, Math.min(t, expectedTime(st))) });
   const setBuf = (b: Buffer) => {
     localStorage.setItem("sc_cinema_buf", b);
     setBuffer(b);
@@ -398,7 +399,8 @@ function Screening({ room, st }: { room: Room; st: CinemaState }) {
             step={1}
             value={drag ?? now}
             disabled={!leader || !dur}
-            onChange={(e) => setDrag(Number(e.target.value))}
+            // ⏩ no se puede adelantar: la barra solo deja ir hacia atrás del punto actual
+            onChange={(e) => setDrag(Math.min(Number(e.target.value), expectedTime(st)))}
             onPointerUp={() => {
               if (drag !== null) seekTo(drag);
               setDrag(null);
@@ -423,12 +425,7 @@ function Screening({ room, st }: { room: Room; st: CinemaState }) {
               <button className="sc-cinema-btn sc-cinema-main" onClick={() => cinemaOp(room.id, st.isPlaying ? "pause" : "play", { time: pos() })} title={st.isPlaying ? "Pausar para todos" : "Reanudar para todos"}>
                 {st.isPlaying ? "⏸ Pausar" : "▶ Reproducir"}
               </button>
-              <button className="sc-cinema-btn" onClick={() => seekTo(pos() + 10)} title="Adelantar 10 s">
-                10»
-              </button>
-              <button className="sc-cinema-btn" onClick={() => seekTo(pos() + 30)} title="Adelantar 30 s">
-                30»
-              </button>
+              <span className="text-[11px] opacity-60" title="En el Cine nadie puede adelantar la película">⏩ sin adelantar</span>
               {others.length > 0 && (
                 <select className="sc-cinema-select" value="" onChange={(e) => e.target.value && cinemaOp(room.id, "lead", { to: e.target.value })} title="Pasar el control">
                   <option value="">👑 Pasar control…</option>
