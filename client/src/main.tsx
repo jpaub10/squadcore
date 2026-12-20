@@ -18,6 +18,13 @@ applyPerf();
 installExternalLinks();
 // 📤 lo compartido desde otras apps (PWA share_target / Android ACTION_SEND) queda pendiente hasta elegir chat
 initShare();
+// 🖱️ sin el menú del navegador al hacer clic derecho (Atrás, Recargar, Inspeccionar…): parece una app, no una web.
+// Se mantiene solo donde se escribe (cajas de texto), para poder pegar, corregir ortografía, etc.
+document.addEventListener("contextmenu", (e) => {
+  const el = e.target as HTMLElement | null;
+  if (el?.closest?.("input, textarea, [contenteditable=''], [contenteditable='true']")) return;
+  e.preventDefault();
+});
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />

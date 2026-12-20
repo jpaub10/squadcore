@@ -6,6 +6,21 @@ Las apps se actualizan solas (web, escritorio y, en Android, tras activar una ca
 <!-- Formato: "## vX.Y.Z — AAAA-MM-DD" + un resumen en cursiva + viñetas. La app y las notas de
      cada Release de GitHub leen este archivo: mantenlo así para que se vea bien en todos lados. -->
 
+## v1.14.0 — 2026-12-19
+
+_Borra tus chats Yo a Yo, pon un GIF al entrar a un chat y adiós al menú del navegador._
+
+- 🗑️ **Borrar chats Yo a Yo**: con el botón de la papelera al pasar el ratón por el chat en la lista,
+  o desde el menú del chat (**Borrar este chat**). Pide confirmación y borra también sus notas.
+- 🎞️ **GIF en pantalla al entrar**: en _Personalizar chat → Animación al entrar_ elige **GIF en pantalla**,
+  sube tu GIF (o pega su enlace) y decide cuánto tiempo se queda (0,5–8 s) y si ocupa toda la pantalla,
+  se ve entero o sale en el centro. Aparece encima de todo, siempre desde el principio, y se quita solo
+  o al tocarlo. Puede ser uno distinto por chat o el mismo para todos.
+- 🌊 **Animaciones más fluidas**: arrancan un fotograma después de abrir el chat (ya no compiten con la
+  carga de los mensajes), movimientos más cortos y por GPU, y curva «Fluida» por defecto.
+- 🖱️ **Sin el menú del navegador**: el clic derecho ya no muestra «Atrás / Recargar / Inspeccionar».
+  Sigue funcionando en las cajas de texto para poder pegar y corregir.
+
 ## v1.13.0 — 2026-12-18
 
 _Gemelo digital mucho más tú, y deslizar para responder hacia cualquier lado._

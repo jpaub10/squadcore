@@ -1,8 +1,9 @@
 // 🎨 Personalizar un chat: apodo del contacto, sonido propio, colores, privacidad de avisos…
-import { useMemo, useState } from "react";
-import { DEFAULT_MS, EASINGS, TRANSITIONS, reducedMotion, sanitizeKeyframes } from "../lib/chat-transition";
+import { useMemo, useRef, useState } from "react";
+import { DEFAULT_GIF_MS, DEFAULT_MS, EASINGS, FLUID, GIF_FITS, TRANSITIONS, reducedMotion, safeGifUrl, sanitizeKeyframes } from "../lib/chat-transition";
+import { upload } from "../lib/api";
 import { SoundPicker } from "./SoundPicker";
-import { getState, updatePrefs, useApp } from "../lib/store";
+import { errMsg, getState, toast, updatePrefs, useApp } from "../lib/store";
 import type { ChatPrefs, ChatTransition, Room } from "../lib/types";
 import { Modal } from "./Voice";
 
@@ -94,6 +95,76 @@ function ColorPick({ label, v, on }: { label: string; v?: string; on: (c: string
   );
 }
 
+/** 🎞️ El GIF que aparece en pantalla al entrar: subir uno o pegar su enlace, duración y tamaño. */
+function GifPicker({ t, save }: { t: ChatTransition; save: (p: Partial<ChatTransition>) => void }) {
+  const [url, setUrl] = useState(t.gif || "");
+  const [busy, setBusy] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
+  const src = safeGifUrl(t.gif);
+  async function pick(f: File | undefined) {
+    if (!f) return;
+    if (!/^image\/(gif|webp|png|apng)$/.test(f.type)) return toast("Elige un GIF (o WEBP/PNG animado)");
+    setBusy(true);
+    try {
+      const a = await upload(f, "enter");
+      setUrl(a.url);
+      save({ gif: a.url });
+    } catch (e) {
+      toast(errMsg(e));
+    } finally {
+      setBusy(false);
+      if (file.current) file.current.value = "";
+    }
+  }
+  function applyUrl() {
+    if (!safeGifUrl(url)) return toast("Pega un enlace https:// directo al GIF (que termine en .gif o .webp)");
+    save({ gif: url.trim() });
+  }
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md border border-line bg-panel2 text-2xl">
+          {src ? <img src={src} alt="" className="h-full w-full object-cover" /> : "🎞️"}
+        </div>
+        <div className="min-w-0 flex-1 space-y-1">
+          <button className="sc-btn btn btn-ghost w-full px-2 py-1 text-xs" disabled={busy} onClick={() => file.current?.click()}>
+            {busy ? "Subiendo…" : src ? "Cambiar GIF…" : "Subir un GIF…"}
+          </button>
+          <input ref={file} type="file" accept="image/gif,image/webp,image/png" hidden onChange={(e) => pick(e.target.files?.[0])} />
+          <div className="flex gap-1">
+            <input
+              className="sc-input input min-w-0 flex-1 py-1 text-xs"
+              placeholder="…o pega el enlace https:// del GIF"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && applyUrl()}
+            />
+            <button className="sc-btn btn btn-ghost px-2 py-1 text-xs" onClick={applyUrl} disabled={!url.trim() || url.trim() === t.gif}>
+              Usar
+            </button>
+          </div>
+        </div>
+      </div>
+      <label className="flex items-center gap-2 text-xs">
+        <span className="w-20 shrink-0 text-mute">En pantalla</span>
+        <input type="range" className="min-w-0 flex-1" min={500} max={8000} step={100} value={t.gifMs || DEFAULT_GIF_MS} onChange={(e) => save({ gifMs: Number(e.target.value) })} />
+        <span className="w-14 text-right tabular-nums">{((t.gifMs || DEFAULT_GIF_MS) / 1000).toFixed(1)} s</span>
+      </label>
+      <label className="flex items-center gap-2 text-xs">
+        <span className="w-20 shrink-0 text-mute">Tamaño</span>
+        <select className="sc-input input py-1 text-xs" value={t.gifFit || "cover"} onChange={(e) => save({ gifFit: e.target.value as ChatTransition["gifFit"] })}>
+          {GIF_FITS.map(([v, label]) => (
+            <option key={v} value={v}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="text-[11px] text-mute">Aparece encima de todo al abrir el chat y se quita solo (o al tocarlo). En Giphy/Tenor usa «Copiar enlace del GIF», no el de la página.</p>
+    </div>
+  );
+}
+
 /** 🎬 Animación al entrar: de este chat o la de todos ("*"). */
 function EnterAnimation({ roomId }: { roomId: string }) {
   const all = useApp((s) => s.prefs.chatTransitions) || {};
@@ -116,6 +187,8 @@ function EnterAnimation({ roomId }: { roomId: string }) {
     if (p === null) delete next[key];
     else next[key] = { ...t, ...p };
     updatePrefs({ chatTransitions: next });
+    // con GIF, mover la duración o el tamaño no lo relanza (solo al elegir uno nuevo o «Probar»)
+    if (next[key]?.kind === "gif" && !(p && ("gif" in p || "kind" in p))) return;
     window.setTimeout(() => window.dispatchEvent(new Event("sc-enter-replay")), 30);
   };
   return (
@@ -138,7 +211,8 @@ function EnterAnimation({ roomId }: { roomId: string }) {
           </option>
         ))}
       </select>
-      {t.kind !== "none" && (
+      {t.kind === "gif" && <GifPicker t={t} save={save} />}
+      {t.kind !== "none" && t.kind !== "gif" && (
         <>
           <label className="flex items-center gap-2 text-xs">
             <span className="w-20 shrink-0 text-mute">Duración</span>
@@ -147,7 +221,7 @@ function EnterAnimation({ roomId }: { roomId: string }) {
           </label>
           <label className="flex items-center gap-2 text-xs">
             <span className="w-20 shrink-0 text-mute">Curva</span>
-            <select className="sc-input input py-1 text-xs" value={t.easing || "ease-out"} onChange={(e) => save({ easing: e.target.value })}>
+            <select className="sc-input input py-1 text-xs" value={t.easing || FLUID} onChange={(e) => save({ easing: e.target.value })}>
               {EASINGS.map(([v, label]) => (
                 <option key={v} value={v}>
                   {label}
@@ -175,7 +249,7 @@ function EnterAnimation({ roomId }: { roomId: string }) {
             {scope === "room" ? "Usar la predeterminada" : "Quitar la predeterminada"}
           </button>
         )}
-        {reducedMotion() && <span className="text-[11px] text-mute">Tu sistema pide «reducir movimiento»: las animaciones están desactivadas.</span>}
+        {reducedMotion() && t.kind !== "gif" && <span className="text-[11px] text-mute">Tu sistema pide «reducir movimiento»: las animaciones están desactivadas.</span>}
       </div>
     </div>
   );

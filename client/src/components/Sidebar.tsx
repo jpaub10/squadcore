@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
-import { errMsg, openRoom, setState, setView, toast, updatePrefs, useApp, type View } from "../lib/store";
+import { deleteSelfChat, errMsg, openRoom, setState, setView, toast, updatePrefs, useApp, type View } from "../lib/store";
 import type { Room, SectionId } from "../lib/types";
 import { copy, fmtTime, roomIcon, roomTitle } from "../lib/util";
 import { Avatar } from "./Avatar";
@@ -336,6 +336,11 @@ function RoomList(props: {
               <button onClick={(e) => (e.stopPropagation(), props.onArchive(r.id))} className="px-1" title={props.archived ? "Desarchivar" : "Archivar"}>
                 <Icon name={props.archived ? "upload" : "package"} />
               </button>
+              {r.kind === "self" && (
+                <button onClick={(e) => (e.stopPropagation(), void deleteSelfChat(r))} className="px-1 hover:text-red-400" title="Borrar este chat Yo a Yo">
+                  <Icon name="trash" />
+                </button>
+              )}
             </span>
           </li>
         );

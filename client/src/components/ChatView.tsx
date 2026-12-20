@@ -1,12 +1,12 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { clean, stripTags } from "../lib/sanitize";
-import { editChat, errMsg, getState, loadMessages, loadUsers, loadReminders, sendChat, setState, toast, toggleMute, upsertMessage, useApp } from "../lib/store";
+import { deleteSelfChat, editChat, errMsg, getState, loadMessages, loadUsers, loadReminders, sendChat, setState, toast, toggleMute, upsertMessage, useApp } from "../lib/store";
 import { attachmentSrc, openMessage } from "../lib/e2ee";
 import { playSfx } from "../lib/sounds";
 import { ChatCustomize } from "./ChatCustomize";
 import { closeUserMenu, openUserMenu } from "./UserCard";
-import { kfName, reducedMotion, safeEasing, safeMs, sanitizeKeyframes, transitionFor } from "../lib/chat-transition";
+import { kfName, playEnterGif, preloadGif, reducedMotion, safeGifUrl, safeEasing, safeMs, sanitizeKeyframes, transitionFor } from "../lib/chat-transition";
 import { RemoteMenu } from "./RemoteDesktop";
 import { RaffleCardView, RaffleCreate, RaffleResultView } from "./Raffle";
 import { BondBadge, BondView } from "./Bonds";
@@ -30,6 +30,14 @@ import { CallButtons, CallStage } from "./Voice";
 export default function ChatView() {
   const roomId = useApp((s) => s.activeRoom);
   const room = useApp((s) => (roomId ? s.rooms[roomId] : undefined));
+  // 🎞️ deja listos los GIF de entrada para que salgan al instante la primera vez
+  const transitions = useApp((s) => s.prefs.chatTransitions);
+  useEffect(() => {
+    for (const t of Object.values(transitions || {})) {
+      const src = t.kind === "gif" ? safeGifUrl(t.gif) : "";
+      if (src) preloadGif(src);
+    }
+  }, [transitions]);
   if (!room) {
     return (
       <div className="chat-bg flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-mute">
@@ -245,6 +253,7 @@ function Chat({ room }: { room: Room }) {
     ...(room.kind === "group" && (room.private || isAdmin)
       ? [{ icon: "users" as IconName, title: room.private ? "Incluidos del grupo privado" : "Ajustes del grupo", label: room.private ? "Incluidos del grupo" : "Ajustes del grupo", run: () => setGroupEdit(true) }]
       : []),
+    ...(room.kind === "self" ? [{ icon: "trash" as IconName, title: "🗑️ Borrar este chat Yo a Yo", label: "Borrar este chat", run: () => void deleteSelfChat(room) }] : []),
   ];
   const secLabel = encrypted ? "🔒 Cifrado de extremo a extremo" : "🔓 Se cifrará al enviar el primer mensaje";
 
@@ -1351,8 +1360,15 @@ function dismissKeyAlert(uid: string, fp: string) {
 function useChatEnter(roomId: string) {
   const t = useApp((s) => transitionFor(s.prefs, roomId));
   const ref = useRef<HTMLDivElement>(null);
+  const tRef = useRef(t);
+  tRef.current = t;
+  // 🎞️ GIF en pantalla: se lanza al abrir el chat (una vez por chat: Chat se monta con key = room.id)
+  useEffect(() => {
+    if (tRef.current?.kind === "gif") playEnterGif(tRef.current);
+  }, []);
   useEffect(() => {
     const replay = () => {
+      if (tRef.current?.kind === "gif") return void playEnterGif(tRef.current);
       const el = ref.current;
       if (!el) return;
       el.classList.remove("sc-enter");
@@ -1363,7 +1379,7 @@ function useChatEnter(roomId: string) {
     return () => window.removeEventListener("sc-enter-replay", replay);
   }, []);
   return useMemo(() => {
-    if (!t || reducedMotion()) return { ref, className: "", style: undefined, css: "" };
+    if (!t || t.kind === "gif" || reducedMotion()) return { ref, className: "", style: undefined, css: "" };
     let css = "";
     let name = "";
     if (t.kind === "custom") {

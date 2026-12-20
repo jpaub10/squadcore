@@ -128,6 +128,35 @@ export function errMsg(e: unknown) {
   return e instanceof Error ? e.message : String(e);
 }
 
+/** 🗑️ Borra (para siempre) uno de tus chats Yo a Yo, con todas sus notas. Pide confirmación. */
+export async function deleteSelfChat(room: Room): Promise<boolean> {
+  if (room.kind !== "self") return false;
+  if (!confirm(`¿Borrar el chat Yo a Yo «${room.name}» y todas sus notas?\nNo se puede deshacer.`)) return false;
+  try {
+    await api(`/api/rooms/${room.id}`, { method: "DELETE" });
+  } catch (e) {
+    toast(errMsg(e));
+    return false;
+  }
+  const s = getState();
+  const rooms = { ...s.rooms };
+  delete rooms[room.id];
+  const messages = { ...s.messages };
+  delete messages[room.id];
+  const gone = s.activeRoom === room.id;
+  setState({ rooms, messages, ...(gone ? { activeRoom: null, mobileMain: false } : {}) });
+  const p = s.prefs;
+  if (p.archived.includes(room.id) || p.roomOrder?.includes(room.id) || p.chatTransitions?.[room.id] || p.chat?.[room.id]) {
+    const chatTransitions = { ...(p.chatTransitions || {}) };
+    delete chatTransitions[room.id];
+    const chat = { ...(p.chat || {}) };
+    delete chat[room.id];
+    updatePrefs({ archived: p.archived.filter((x) => x !== room.id), roomOrder: (p.roomOrder || []).filter((x) => x !== room.id), chatTransitions, chat });
+  }
+  toast("🗑️ Chat Yo a Yo borrado");
+  return true;
+}
+
 setUnauthorizedHandler(() => {
   if (getState().me) resetSession();
 });

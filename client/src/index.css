@@ -759,7 +759,11 @@ body {
 /* ───────────── 🎬 Animación al entrar a un chat (Personalizar chat → Animación) ─────────────
    Variables: --sc-enter-ms, --sc-enter-ease (y --sc-enter-name para keyframes propios).
    Clases: .sc-enter .sc-enter-<fade|slide|zoom|glitch|blur|typewriter|flash|custom> */
-.sc-enter { animation: var(--sc-enter-name, none) var(--sc-enter-ms, 380ms) var(--sc-enter-ease, ease-out) backwards; }
+/* Fluidez: arranca un fotograma después (el chat ya se montó y no compite con el render) y solo anima
+   propiedades que van por la GPU. Sin will-change/contain fijos: atraparían las ventanas del chat. */
+.sc-enter {
+  animation: var(--sc-enter-name, none) var(--sc-enter-ms, 380ms) var(--sc-enter-ease, cubic-bezier(0.16, 1, 0.3, 1)) 16ms backwards;
+}
 .sc-enter-fade { --sc-enter-name: sc-enter-fade; }
 .sc-enter-slide { --sc-enter-name: sc-enter-slide; }
 .sc-enter-zoom { --sc-enter-name: sc-enter-zoom; }
@@ -768,9 +772,9 @@ body {
 .sc-enter-typewriter { --sc-enter-name: sc-enter-type; animation-timing-function: steps(14, end); }
 .sc-enter-flash { --sc-enter-name: sc-enter-flash; }
 @keyframes sc-enter-fade { from { opacity: 0; } }
-@keyframes sc-enter-slide { from { opacity: 0; transform: translateX(28px); } }
-@keyframes sc-enter-zoom { from { opacity: 0; transform: scale(0.92); } 70% { transform: scale(1.012); } }
-@keyframes sc-enter-blur { from { opacity: 0; filter: blur(14px) saturate(1.4); transform: scale(1.02); } }
+@keyframes sc-enter-slide { from { opacity: 0; transform: translate3d(24px, 0, 0); } }
+@keyframes sc-enter-zoom { from { opacity: 0; transform: scale3d(0.94, 0.94, 1); } 70% { opacity: 1; transform: scale3d(1.006, 1.006, 1); } }
+@keyframes sc-enter-blur { from { opacity: 0; filter: blur(8px); transform: scale3d(1.015, 1.015, 1); } }
 @keyframes sc-enter-type { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
 @keyframes sc-enter-flash { from { filter: brightness(1.9) saturate(1.5); } }
 @keyframes sc-enter-glitch {
@@ -795,6 +799,24 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .sc-enter, .sc-enter .chat-stage::after { animation: none !important; }
 }
+/* 🎞️ GIF en pantalla al entrar (lib/chat-transition.ts → playEnterGif). Va en <html>, encima de todo.
+   Clases: .sc-enter-gif .sc-enter-gif-<cover|contain|center> .sc-enter-gif-out */
+.sc-enter-gif {
+  position: fixed; inset: 0; z-index: 2147483000;
+  display: flex; align-items: center; justify-content: center;
+  background: color-mix(in oklab, var(--sc-backdrop, #000) 35%, transparent);
+  animation: sc-enter-gif-in 160ms ease-out both;
+  cursor: pointer; user-select: none; -webkit-user-select: none;
+}
+.sc-enter-gif img { display: block; pointer-events: none; }
+.sc-enter-gif-cover { background: var(--sc-backdrop, #000); }
+.sc-enter-gif-cover img { width: 100%; height: 100%; object-fit: cover; }
+.sc-enter-gif-contain img { width: 100%; height: 100%; object-fit: contain; }
+.sc-enter-gif-center { background: transparent; }
+.sc-enter-gif-center img { max-width: min(80vw, 520px); max-height: 70vh; border-radius: 14px; box-shadow: 0 18px 60px rgb(0 0 0 / 0.45); }
+.sc-enter-gif-out { animation: sc-enter-gif-out 240ms ease-in both; }
+@keyframes sc-enter-gif-in { from { opacity: 0; } }
+@keyframes sc-enter-gif-out { to { opacity: 0; } }
 
 /* ───────────── 🧩 Cobertura total: variables globales + clases semánticas estables ─────────────
    Variables "amigables" (solo lectura: se calculan de las --sc-* del tema; para cambiarlas usa las --sc-*

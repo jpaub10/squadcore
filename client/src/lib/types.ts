@@ -304,7 +304,7 @@ export interface Prefs {
   chatTransitions?: Record<string, ChatTransition>;
 }
 
-export type TransitionKind = "none" | "fade" | "slide" | "zoom" | "glitch" | "blur" | "typewriter" | "flash" | "custom";
+export type TransitionKind = "none" | "fade" | "slide" | "zoom" | "glitch" | "blur" | "typewriter" | "flash" | "custom" | "gif";
 export interface ChatTransition {
   kind: TransitionKind;
   /** 150–1000 ms */
@@ -312,6 +312,12 @@ export interface ChatTransition {
   easing?: string;
   /** keyframes propios (solo con kind = custom): "from {…} to {…}" */
   custom?: string;
+  /** kind = gif: dirección del GIF (https://… o /media/…) que aparece en pantalla al entrar */
+  gif?: string;
+  /** cuánto se queda el GIF en pantalla: 500–8000 ms */
+  gifMs?: number;
+  /** cover = pantalla completa · contain = entero · center = tamaño propio en el centro */
+  gifFit?: "cover" | "contain" | "center";
 }
 
 export interface ChatPrefs {
