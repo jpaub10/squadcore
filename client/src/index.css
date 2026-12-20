@@ -976,6 +976,31 @@ select optgroup { background: var(--sc-panel2); color: var(--sc-fg); }
   color: #000 !important;
   font-weight: 700;
 }
+/* YouTube: se controla con los botones del Cine (así nadie lo pausa solo para sí y se desincroniza) */
+.sc-cinema-stage iframe.sc-cinema-yt {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #000 !important;
+  pointer-events: none;
+}
+.sc-cinema-fatal {
+  position: absolute;
+  inset: auto 1rem;
+  top: 50%;
+  transform: translateY(-50%);
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 1rem 1.2rem;
+  border-radius: 0.8rem;
+  background: #000d !important;
+  color: #fff !important;
+  text-align: center;
+  font-size: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
 .sc-cinema-status {
   position: absolute;
   top: 0.75rem;

@@ -6,6 +6,22 @@ Las apps se actualizan solas (web, escritorio y, en Android, tras activar una ca
 <!-- Formato: "## vX.Y.Z — AAAA-MM-DD" + un resumen en cursiva + viñetas. La app y las notas de
      cada Release de GitHub leen este archivo: mantenlo así para que se vea bien en todos lados. -->
 
+## v1.15.0 — 2026-12-20
+
+_El Cine ya no se queda «reconectando» y ahora también sirve con YouTube._
+
+- 🎬 **Adiós al bucle de «reconectando»**: si el video carga lento, el Cine espera (⏳ Cargando…) en
+  vez de saltar hacia delante y recargar desde cero una y otra vez.
+- ⚠️ **Errores claros**: si un link no es un video de verdad (Drive, Mega, páginas de películas…) o el
+  formato no es compatible (muchos .mkv/.mov con H.265 o audio AC3), te lo dice y ofrece
+  **Reintentar** o **Elegir otra película**, en lugar de reintentar para siempre.
+- ✅ **Se comprueba antes de empezar**: el link se prueba al pulsar Iniciar, y el archivo se revisa en
+  tu equipo **antes** de subirlo (no esperas a subir 1 GB para descubrir que no se puede ver).
+- ▶️ **YouTube en el Cine**: pega un link de YouTube (watch, youtu.be, shorts, live) y todos lo ven
+  sincronizado; el líder pausa, adelanta y reanuda para todos. Algunos videos no dejan verse fuera de
+  YouTube: en ese caso el Cine lo avisa.
+- 📡 Los cortes de red se reintentan solos (hasta 5 veces) volviendo al mismo segundo.
+
 ## v1.14.0 — 2026-12-19
 
 _Borra tus chats Yo a Yo, pon un GIF al entrar a un chat y adiós al menú del navegador._

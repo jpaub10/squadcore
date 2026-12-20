@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { cinemaGet, cinemaOp, cinemaStart, expectedTime, mediaUrl, uploadMovie, useCinema, type CinemaState } from "../lib/cinema";
+import { explainMediaError, isYoutubeUrl, probeVideo, videoPlayer, youtubeEmbedUrl, youtubeId, youtubePlayer, type Player } from "../lib/cinema-player";
 import { getState, toast, useApp } from "../lib/store";
 import type { Room } from "../lib/types";
 import { Icon } from "./Icon";
@@ -67,15 +68,32 @@ function StartForm({ room }: { room: Room }) {
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
   const [prog, setProg] = useState<number | null>(null);
+  const [checking, setChecking] = useState("");
   const abortRef = useRef<(() => void) | null>(null);
   useEffect(() => () => abortRef.current?.(), []);
-  const startLink = () => {
+  const startLink = async () => {
     const u = url.trim();
-    if (!/^https?:\/\/\S+$/i.test(u)) return toast("Pega un link directo de video (https://…mp4, .webm o .m3u8)");
-    cinemaStart(room.id, { url: u, title: title.trim() || u.split("/").pop()?.split("?")[0] || "Película" });
+    if (!/^https?:\/\/\S+$/i.test(u)) return toast("Pega un link de YouTube o un link directo de video (https://…mp4, .webm o .m3u8)");
+    if (isYoutubeUrl(u)) return cinemaStart(room.id, { url: u, title: title.trim() || "YouTube" });
+    const name = title.trim() || decodeURIComponent(u.split("/").pop()?.split("?")[0] || "") || "Película";
+    // los .m3u8 los abre hls.js (no se pueden comprobar con un <video> normal en Chrome)
+    if (/\.m3u8($|\?)/i.test(u)) return cinemaStart(room.id, { url: u, title: name });
+    setChecking("Comprobando el link…");
+    const r = await probeVideo(u);
+    setChecking("");
+    if (typeof r === "object") return toast(`🎬 ${explainMediaError(r.error, "video", u).msg}`);
+    if (r === "unknown") toast("🎬 El link tarda en responder; se intenta igual");
+    cinemaStart(room.id, { url: u, title: name });
   };
-  const pick = (f: File | undefined) => {
+  const pick = async (f: File | undefined) => {
     if (!f) return;
+    // ¿este dispositivo puede reproducirlo? (se prueba en local, antes de subir nada)
+    setChecking("Comprobando el formato…");
+    const local = URL.createObjectURL(f);
+    const r = await probeVideo(local, 8000);
+    URL.revokeObjectURL(local);
+    setChecking("");
+    if (typeof r === "object") return toast(`🎬 ${explainMediaError(r.error, "file", f.name).msg}`);
     setProg(0);
     const up = uploadMovie(room.id, f, setProg);
     abortRef.current = up.abort;
@@ -89,16 +107,18 @@ function StartForm({ room }: { room: Room }) {
   };
   return (
     <div className="sc-cinema-form">
-      <p className="sc-cinema-note">Elige la película. Quien la inicia es el <b>líder</b>: solo él pausa, reanuda o adelanta, y todos ven lo mismo al mismo segundo.</p>
+      <p className="sc-cinema-note">Elige la película. Quien la inicia es el <b>líder</b>: solo esa persona pausa, reanuda o adelanta, y todos ven lo mismo al mismo segundo.</p>
       <input className="sc-input input" placeholder="Título (opcional)" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} />
       <div className="flex gap-2">
-        <input className="sc-input input flex-1" placeholder="Link directo: https://…/pelicula.mp4 o .m3u8" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === "Enter" && startLink()} />
-        <button className="sc-btn btn btn-primary" onClick={startLink} disabled={prog !== null}>
+        <input className="sc-input input flex-1" placeholder="Link de YouTube o directo: https://…/pelicula.mp4 o .m3u8" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === "Enter" && startLink()} />
+        <button className="sc-btn btn btn-primary" onClick={startLink} disabled={prog !== null || !!checking}>
           Iniciar
         </button>
       </div>
       <div className="text-center text-xs opacity-70">— o —</div>
-      {prog === null ? (
+      {checking ? (
+        <p className="text-center text-sm opacity-80">⏳ {checking}</p>
+      ) : prog === null ? (
         <label className="sc-btn btn btn-ghost cursor-pointer justify-center">
           <Icon name="upload" /> Subir un archivo de mi equipo (temporal)
           <input type="file" accept="video/*,.mkv,.mov" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
@@ -116,7 +136,7 @@ function StartForm({ room }: { room: Room }) {
           </div>
         </div>
       )}
-      <p className="text-xs opacity-60">El archivo subido se borra solo 30 minutos después de terminar la función. Los links de YouTube y similares no sirven: tiene que ser el archivo de video.</p>
+      <p className="text-xs opacity-60">El archivo subido se borra solo 30 minutos después de terminar la función. Sirven links de YouTube y links directos al archivo (.mp4, .webm, .m3u8); los de Drive, Mega o páginas de películas no. Para archivos, lo más compatible es MP4 (H.264 + AAC).</p>
     </div>
   );
 }
@@ -127,61 +147,94 @@ function Screening({ room, st }: { room: Room; st: CinemaState }) {
   const leader = st.leaderUserId === me;
   const leaderUser = users[st.leaderUserId];
   const vref = useRef<HTMLVideoElement>(null);
+  const fref = useRef<HTMLIFrameElement>(null);
+  const player = useRef<Player | null>(null);
   const hlsRef = useRef<any>(null);
   const [buffer, setBuffer] = useState<Buffer>(() => (localStorage.getItem("sc_cinema_buf") as Buffer) || "auto");
   const [levels, setLevels] = useState<{ i: number; h: number }[]>([]);
   const [level, setLevel] = useState(-1);
   const [blocked, setBlocked] = useState(false);
   const [status, setStatus] = useState("");
+  /** error definitivo (no se reintenta solo): se explica y se ofrece reintentar / elegir otra */
+  const [fatal, setFatal] = useState("");
+  const [loading, setLoading] = useState(false);
   const [dur, setDur] = useState(0);
   const [now, setNow] = useState(0);
   const [drag, setDrag] = useState<number | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [vol, setVol] = useState(() => Number(localStorage.getItem("sc_cinema_vol") ?? 1));
+  const yt = st.kind === "youtube" ? youtubeId(st.url) : null;
   useEffect(() => {
-    if (vref.current) vref.current.volume = Math.max(0, Math.min(1, vol));
+    player.current?.volume(vol);
     localStorage.setItem("sc_cinema_vol", String(vol));
   }, [vol, reloadKey]);
   const src = mediaUrl(st);
   const stRef = useRef(st);
   stRef.current = st;
+  const reload = () => {
+    setFatal("");
+    setStatus("");
+    setReloadKey((k) => k + 1);
+  };
 
-  // ---- fuente (con HLS si hace falta) + reconexión automática ----
+  // ---- fuente: YouTube (iframe) o <video> (con HLS si hace falta) ----
   useEffect(() => {
+    setFatal("");
+    setStatus("");
+    if (yt) {
+      const f = fref.current;
+      if (!f) return;
+      const p = youtubePlayer(f, (msg) => setFatal(msg));
+      player.current = p;
+      p.volume(vol);
+      return () => {
+        p.destroy();
+        player.current = null;
+      };
+    }
     const v = vref.current;
     if (!v) return;
+    player.current = videoPlayer(v);
+    v.volume = Math.max(0, Math.min(1, vol));
     let dead = false;
     let retry = 0;
     let retryTimer = 0;
+    let resumeAt = 0;
+    // solo los cortes de red se reintentan (y como mucho 5 veces); el resto se explica
     const reconnect = (why: string) => {
       if (dead) return;
-      setStatus(`📡 ${why}: reconectando…`);
+      if (retry >= 5) return setFatal(`${why}. Revisa tu conexión y pulsa «Reintentar».`);
+      setStatus(`📡 ${why}: reintentando (${retry + 1}/5)…`);
+      resumeAt = v.currentTime;
       window.clearTimeout(retryTimer);
-      retryTimer = window.setTimeout(() => !dead && setReloadKey((k) => k + 1), Math.min(15000, 1500 * 2 ** retry++));
+      retryTimer = window.setTimeout(() => {
+        if (dead) return;
+        // recargar la fuente sin desmontar nada y volver al mismo segundo
+        if (hlsRef.current) hlsRef.current.startLoad(resumeAt);
+        else {
+          v.src = src;
+          v.load();
+        }
+      }, Math.min(15000, 1500 * 2 ** retry++));
     };
     const onPlaying = () => {
       retry = 0;
       setStatus("");
     };
-    const onError = () => reconnect("Se cortó el video");
-    let stallTimer = 0;
-    const onWaiting = () => {
-      window.clearTimeout(stallTimer);
-      stallTimer = window.setTimeout(() => stRef.current.isPlaying && v.readyState < 3 && reconnect("La transmisión se detuvo"), 12_000);
+    const onError = () => {
+      const e = explainMediaError(v.error?.code, st.kind, st.url);
+      if (e.retry) reconnect(e.msg);
+      else setFatal(e.msg);
     };
     v.addEventListener("playing", onPlaying);
     v.addEventListener("canplay", onPlaying);
     v.addEventListener("error", onError);
-    v.addEventListener("waiting", onWaiting);
     v.preload = buffer === "saver" ? "metadata" : "auto";
     const native = v.canPlayType("application/vnd.apple.mpegurl");
     if (st.kind === "hls" && !native) {
       void import("hls.js").then(({ default: Hls }) => {
         if (dead) return;
-        if (!Hls.isSupported()) {
-          setStatus("Este navegador no reproduce HLS (.m3u8)");
-          return;
-        }
+        if (!Hls.isSupported()) return setFatal("Este navegador no reproduce HLS (.m3u8).");
         const cfg = buffer === "smooth" ? { maxBufferLength: 120, maxMaxBufferLength: 300, backBufferLength: 60 } : buffer === "saver" ? { maxBufferLength: 10, maxMaxBufferLength: 20, capLevelToPlayerSize: true } : { maxBufferLength: 30 };
         const hls = new Hls({ ...cfg, enableWorker: true });
         hlsRef.current = hls;
@@ -193,10 +246,11 @@ function Screening({ room, st }: { room: Room; st: CinemaState }) {
         hls.on(Hls.Events.ERROR, (_: unknown, d: any) => {
           if (!d.fatal) return;
           if (d.type === Hls.ErrorTypes.NETWORK_ERROR) {
-            setStatus("📡 Red inestable: reintentando…");
-            window.setTimeout(() => !dead && hls.startLoad(), 2000);
+            // manifiesto inaccesible desde el principio = link roto / sin permiso (CORS): no insistir
+            if (!v.duration && d.details === "manifestLoadError") return setFatal("No se pudo abrir ese .m3u8 (link caducado o el sitio no permite verlo desde otra página).");
+            reconnect("Red inestable");
           } else if (d.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecovers++ < 3) hls.recoverMediaError();
-          else reconnect("Error de transmisión");
+          else setFatal("La transmisión HLS falló. Pulsa «Reintentar» o prueba con otro link.");
         });
         hls.loadSource(src);
         hls.attachMedia(v);
@@ -207,44 +261,61 @@ function Screening({ room, st }: { room: Room; st: CinemaState }) {
     return () => {
       dead = true;
       window.clearTimeout(retryTimer);
-      window.clearTimeout(stallTimer);
       v.removeEventListener("playing", onPlaying);
       v.removeEventListener("canplay", onPlaying);
       v.removeEventListener("error", onError);
-      v.removeEventListener("waiting", onWaiting);
       hlsRef.current?.destroy();
       hlsRef.current = null;
+      player.current = null;
       v.removeAttribute("src");
       v.load();
     };
-  }, [src, st.kind, buffer, reloadKey]);
+  }, [src, st.kind, yt, buffer, reloadKey]);
 
   // ---- sincronización con el estado del servidor ----
+  // Sin «perseguir» mientras carga: si se salta adelante cada vez que va atrasado por el búfer, nunca
+  // termina de cargar (era el bucle de «reconectando»). Solo se corrige con datos suficientes, o una vez
+  // al unirse tarde a la función.
   useEffect(() => {
-    const v = vref.current;
-    if (!v) return;
+    let joined = false;
+    let playing = false;
     const tick = () => {
+      const p = player.current;
+      if (!p || fatal) return;
       const s = stRef.current;
       const want = expectedTime(s);
-      if (v.readyState >= 1 && drag === null) {
-        const d = Math.abs(v.currentTime - want);
-        if (d > DRIFT[buffer] && (!v.duration || want < v.duration)) v.currentTime = want;
+      const buffering = p.buffering();
+      setLoading(s.isPlaying && buffering && p.ready());
+      if (p.ready() && drag === null) {
+        const d = Math.abs(p.time() - want);
+        const D = p.duration();
+        if ((!joined && d > 1) || (!buffering && d > DRIFT[buffer])) {
+          if (!D || want < D) p.seek(want);
+        }
+        joined = true;
       }
-      if (s.isPlaying && v.paused && v.readyState >= 2) {
-        v.play().then(
+      if (s.isPlaying && p.paused() && p.ready() && !playing) {
+        playing = true;
+        p.play().then(
           () => setBlocked(false),
           () => setBlocked(true), // el navegador exige un toque para reproducir con sonido
-        );
-      } else if (!s.isPlaying && !v.paused) v.pause();
-      setNow(v.currentTime);
-      if (v.duration && Number.isFinite(v.duration)) setDur(v.duration);
+        ).finally(() => (playing = false));
+      } else if (!s.isPlaying && !p.paused()) p.pause();
+      setNow(p.time());
+      const D = p.duration();
+      if (D) setDur(D);
     };
     tick();
     const t = window.setInterval(tick, 500);
     return () => window.clearInterval(t);
-  }, [st.seq, buffer, drag, reloadKey]);
+  }, [st.seq, buffer, drag, reloadKey, fatal, yt]);
 
-  const pos = () => vref.current?.currentTime ?? expectedTime(st);
+  const tapToJoin = () =>
+    player.current?.play().then(
+      () => setBlocked(false),
+      () => {},
+    );
+  const pos = () => player.current?.time() ?? expectedTime(st);
   const seekTo = (t: number) => cinemaOp(room.id, "seek", { time: Math.max(0, dur ? Math.min(dur - 0.5, t) : t) });
   const setBuf = (b: Buffer) => {
     localStorage.setItem("sc_cinema_buf", b);
@@ -256,13 +327,43 @@ function Screening({ room, st }: { room: Room; st: CinemaState }) {
   return (
     <>
       <div className="sc-cinema-stage">
-        <video ref={vref} className="sc-cinema-video" playsInline onClick={() => blocked && vref.current?.play().then(() => setBlocked(false), () => {})} />
-        {blocked && (
-          <button className="sc-cinema-tap" onClick={() => vref.current?.play().then(() => setBlocked(false), () => {})}>
+        {yt ? (
+          <iframe
+            key={`${yt}-${reloadKey}`}
+            ref={fref}
+            className="sc-cinema-video sc-cinema-yt"
+            src={youtubeEmbedUrl(yt)}
+            title={st.title}
+            allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+            referrerPolicy="strict-origin-when-cross-origin"
+          />
+        ) : (
+          <video ref={vref} className="sc-cinema-video" playsInline onClick={() => blocked && tapToJoin()} />
+        )}
+        {blocked && !fatal && (
+          <button className="sc-cinema-tap" onClick={tapToJoin}>
             ▶ Toca para unirte a la función
           </button>
         )}
-        {status && <div className="sc-cinema-status">{status}</div>}
+        {fatal ? (
+          <div className="sc-cinema-fatal">
+            <p>⚠️ {fatal}</p>
+            <div className="flex flex-wrap justify-center gap-2">
+              <button className="sc-cinema-btn" onClick={reload}>
+                ↻ Reintentar
+              </button>
+              {leader && (
+                <button className="sc-cinema-btn" onClick={() => cinemaOp(room.id, "stop")}>
+                  🎞️ Elegir otra película
+                </button>
+              )}
+            </div>
+          </div>
+        ) : status ? (
+          <div className="sc-cinema-status">{status}</div>
+        ) : (
+          loading && <div className="sc-cinema-status">⏳ Cargando…</div>
+        )}
       </div>
       <div className="sc-cinema-controls">
         <div className="flex items-center gap-2 text-xs">
@@ -361,10 +462,10 @@ function Screening({ room, st }: { room: Room; st: CinemaState }) {
               ))}
             </select>
           )}
-          <button className="sc-cinema-btn" onClick={() => setReloadKey((k) => k + 1)} title="Recargar el video">
+          <button className="sc-cinema-btn" onClick={reload} title="Recargar el video">
             ↻
           </button>
-          <button className="sc-cinema-btn" onClick={() => void (document.fullscreenElement ? document.exitFullscreen() : vref.current?.parentElement?.requestFullscreen?.())} title="Pantalla completa">
+          <button className="sc-cinema-btn" onClick={() => void (document.fullscreenElement ? document.exitFullscreen() : (vref.current || fref.current)?.parentElement?.requestFullscreen?.())} title="Pantalla completa">
             ⛶
           </button>
         </div>

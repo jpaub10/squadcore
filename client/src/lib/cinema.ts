@@ -8,7 +8,7 @@ export type CinemaState = {
   leaderUserId: string;
   url: string;
   fileId?: string;
-  kind: "file" | "hls" | "video";
+  kind: "file" | "hls" | "video" | "youtube";
   title: string;
   isPlaying: boolean;
   currentTime: number;

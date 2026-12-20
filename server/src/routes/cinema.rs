@@ -100,6 +100,29 @@ fn room_ok(state: &AppState, room_id: &str, uid: &str) -> Option<crate::models::
     (state.can_access(&room, uid) && room.kind != RoomKind::SelfChat).then_some(room)
 }
 
+/// Id (11 caracteres) de un link de YouTube: watch?v=, youtu.be/, shorts/, embed/, live/.
+pub fn youtube_id(u: &str) -> Option<String> {
+    let rest = u.strip_prefix("https://").or_else(|| u.strip_prefix("http://"))?;
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let host = host.to_lowercase();
+    let host = host.trim_start_matches("www.").trim_start_matches("m.").trim_start_matches("music.");
+    let ok = |s: &str| (s.len() == 11 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')).then(|| s.to_string());
+    let first = |s: &str| s.split(['?', '&', '#', '/']).next().unwrap_or("").to_string();
+    match host {
+        "youtu.be" => ok(&first(path)),
+        "youtube.com" | "youtube-nocookie.com" => {
+            for pre in ["shorts/", "embed/", "live/", "v/"] {
+                if let Some(p) = path.strip_prefix(pre) {
+                    return ok(&first(p));
+                }
+            }
+            let q = path.split_once('?').map(|(_, q)| q).unwrap_or("");
+            q.split('&').find_map(|kv| kv.strip_prefix("v=")).and_then(|v| ok(&first(v)))
+        }
+        _ => None,
+    }
+}
+
 fn file_in_use(id: &str) -> bool {
     SESSIONS.iter().any(|s| s.file_id.as_deref() == Some(id))
 }
@@ -256,8 +279,13 @@ pub fn on_ws(state: &AppState, uid: &str, ev: &Value) {
                 if u.len() > 2000 || !(u.starts_with("https://") || u.starts_with("http://")) || u.contains(['"', '<', '>', ' ']) {
                     return;
                 }
-                let kind = if u.to_lowercase().split('?').next().unwrap_or("").ends_with(".m3u8") { "hls" } else { "video" };
-                (u.to_string(), None, kind.to_string())
+                if let Some(id) = youtube_id(u) {
+                    // YouTube: se ve con su reproductor (iframe) y se sincroniza igual que un archivo
+                    (format!("https://www.youtube.com/watch?v={id}"), None, "youtube".to_string())
+                } else {
+                    let kind = if u.to_lowercase().split('?').next().unwrap_or("").ends_with(".m3u8") { "hls" } else { "video" };
+                    (u.to_string(), None, kind.to_string())
+                }
             };
             let prev_file = SESSIONS.get(room_id).and_then(|s| s.file_id.clone());
             let seq = SESSIONS.get(room_id).map(|s| s.seq + 1).unwrap_or(1);
@@ -305,5 +333,24 @@ pub fn on_ws(state: &AppState, uid: &str, ev: &Value) {
             broadcast(state, room_id);
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::youtube_id;
+    #[test]
+    fn youtube_links() {
+        let id = Some("dQw4w9WgXcQ".to_string());
+        assert_eq!(youtube_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), id);
+        assert_eq!(youtube_id("https://youtube.com/watch?feature=share&v=dQw4w9WgXcQ&t=30"), id);
+        assert_eq!(youtube_id("https://youtu.be/dQw4w9WgXcQ?si=abc"), id);
+        assert_eq!(youtube_id("https://m.youtube.com/shorts/dQw4w9WgXcQ"), id);
+        assert_eq!(youtube_id("https://www.youtube.com/embed/dQw4w9WgXcQ"), id);
+        assert_eq!(youtube_id("https://www.youtube.com/live/dQw4w9WgXcQ?feature=x"), id);
+        assert_eq!(youtube_id("https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=x"), id);
+        assert_eq!(youtube_id("https://example.com/watch?v=dQw4w9WgXcQ"), None);
+        assert_eq!(youtube_id("https://www.youtube.com/watch?v=short"), None);
+        assert_eq!(youtube_id("https://notyoutube.com/watch?v=dQw4w9WgXcQ"), None);
     }
 }

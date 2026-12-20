@@ -209,6 +209,7 @@ fn security_headers(app: axum::Router, cfg: &Config) -> axum::Router {
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; \
          font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:{insecure}; media-src 'self' https: blob:; \
          connect-src 'self' wss: https:{insecure}; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; \
+         frame-src https://www.youtube-nocookie.com https://www.youtube.com; \
          form-action 'self'; object-src 'none'"
     );
     let force_https = cfg.public_url.starts_with("https://");
@@ -231,7 +232,13 @@ fn security_headers(app: axum::Router, cfg: &Config) -> axum::Router {
         .layer(SetResponseHeaderLayer::overriding(
             header::HeaderName::from_static("permissions-policy"),
             // llamadas: micrófono, cámara y compartir pantalla solo para la propia app (nunca para iframes ajenos)
-            HeaderValue::from_static("camera=(self), microphone=(self), display-capture=(self), autoplay=(self), geolocation=()"),
+            // 🎬 el reproductor de YouTube del Cine puede reproducir solo (autoplay) y en pantalla completa
+            HeaderValue::from_static(
+                "camera=(self), microphone=(self), display-capture=(self), geolocation=(), \
+                 autoplay=(self \"https://www.youtube-nocookie.com\" \"https://www.youtube.com\"), \
+                 encrypted-media=(self \"https://www.youtube-nocookie.com\" \"https://www.youtube.com\"), \
+                 fullscreen=(self \"https://www.youtube-nocookie.com\" \"https://www.youtube.com\")",
+            ),
         ))
         .layer(axum::middleware::from_fn(move |req: axum::extract::Request, next: axum::middleware::Next| async move {
             // Forzar HTTPS detrás del proxy de Render (X-Forwarded-Proto)
