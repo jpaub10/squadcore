@@ -83,7 +83,8 @@ export function youtubeId(url: string): string | null {
 export const isYoutubeUrl = (u: string) => /^https?:\/\/([\w-]+\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com)\//i.test(u.trim()) && !!youtubeId(u);
 
 export function youtubeEmbedUrl(id: string) {
-  const p = new URLSearchParams({ enablejsapi: "1", playsinline: "1", controls: "0", rel: "0", modestbranding: "1", disablekb: "1", iv_load_policy: "3", origin: location.origin });
+  // cc_load_policy=0 + subtítulos apagados por defecto (en el Cine cada uno los activa si quiere)
+  const p = new URLSearchParams({ enablejsapi: "1", playsinline: "1", controls: "0", rel: "0", modestbranding: "1", disablekb: "1", iv_load_policy: "3", cc_load_policy: "0", origin: location.origin });
   return `https://www.youtube-nocookie.com/embed/${id}?${p}`;
 }
 
@@ -100,7 +101,15 @@ const YT_ERRORS: Record<number, string> = {
  * Controla el reproductor de YouTube por postMessage (sin cargar scripts de YouTube en la app):
  * se suscribe a sus eventos ("listening") y le manda comandos (playVideo, seekTo…).
  */
-export function youtubePlayer(iframe: HTMLIFrameElement, onError: (msg: string) => void): Player & { destroy(): void } {
+export type YtPlayer = Player & {
+  destroy(): void;
+  /** cambia de video sin recargar el reproductor */
+  load(id: string, start: number): void;
+  ended(): boolean;
+  /** subtítulos de YouTube on/off */
+  captions(on: boolean): void;
+};
+export function youtubePlayer(iframe: HTMLIFrameElement, onError: (msg: string) => void): YtPlayer {
   let isReady = false;
   let cur = 0;
   let at = performance.now();
@@ -173,6 +182,18 @@ export function youtubePlayer(iframe: HTMLIFrameElement, onError: (msg: string) 
     volume: (x) => {
       vol = Math.max(0, Math.min(1, x));
       if (isReady) cmd("setVolume", [Math.round(vol * 100)]);
+    },
+    load: (id, start) => {
+      cmd("loadVideoById", [{ videoId: id, startSeconds: Math.max(0, start) }]);
+      cur = start;
+      dur = 0;
+      at = performance.now();
+      state = 3;
+    },
+    ended: () => state === 0,
+    captions: (on) => {
+      if (on) cmd("loadModule", ["captions"]);
+      else cmd("unloadModule", ["captions"]);
     },
     destroy: () => {
       window.clearInterval(hello);

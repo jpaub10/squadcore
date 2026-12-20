@@ -734,7 +734,9 @@ class Peer {
   routes = new Map<HTMLAudioElement, { stream: MediaStream; src: MediaStreamAudioSourceNode; gain: GainNode; to: GainNode }>();
 
   applyOutput() {
-    const vol = state.deaf ? 0 : Math.min(1, (state.settings.volumes[this.user] ?? 1) * (state.settings.outVolume ?? 1));
+    // 🪩 voiceMix: el mezclador de la Discoteca sube/baja todas las voces (con Web Audio puede pasar de 100 %)
+    const max = outputGraph() ? 1.6 : 1;
+    const vol = state.deaf ? 0 : Math.min(max, (state.settings.volumes[this.user] ?? 1) * (state.settings.outVolume ?? 1) * voiceMix);
     const graph = outputGraph();
     for (const el of [this.audio, this.sAudio]) {
       const stream = el.srcObject as MediaStream | null;
@@ -1279,6 +1281,14 @@ export function watchScreen(vid: string, on: boolean) {
   updatePeer(vid, { watching: on, ...(on ? {} : { screen: null }) });
 }
 
+let voiceMix = 1;
+/** 🪩 Discoteca: multiplicador de todas las voces de la llamada (0–1.6). 1 = normal. */
+export function setVoiceMix(f: number) {
+  const v = Math.max(0, Math.min(1.6, f));
+  if (Math.abs(v - voiceMix) < 0.01) return;
+  voiceMix = v;
+  Object.values(peers).forEach((p) => p.applyOutput());
+}
 export function setUserVolume(uid: string, v: number) {
   saveSettings({ volumes: { ...state.settings.volumes, [uid]: Math.max(0, Math.min(1, v)) } });
   Object.values(peers).forEach((p) => p.applyOutput());

@@ -6,6 +6,33 @@ Las apps se actualizan solas (web, escritorio y, en Android, tras activar una ca
 <!-- Formato: "## vX.Y.Z — AAAA-MM-DD" + un resumen en cursiva + viñetas. La app y las notas de
      cada Release de GitHub leen este archivo: mantenlo así para que se vea bien en todos lados. -->
 
+## v1.16.0 — 2026-12-20
+
+_¡Llega la Discoteca! Música de YouTube juntos, chats con clave, menú de cada chat y actualizaciones al instante._
+
+- 🪩 **Discoteca** (en cada chat, botón 🎵): pega links de YouTube (uno o varios a la vez) y suenan para
+  todos al mismo segundo. **Cola compartida**: cualquiera añade, **vota 👍** para que una suene antes,
+  la pone ya, la quita o salta a la siguiente. Historial para volver a poner las que ya sonaron.
+  - 🎧 **Solo música** o 📞 **Música + llamada**: cada quien elige si solo escucha o también habla.
+  - 🎚️ **Mezcla**: volumen de la música, de las voces y de **cada persona** de la llamada, y la música
+    **baja sola cuando alguien habla**. Perfiles listos para probar (Fiesta, Equilibrado, Charla, Gaming,
+    Estudio, Solo música) y puedes **crear el tuyo a partir de cualquiera** (se guarda en tus dispositivos).
+  - Sigue sonando aunque cambies de chat: **mini reproductor** flotante con pausa y siguiente.
+- 🎵 **Canción en tu perfil y muro**: en _Editar perfil_ pega un link de YouTube; quien vea tu perfil o tu
+  muro la escucha con un toque (si el link lleva `?t=90`, empieza en ese segundo).
+- 📱 **Menú de cada chat** como en WhatsApp: **mantén pulsado** (móvil) o **clic derecho** (PC) sobre un
+  chat: abrir, ver perfil o foto, marcar como leído, subir al principio, silenciar, archivar, bloquear con
+  clave, personalizar y borrar (Yo a Yo).
+- 🔐 **Chats con clave**: bloquea los chats que quieras con un PIN o contraseña. En la lista salen como
+  «Chat bloqueado», piden la clave cada vez que entras, sus notificaciones no muestran el texto y se
+  vuelven a bloquear al salir. ¿La olvidaste? Se quita con la contraseña de tu cuenta.
+- ⚡ **Actualizaciones en caliente**: en cuanto sale una versión, aparece el aviso **sin cerrar la app**.
+  En la web se aplica con un toque; en PC y Android se prepara apenas GitHub publica el instalador.
+- 👁 **Mírate como te ven**: toca tu foto (arriba a la izquierda) para **ver tu foto de perfil** y **tu perfil
+  como lo ven los demás** (si estás «invisible», sales desconectado). También desde _Ajustes → Perfil_.
+- 💬 **Cine: subtítulos a tu gusto**: actívalos o quítalos (solo para ti) en videos con subtítulos y en YouTube.
+- 🧹 Pulido: el aviso de notificaciones ya no tapa la cabecera del chat, sin candado repetido en la lista.
+
 ## v1.15.0 — 2026-12-20
 
 _El Cine ya no se queda «reconectando» y ahora también sirve con YouTube._

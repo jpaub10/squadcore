@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { openPhoto, openProfile } from "./UserCard";
 import { BondsPanel } from "./Bonds";
 import { AndroidCallsPanel } from "./AndroidCalls";
 import { callBridge } from "../lib/callbg";
@@ -115,6 +116,14 @@ export default function Settings() {
             <button className="sc-btn btn btn-ghost mt-1 px-2 py-1 text-xs" onClick={() => openProfileEditor()}>
               <Icon name="user" className="sc-lead" /> Editar perfil completo (banner «Muro 2»)
             </button>
+            <div className="mt-1 flex flex-wrap gap-1">
+              <button className="sc-btn btn btn-ghost px-2 py-1 text-xs" onClick={() => openPhoto(me.id)}>
+                <Icon name="image" className="sc-lead" /> Ver mi foto
+              </button>
+              <button className="sc-btn btn btn-ghost px-2 py-1 text-xs" onClick={() => openProfile(me.id)}>
+                <Icon name="eye" className="sc-lead" /> Ver mi perfil como los demás
+              </button>
+            </div>
           </div>
         </div>
         {crop && (

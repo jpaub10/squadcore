@@ -9,6 +9,8 @@ import { hashColor, initials } from "../lib/util";
 import type { User, Wall, WallItem, WallProfile } from "../lib/types";
 import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
+import { openProfileEditor } from "./ProfileEditor";
+import { WallSongCard } from "./WallSong";
 import { BgLayers, Item, type WallData } from "./Wall";
 
 // ---------- estado global mínimo (sin tocar el store principal) ----------
@@ -45,7 +47,7 @@ export function UserLayer() {
 }
 
 function UserMenu({ id, x, y }: { id: string; x: number; y: number }) {
-  const u = useApp((s) => s.users[id]);
+  const u = useApp((s) => s.users[id] || (s.me?.id === id ? s.me : undefined));
   const me = useApp((s) => s.me);
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
@@ -73,9 +75,22 @@ function UserMenu({ id, x, y }: { id: string; x: number; y: number }) {
           </div>
         </div>
         <div className="my-1 h-px bg-line" />
-        <MenuItem icon="image" label="Ver foto de perfil" run={go(() => openPhoto(id))} />
-        <MenuItem icon="user" label="Ver perfil" run={go(() => openProfile(id))} />
-        <MenuItem icon="wall" label="Ver muro" run={go(() => openWall(id))} />
+        {me?.id === id ? (
+          <>
+            <MenuItem icon="image" label="Ver mi foto de perfil" run={go(() => openPhoto(id))} />
+            <MenuItem icon="user" label="Ver mi perfil como los demás" run={go(() => openProfile(id))} />
+            <MenuItem icon="wall" label="Ver mi muro" run={go(() => openWall(id))} />
+            <div className="my-1 h-px bg-line" />
+            <MenuItem icon="edit" label="Editar mi perfil" run={go(openProfileEditor)} />
+            <MenuItem icon="sparkles" label="Cambiar estado" run={go(() => window.dispatchEvent(new Event("sc-open-status")))} />
+          </>
+        ) : (
+          <>
+            <MenuItem icon="image" label="Ver foto de perfil" run={go(() => openPhoto(id))} />
+            <MenuItem icon="user" label="Ver perfil" run={go(() => openProfile(id))} />
+            <MenuItem icon="wall" label="Ver muro" run={go(() => openWall(id))} />
+          </>
+        )}
         {me && me.id !== id && (
           <>
             <div className="my-1 h-px bg-line" />
@@ -96,7 +111,7 @@ function MenuItem({ icon, label, run }: { icon: Parameters<typeof Icon>[0]["name
 }
 
 function PhotoLightbox({ id }: { id: string }) {
-  const u = useApp((s) => s.users[id]);
+  const u = useApp((s) => s.users[id] || (s.me?.id === id ? s.me : undefined));
   const close = () => set({ photo: null });
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && close();
@@ -198,7 +213,11 @@ export function fmtHours(ms: number) {
 }
 
 function ProfileCard({ id }: { id: string }) {
-  const live = useApp((s) => s.users[id]);
+  const meId = useApp((s) => s.me?.id);
+  const raw = useApp((s) => s.users[id] || (s.me?.id === id ? s.me : undefined));
+  const self = meId === id;
+  // 👁 tu propio perfil se ve como lo ven los demás: en «invisible» apareces desconectado y sin actividad
+  const live = self && raw?.presence?.kind === "invisible" ? { ...raw, online: false, activity: undefined, presence: undefined } : raw;
   const [data, setData] = useState<{ owner: User; profile: WallProfile; visits: number } | null>(null);
   const close = () => set({ profile: null });
   useEffect(() => {
@@ -223,6 +242,14 @@ function ProfileCard({ id }: { id: string }) {
           <div className="p-6 text-center text-sm text-mute">Cargando…</div>
         ) : (
           <>
+            {self && (
+              <div className="sc-profile-preview flex items-center gap-2 border-b border-line bg-panel2 px-3 py-2 text-xs">
+                <span className="flex-1">👁 Vista previa: así ven tu perfil los demás</span>
+                <button className="sc-btn btn btn-ghost px-2 py-0.5 text-xs" onClick={() => (close(), openProfileEditor())}>
+                  <Icon name="edit" className="sc-lead" /> Editar
+                </button>
+              </div>
+            )}
             <div className="relative">
               <ProfileBanner owner={u} profile={data?.profile || null} className="rounded-b-none" />
               <button className="absolute top-2 right-2 rounded-full bg-shade/40 p-1.5 text-onmedia hover:bg-shade/60" onClick={close} aria-label="Cerrar">
@@ -253,6 +280,11 @@ function ProfileCard({ id }: { id: string }) {
               )}
               {u.mood && <div className="mt-2 text-sm">✨ {u.mood}</div>}
               {u.bio && <div className="mt-2 text-sm break-words whitespace-pre-wrap text-mute">{linkifyText(u.bio)}</div>}
+              {data?.profile.song && (
+                <div className="mt-3">
+                  <WallSongCard song={data.profile.song} />
+                </div>
+              )}
               {games.length > 0 && (
                 <div className="mt-3">
                   <div className="mb-1 text-xs font-semibold tracking-wide text-mute uppercase">🎮 Horas jugadas</div>
@@ -275,9 +307,11 @@ function ProfileCard({ id }: { id: string }) {
                 <button className="sc-btn btn btn-ghost" onClick={() => openPhoto(u.id)}>
                   <Icon name="image" className="sc-lead" /> Ver foto
                 </button>
-                <button className="sc-btn btn btn-ghost" onClick={() => (close(), void openDm(u.id))}>
-                  <Icon name="chat" className="sc-lead" /> Mensaje
-                </button>
+                {!self && (
+                  <button className="sc-btn btn btn-ghost" onClick={() => (close(), void openDm(u.id))}>
+                    <Icon name="chat" className="sc-lead" /> Mensaje
+                  </button>
+                )}
                 {data && <span className="ml-auto self-center text-xs text-mute">👁 {data.visits} visitas al muro</span>}
               </div>
             </div>

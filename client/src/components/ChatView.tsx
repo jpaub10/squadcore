@@ -8,6 +8,7 @@ import { ChatCustomize } from "./ChatCustomize";
 import { closeUserMenu, openUserMenu } from "./UserCard";
 import { kfName, playEnterGif, preloadGif, reducedMotion, safeGifUrl, safeEasing, safeMs, sanitizeKeyframes, transitionFor } from "../lib/chat-transition";
 import { RemoteMenu } from "./RemoteDesktop";
+import { cancelRelock, isOpenNow, openLockedChat, scheduleRelock, toggleChatLock, useChatLockRev } from "../lib/chatlock";
 import { RaffleCardView, RaffleCreate, RaffleResultView } from "./Raffle";
 import { BondBadge, BondView } from "./Bonds";
 import { LockedBubble, LockSetupModal } from "./Locked";
@@ -18,6 +19,8 @@ import { fingerprint } from "../crypto/core";
 import type { Attachment, BubbleStyle, CallCard, Message, ReminderCard, Room, User } from "../lib/types";
 import { joinVoice } from "../lib/voice";
 import { CinemaLiveBar, CinemaModal } from "./Cinema";
+import { DiscoLiveBar } from "./Disco";
+import { joinDisco } from "../lib/disco";
 import { fmtDay, fmtRelative, fmtTime, hashColor, QUICK_EMOJIS, displayName, roomIcon, roomTitle } from "../lib/util";
 import { selfTag as cloneSelfTag } from "../lib/clone";
 import { socket } from "../lib/ws";
@@ -30,6 +33,7 @@ import { CallButtons, CallStage } from "./Voice";
 export default function ChatView() {
   const roomId = useApp((s) => s.activeRoom);
   const room = useApp((s) => (roomId ? s.rooms[roomId] : undefined));
+  useChatLockRev();
   // 🎞️ deja listos los GIF de entrada para que salgan al instante la primera vez
   const transitions = useApp((s) => s.prefs.chatTransitions);
   useEffect(() => {
@@ -49,7 +53,31 @@ export default function ChatView() {
       </div>
     );
   }
+  if (!isOpenNow(room.id)) return <LockedChat room={room} />;
   return <Chat key={room.id} room={room} />;
+}
+
+/** 🔐 Chat con clave abierto desde una notificación, la búsqueda, etc.: primero la clave. */
+function LockedChat({ room }: { room: Room }) {
+  const users = useApp((s) => s.users);
+  const me = useApp((s) => s.me)!;
+  return (
+    <div className="chat-bg flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
+      <button className="absolute top-3 left-3 text-xl md:hidden" onClick={() => setState({ mobileMain: false })} aria-label="Volver">
+        <Icon name="back" />
+      </button>
+      <div className="flex h-16 w-16 items-center justify-center rounded-full bg-panel2 text-3xl">
+        <Icon name="lock" />
+      </div>
+      <div>
+        <div className="text-lg font-semibold">{roomTitle(room, users, me.id)}</div>
+        <p className="text-sm text-mute">Este chat está bloqueado con tu clave.</p>
+      </div>
+      <button className="sc-btn btn btn-primary" onClick={() => void openLockedChat(room.id)}>
+        <Icon name="unlock" className="sc-lead" /> Desbloquear
+      </button>
+    </div>
+  );
 }
 
 function Chat({ room }: { room: Room }) {
@@ -68,6 +96,17 @@ function Chat({ room }: { room: Room }) {
   const stick = useRef(true);
   const prevHeight = useRef(0);
   const enter = useChatEnter(room.id);
+  // 🔐 al salir de un chat con clave, la próxima vez la vuelve a pedir
+  useEffect(() => {
+    cancelRelock(room.id);
+    return () => scheduleRelock(room.id);
+  }, [room.id]);
+  // en el móvil, volver a la lista de chats también es «salir»
+  const mobileMain = useApp((s) => s.mobileMain);
+  useEffect(() => {
+    if (!mobileMain && window.matchMedia("(max-width: 767px)").matches) scheduleRelock(room.id);
+  }, [mobileMain, room.id]);
+  const chatLocked = useApp((s) => (s.prefs.lockedChats || []).includes(room.id));
 
   const title = roomTitle(room, users, me.id);
   const icon = roomIcon(room, users, me.id);
@@ -234,6 +273,7 @@ function Chat({ room }: { room: Room }) {
     { icon: "palette", title: "Personalizar este chat", label: "Personalizar chat", run: () => setCustomize(true) },
     ...(room.kind !== "self" ? [{ icon: "ticket" as IconName, title: "Crear una rifa", label: "Crear rifa", run: () => setRaffle(true) }] : []),
     ...(room.kind !== "self" ? [{ icon: "cinema" as IconName, title: "🎬 Cine: ver una película juntos", label: "Cine", run: () => setCinema(true) }] : []),
+    ...(room.kind !== "self" ? [{ icon: "music" as IconName, title: "🪩 Discoteca: música de YouTube juntos, con cola", label: "Discoteca", run: () => joinDisco(room.id) }] : []),
     ...(room.kind === "dm" && other ? [{ icon: "medal" as IconName, title: "Amistad y medallas", label: "Amistad y medallas", run: openBond }] : []),
     ...(room.kind === "dm" && other ? [{ icon: "monitor" as IconName, title: "Escritorio remoto", label: "Escritorio remoto", run: () => setRemote(true) }] : []),
     ...(room.kind !== "self"
@@ -253,6 +293,12 @@ function Chat({ room }: { room: Room }) {
     ...(room.kind === "group" && (room.private || isAdmin)
       ? [{ icon: "users" as IconName, title: room.private ? "Incluidos del grupo privado" : "Ajustes del grupo", label: room.private ? "Incluidos del grupo" : "Ajustes del grupo", run: () => setGroupEdit(true) }]
       : []),
+    {
+      icon: (chatLocked ? "unlock" : "lock") as IconName,
+      title: chatLocked ? "🔓 Quitar la clave de este chat" : "🔒 Bloquear este chat con clave",
+      label: chatLocked ? "Quitar la clave" : "Bloquear con clave",
+      run: () => void toggleChatLock(room.id).then(() => toast(getState().prefs.lockedChats?.includes(room.id) ? "🔒 Chat bloqueado: pedirá la clave para abrirse" : "🔓 Chat sin clave")),
+    },
     ...(room.kind === "self" ? [{ icon: "trash" as IconName, title: "🗑️ Borrar este chat Yo a Yo", label: "Borrar este chat", run: () => void deleteSelfChat(room) }] : []),
   ];
   const secLabel = encrypted ? "🔒 Cifrado de extremo a extremo" : "🔓 Se cifrará al enviar el primer mensaje";
@@ -374,6 +420,7 @@ function Chat({ room }: { room: Room }) {
         </div>
       </header>
       {room.kind !== "self" && !cinema && <CinemaLiveBar room={room} onOpen={() => setCinema(true)} />}
+      {room.kind !== "self" && <DiscoLiveBar room={room} />}
       <CallStage room={room} />
       {keyAlerts.length > 0 && (
         <div className="space-y-1 border-b border-line bg-yellow-500/10 px-3 py-2 text-xs">

@@ -504,6 +504,22 @@ pub struct WallProfile {
     /// 🎮 horas jugadas por juego (acumuladas desde la app de escritorio)
     #[serde(default)]
     pub games: Vec<GameStat>,
+    /// 🎵 canción del perfil/muro (YouTube) que los visitantes pueden escuchar
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub song: Option<WallSong>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct WallSong {
+    /// id de YouTube (11 caracteres)
+    pub yt: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub author: String,
+    /// segundo en el que empieza
+    #[serde(default)]
+    pub start: u32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]

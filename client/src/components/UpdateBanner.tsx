@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { openChangelog } from "../lib/changelog";
-import { applyRestart, dismissNotice, enableAutoInstall, installNow, onUpdateNotice, openUpdate, type UpdateNotice } from "../lib/updates";
+import { applyRestart, applyWebUpdate, dismissNotice, enableAutoInstall, installNow, onUpdateNotice, openUpdate, type UpdateNotice } from "../lib/updates";
 import { Icon } from "./Icon";
 
 /** Aviso discreto de actualización (Android: casilla / descarga / instalación · escritorio: reiniciar · novedades). */
@@ -60,6 +60,20 @@ export function UpdateBanner() {
           <span className="min-w-0">{n.silent ? <>v{n.version} lista: se instalará sola al salir de la app.</> : <>v{n.version} lista para instalar.</>}</span>
           <button className={btn} onClick={installNow}>
             {n.silent ? "Instalar ahora" : "Instalar"}
+          </button>
+        </>
+      )}
+      {n.kind === "coming" && (
+        <span className="min-w-0">
+          ⚡ ¡Salió SquadCore v{n.version}! {/* web: llega en segundos · apps: GitHub tarda unos minutos en preparar el instalador */}
+          <span className="text-mute">Preparando la actualización…</span>
+        </span>
+      )}
+      {n.kind === "web-ready" && (
+        <>
+          <span>⚡ Nueva versión{n.version !== "nueva" ? ` v${n.version}` : ""} lista</span>
+          <button className={btn} onClick={applyWebUpdate}>
+            Actualizar ahora
           </button>
         </>
       )}

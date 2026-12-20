@@ -343,6 +343,32 @@ pub struct SaveProfile {
     /// iconos por juego (las horas solo las suma POST /api/walls/me/playtime)
     #[serde(default)]
     pub game_icons: Option<std::collections::HashMap<String, String>>,
+    /// 🎵 link de YouTube de la canción del muro ("" = quitarla)
+    #[serde(default)]
+    pub song: Option<String>,
+    #[serde(default)]
+    pub song_start: Option<u32>,
+}
+
+/// "90", "90s", "1m30s", "1h2m3s" → segundos
+fn parse_t(s: &str) -> Option<u32> {
+    let s = s.split('#').next().unwrap_or("");
+    if let Ok(n) = s.trim_end_matches('s').parse::<u32>() {
+        return Some(n);
+    }
+    let (mut total, mut num) = (0u32, String::new());
+    for c in s.chars() {
+        match c {
+            '0'..='9' => num.push(c),
+            'h' | 'm' | 's' => {
+                let n: u32 = num.parse().ok()?;
+                total += n * match c { 'h' => 3600, 'm' => 60, _ => 1 };
+                num.clear();
+            }
+            _ => return None,
+        }
+    }
+    Some(total)
 }
 
 /// PUT /api/walls/me/profile — guarda el banner del perfil (actualización parcial).
@@ -367,6 +393,20 @@ pub async fn save_profile(State(state): State<AppState>, a: AuthUser, Json(req):
     }
     if let Some(c) = req.accent {
         p.accent = safe_color(&c);
+    }
+    if let Some(link) = req.song {
+        let link = link.trim();
+        if link.is_empty() {
+            p.song = None;
+        } else {
+            let yt = crate::routes::cinema::youtube_id(link).ok_or_else(|| bad("pega un link de YouTube para la canción"))?;
+            // ?t=90 / &t=1m30s en el link → segundo de inicio
+            let from_link = link.split(['?', '&']).find_map(|kv| kv.strip_prefix("t=").or_else(|| kv.strip_prefix("start="))).and_then(parse_t);
+            let (title, author) = crate::routes::disco::youtube_meta(&state, &yt).await.unwrap_or_else(|| ("Canción de YouTube".into(), String::new()));
+            p.song = Some(crate::models::WallSong { yt, title, author, start: req.song_start.or(from_link).unwrap_or(0).min(36_000) });
+        }
+    } else if let (Some(s), Some(song)) = (req.song_start, p.song.as_mut()) {
+        song.start = s.min(36_000);
     }
     if let Some(icons) = req.game_icons {
         for g in p.games.iter_mut() {

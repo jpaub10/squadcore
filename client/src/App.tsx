@@ -29,6 +29,8 @@ import { RemoteLayer } from "./components/RemoteDesktop";
 import { AndroidCallsPrompt } from "./components/AndroidCalls";
 import { ShareTargetModal } from "./components/ShareTarget";
 import { UserLayer } from "./components/UserCard";
+import { ChatLockLayer } from "./components/ChatLockLayer";
+import { DiscoHost } from "./components/Disco";
 import { ProfileEditorLayer } from "./components/ProfileEditor";
 
 function useThemeEngine() {
@@ -208,6 +210,8 @@ export default function App() {
       <ShareTargetModal />
       <UserLayer />
       <ProfileEditorLayer />
+      <ChatLockLayer />
+      <DiscoHost />
     </div>
   );
 }

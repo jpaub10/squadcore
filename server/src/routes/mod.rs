@@ -1,6 +1,7 @@
 pub mod admin;
 pub mod bonds;
 pub mod cinema;
+pub mod disco;
 pub mod raffles;
 pub mod auth;
 pub mod keys;
@@ -43,6 +44,7 @@ pub fn api(state: AppState) -> Router {
     // Login: ráfaga de 5, luego 1 intento cada 6 s por IP
     let login = Router::new()
         .route("/api/auth/login", post(auth::login))
+        .route("/api/auth/verify", post(auth::verify_password))
         .route("/api/invites/{token}/accept", post(auth::invite_accept))
         .route("/api/invites/{token}", get(auth::invite_info))
         .layer(limiter!(6000, 5));

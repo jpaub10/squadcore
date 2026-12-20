@@ -6,7 +6,8 @@ import { errMsg, setState, toast, useApp } from "../lib/store";
 import { prepareImage } from "../lib/image-prep";
 import { stripTags } from "../lib/sanitize";
 import { NEUTRAL, normalizeBg, type WallBg } from "../lib/wall-bg";
-import type { User, WallItem, WallProfile } from "../lib/types";
+import type { User, WallItem, WallProfile, WallSong } from "../lib/types";
+import { WallSongCard } from "./WallSong";
 import { Avatar } from "./Avatar";
 import { AvatarCropper } from "./Cropper";
 import { Icon } from "./Icon";
@@ -37,6 +38,43 @@ export async function uploadAvatar(blob: Blob, type: string) {
   const u = await api<User>("/api/me", { method: "PATCH", body: { avatar_url: a.url } });
   setState({ me: u });
   return u;
+}
+
+/** 🎵 Canción del perfil: pegar un link de YouTube (con ?t=90 empieza en ese segundo). */
+function SongField({ song, onSaved }: { song: WallSong | null; onSaved: (s: WallSong | null) => void }) {
+  const [link, setLink] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function save(value: string) {
+    setBusy(true);
+    try {
+      const r = await api<{ profile: WallProfile }>("/api/walls/me/profile", { method: "PUT", body: { song: value } });
+      onSaved(r.profile.song || null);
+      setLink("");
+      toast(value ? "🎵 Canción del perfil guardada" : "Canción quitada");
+    } catch (e) {
+      toast(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="space-y-2 rounded-lg border border-line p-3">
+      <div className="font-medium">🎵 Canción de tu perfil y muro</div>
+      <p className="text-xs text-mute">Quien vea tu perfil o tu muro podrá escucharla con un toque. Pega el link de YouTube (si lleva ?t=90, empieza en ese segundo).</p>
+      {song && <WallSongCard song={song} compact />}
+      <div className="flex gap-2">
+        <input className="sc-input input min-w-0 flex-1" placeholder="https://youtu.be/…" value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => e.key === "Enter" && link.trim() && save(link.trim())} />
+        <button className="sc-btn btn btn-accent" disabled={busy || !link.trim()} onClick={() => save(link.trim())}>
+          {song ? "Cambiar" : "Poner"}
+        </button>
+        {song && (
+          <button className="sc-btn btn btn-ghost" disabled={busy} onClick={() => save("")}>
+            Quitar
+          </button>
+        )}
+      </div>
+    </div>
+  );
 }
 
 function ProfileEditor({ onClose }: { onClose: () => void }) {
@@ -209,6 +247,7 @@ function ProfileEditor({ onClose }: { onClose: () => void }) {
             <button className="sc-btn btn btn-accent" onClick={saveData}>
               <Icon name="save" className="sc-lead" /> Guardar datos
             </button>
+            <SongField song={profile?.song || null} onSaved={(song) => setProfile((p) => ({ ...(p || {}), song }))} />
           </div>
         )}
 

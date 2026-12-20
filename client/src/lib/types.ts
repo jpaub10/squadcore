@@ -248,6 +248,14 @@ export interface WallProfile {
   banner_opacity?: number | null;
   accent?: string;
   games?: GameStat[];
+  /** 🎵 canción del perfil (YouTube) */
+  song?: WallSong | null;
+}
+export interface WallSong {
+  yt: string;
+  title: string;
+  author?: string;
+  start?: number;
 }
 export interface GameStat {
   name: string;
@@ -302,6 +310,13 @@ export interface Prefs {
   chat?: Record<string, ChatPrefs>;
   /** 🎬 animación al entrar a cada chat (sala → animación; "*" = la de todos) */
   chatTransitions?: Record<string, ChatTransition>;
+  /** 🔐 clave de los chats bloqueados (solo el hash PBKDF2-SHA256, 200k) */
+  chatLock?: { v: 1; salt: string; hash: string };
+  /** salas que piden la clave para abrirse */
+  lockedChats?: string[];
+  /** 🪩 Discoteca: perfil de sonido elegido y los propios (creados a partir de otro) */
+  discoProfile?: string;
+  discoProfiles?: { id: string; name: string; emoji: string; music: number; voices: number; duck: number }[];
 }
 
 export type TransitionKind = "none" | "fade" | "slide" | "zoom" | "glitch" | "blur" | "typewriter" | "flash" | "custom" | "gif";

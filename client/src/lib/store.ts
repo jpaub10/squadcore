@@ -12,6 +12,7 @@ import { stripTags } from "./sanitize";
 import { messageChoice, playChatSound, playSfx, setChatRings, setSoundDnd, soundPrefs } from "./sounds";
 import { shouldPrefetch } from "./perf";
 import { setAliases } from "./util";
+import { onServerVersion } from "./updates";
 import { loadTheme, type UiState } from "./theme-engine";
 import { DEFAULT_PREFS, type Message, type Prefs, type Reminder, type Role, type Room, type User } from "./types";
 
@@ -644,7 +645,7 @@ async function onNewMessage(ev: any) {
     if (st.prefs.chat?.[m.room_id]?.vibrate && !active) navigator.vibrate?.([60, 40, 60]);
   }
   // 🔕 No molestar: sin avisos locales (el servidor tampoco manda push)
-  if (st.me && st.me.presence?.kind !== "dnd") notifyMessage(m, getState().rooms[m.room_id] || room, st.users, st.me.id, st.prefs.chat?.[m.room_id]?.hidePreview ? "discreet" : st.prefs.notify || "detailed", st.prefs.muted || [], active).catch(() => {});
+  if (st.me && st.me.presence?.kind !== "dnd") notifyMessage(m, getState().rooms[m.room_id] || room, st.users, st.me.id, st.prefs.chat?.[m.room_id]?.hidePreview || st.prefs.lockedChats?.includes(m.room_id) ? "discreet" : st.prefs.notify || "detailed", st.prefs.muted || [], active).catch(() => {});
   maybeCloneReply(m);
 }
 
@@ -654,6 +655,7 @@ socket.on((ev) => {
   const s = getState();
   switch (ev.type) {
     case "hello": {
+      onServerVersion(ev.version);
       const online = new Set<string>(ev.online);
       setState({
         users: Object.fromEntries(Object.entries(s.users).map(([id, u]) => [id, { ...u, online: online.has(id) }])),

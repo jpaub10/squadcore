@@ -14,6 +14,7 @@ import { linkifyText } from "../lib/linkify";
 import { bgWithOpacity, compactStyle, itemBoxStyle, itemOuterStyle } from "../lib/wall-style";
 import type { ItemStyle } from "../lib/types";
 import { openProfileEditor } from "./ProfileEditor";
+import { WallSongCard } from "./WallSong";
 import {
   GRADIENT_PRESETS,
   NEUTRAL,
@@ -290,6 +291,12 @@ function WallPage({ uid, editable }: { uid: string; editable: boolean }) {
       )}
 
       <div className="relative min-h-0 flex-1 overflow-hidden" style={{ ["--wall-ink" as string]: dark ? "#e8e8ea" : "#1b1c1f" }}>
+      {/* 🎵 canción del perfil: flota sobre el muro para que cualquiera la escuche */}
+      {!edit && wall.profile?.song && (
+        <div className="sc-wall-song-float absolute right-3 bottom-3 z-20 w-[min(300px,calc(100%-1.5rem))]">
+          <WallSongCard song={wall.profile.song} compact />
+        </div>
+      )}
       {/* fondo "fijo": las capas quedan quietas detrás mientras el lienzo se desplaza */}
       {wall.background.fit === "fixed" && <BgLayers bg={wall.background} dark={dark} />}
       <div

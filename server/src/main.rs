@@ -300,6 +300,7 @@ async fn main() -> anyhow::Result<()> {
     seed(&state).await?;
     worker::spawn(state.clone());
     routes::cinema::spawn(state.clone());
+    routes::disco::spawn();
 
     let origins: Vec<HeaderValue> = cfg.allowed_origins.iter().filter_map(|o| o.parse().ok()).collect();
     let cors = CorsLayer::new()

@@ -215,6 +215,22 @@ pub async fn change_password(State(state): State<AppState>, a: AuthUser, Json(re
     Ok(Json(json!({ "ok": true, "revoked_other_sessions": n })))
 }
 
+#[derive(Deserialize)]
+pub struct VerifyPw {
+    pub auth: String,
+}
+
+/// POST /api/auth/verify — comprueba la contraseña de la cuenta sin crear sesión
+/// (p. ej. para quitar la clave de los chats bloqueados si se olvidó). Limitado como el login.
+pub async fn verify_password(a: AuthUser, Json(req): Json<VerifyPw>) -> AppResult<Json<serde_json::Value>> {
+    auth::validate_auth_key(&req.auth)?;
+    let ok = a.user.password_hash.as_deref().map(|h| auth::verify_password(&req.auth, h)).unwrap_or(false);
+    if !ok {
+        return Err(AppError::Forbidden("contraseña incorrecta".into()));
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
 /// Rota el token de la sesión (refresh token rotation). Reusar el anterior fuera de la
 /// ventana de gracia revoca la sesión entera (detección de robo).
 pub async fn refresh(State(state): State<AppState>, headers: HeaderMap, a: AuthUser) -> AppResult<Response> {

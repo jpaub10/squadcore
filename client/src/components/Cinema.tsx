@@ -164,6 +164,28 @@ function Screening({ room, st }: { room: Room; st: CinemaState }) {
   const [reloadKey, setReloadKey] = useState(0);
   const [vol, setVol] = useState(() => Number(localStorage.getItem("sc_cinema_vol") ?? 1));
   const yt = st.kind === "youtube" ? youtubeId(st.url) : null;
+  // 💬 subtítulos (cada uno elige los suyos): -1 = sin subtítulos, n = pista n del video
+  const [subs, setSubs] = useState<{ label: string }[]>([]);
+  const [sub, setSub] = useState(() => Number(localStorage.getItem("sc_cinema_sub") ?? -1));
+  useEffect(() => {
+    localStorage.setItem("sc_cinema_sub", String(sub));
+    const p = player.current as any;
+    if (yt && p?.captions) p.captions(sub >= 0);
+    const v = vref.current;
+    if (!v || yt) return;
+    const apply = () => {
+      const list = Array.from(v.textTracks).filter((t) => t.kind === "subtitles" || t.kind === "captions");
+      setSubs(list.map((t, i) => ({ label: t.label || t.language || `Pista ${i + 1}` })));
+      list.forEach((t, i) => (t.mode = i === sub ? "showing" : "disabled"));
+    };
+    apply();
+    v.textTracks.addEventListener("addtrack", apply);
+    v.addEventListener("loadedmetadata", apply);
+    return () => {
+      v.textTracks.removeEventListener("addtrack", apply);
+      v.removeEventListener("loadedmetadata", apply);
+    };
+  }, [sub, yt, reloadKey]);
   useEffect(() => {
     player.current?.volume(vol);
     localStorage.setItem("sc_cinema_vol", String(vol));
@@ -461,6 +483,22 @@ function Screening({ room, st }: { room: Room; st: CinemaState }) {
                 </option>
               ))}
             </select>
+          )}
+          {yt ? (
+            <button className="sc-cinema-btn" onClick={() => setSub(sub >= 0 ? -1 : 0)} title="Subtítulos de YouTube (solo para ti)">
+              {sub >= 0 ? "💬 Subtítulos: sí" : "💬 Subtítulos: no"}
+            </button>
+          ) : (
+            subs.length > 0 && (
+              <select className="sc-cinema-select" value={sub} onChange={(e) => setSub(Number(e.target.value))} title="Subtítulos (solo para ti)">
+                <option value={-1}>💬 Sin subtítulos</option>
+                {subs.map((s, i) => (
+                  <option key={i} value={i}>
+                    💬 {s.label}
+                  </option>
+                ))}
+              </select>
+            )
           )}
           <button className="sc-cinema-btn" onClick={reload} title="Recargar el video">
             ↻

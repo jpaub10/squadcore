@@ -799,6 +799,76 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .sc-enter, .sc-enter .chat-stage::after { animation: none !important; }
 }
+/* ───────────── 🪩 Discoteca (components/Disco.tsx) ─────────────
+   Montada en <html> (fuera de los filtros del tema). Clases: .sc-disco .sc-disco-open .sc-disco-mini
+   .sc-disco-card .sc-disco-screen .sc-disco-panel .sc-disco-mini-bar .sc-disco-btn .sc-disco-chip */
+.sc-disco { position: fixed; z-index: 58; color: #fff; font-family: inherit; }
+.sc-disco-open { inset: 0; display: flex; align-items: center; justify-content: center; padding: 0.75rem; }
+.sc-disco-backdrop { position: absolute; inset: 0; background: rgb(0 0 0 / 0.6); backdrop-filter: blur(6px); }
+.sc-disco-card {
+  position: relative; overflow: hidden; border-radius: 1.25rem;
+  background:
+    radial-gradient(120% 80% at 0% 0%, color-mix(in oklab, var(--sc-accent, #00a884) 35%, transparent), transparent 60%),
+    radial-gradient(100% 70% at 100% 100%, color-mix(in oklab, var(--sc-accent2, #a855f7) 35%, transparent), transparent 60%),
+    #0b0b12;
+  border: 1px solid rgb(255 255 255 / 0.1);
+  box-shadow: 0 25px 80px rgb(0 0 0 / 0.6), 0 0 40px color-mix(in oklab, var(--sc-accent, #00a884) 25%, transparent);
+}
+.sc-disco-open .sc-disco-card { width: min(100%, 860px); max-height: calc(100dvh - 1.5rem); display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+.sc-disco-screen { position: relative; background: #000; aspect-ratio: 16 / 9; }
+.sc-disco-screen iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
+.sc-disco-open .sc-disco-screen { align-self: start; margin: 1rem 0 1rem 1rem; border-radius: 0.9rem; overflow: hidden; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 0 30px color-mix(in oklab, var(--sc-accent, #00a884) 30%, transparent); }
+.sc-disco-idle { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 4rem; background: #0b0b12; animation: sc-disco-spin 6s linear infinite; }
+@keyframes sc-disco-spin { to { filter: hue-rotate(360deg); } }
+.sc-disco-tap { position: absolute; inset: 0; margin: auto; width: max-content; height: max-content; padding: 0.6rem 1rem; border-radius: 999px; background: var(--sc-accent, #00a884); color: var(--sc-onaccent, #fff); font-weight: 600; }
+.sc-disco-mini .sc-disco-tap { padding: 0.25rem 0.5rem; font-size: 0.7rem; }
+.sc-disco-next { grid-column: 1; align-self: start; margin: 0 0 1rem 1rem; padding: 0.6rem; border-radius: 0.8rem; background: rgb(255 255 255 / 0.05); font-size: 0.8rem; }
+@media (min-width: 768px) {
+  .sc-disco-open .sc-disco-card { grid-template-rows: auto 1fr; }
+  .sc-disco-open .sc-disco-screen { grid-column: 1; grid-row: 1; }
+  .sc-disco-open .sc-disco-panel { grid-column: 2; grid-row: 1 / span 2; }
+}
+@media (max-width: 767px) { .sc-disco-next { display: none; } }
+.sc-disco-duck { position: absolute; left: 0.5rem; bottom: 0.5rem; padding: 0.15rem 0.5rem; border-radius: 999px; background: rgb(0 0 0 / 0.65); font-size: 0.7rem; }
+.sc-disco-panel { padding: 1rem; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.sc-disco-tab { flex: 1; min-height: 0; overflow-y: auto; padding-top: 0.6rem; max-height: 46vh; }
+.sc-disco-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem; min-width: 2rem; height: 2rem; padding: 0 0.5rem; border-radius: 999px; background: rgb(255 255 255 / 0.08); transition: background 0.15s, transform 0.1s; }
+.sc-disco-btn:hover:not(:disabled) { background: rgb(255 255 255 / 0.16); }
+.sc-disco-btn:active:not(:disabled) { transform: scale(0.94); }
+.sc-disco-btn:disabled { opacity: 0.35; }
+.sc-disco-main { background: var(--sc-accent, #00a884) !important; color: var(--sc-onaccent, #fff); min-width: 2.75rem; height: 2.75rem; font-size: 1.1rem; box-shadow: 0 0 18px color-mix(in oklab, var(--sc-accent, #00a884) 55%, transparent); }
+.sc-disco-input { height: 2.25rem; padding: 0 0.75rem; border-radius: 0.6rem; background: rgb(255 255 255 / 0.07); border: 1px solid rgb(255 255 255 / 0.12); color: #fff; }
+.sc-disco-input::placeholder { color: rgb(255 255 255 / 0.45); }
+.sc-disco-chip { padding: 0.3rem 0.7rem; border-radius: 999px; background: rgb(255 255 255 / 0.07); border: 1px solid rgb(255 255 255 / 0.1); font-size: 0.8rem; }
+.sc-disco-chip.on { background: color-mix(in oklab, var(--sc-accent, #00a884) 35%, transparent); border-color: var(--sc-accent, #00a884); }
+.sc-disco-vote { padding: 0.2rem 0.5rem; border-radius: 999px; font-size: 0.75rem; background: rgb(255 255 255 / 0.07); }
+.sc-disco-vote.on { background: color-mix(in oklab, var(--sc-accent, #00a884) 45%, transparent); }
+.sc-disco input[type="range"] { accent-color: var(--sc-accent, #00a884); }
+/* mini reproductor flotante (abajo a la izquierda en PC, encima de la barra en el móvil) */
+.sc-disco-mini { left: 0.75rem; bottom: 0.75rem; width: min(calc(100vw - 1.5rem), 340px); }
+.sc-disco-mini .sc-disco-card { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem; border-radius: 1rem; }
+.sc-disco-mini .sc-disco-screen { width: 96px; flex-shrink: 0; border-radius: 0.6rem; overflow: hidden; }
+.sc-disco-mini .sc-disco-idle { font-size: 1.6rem; }
+.sc-disco-mini-bar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.25rem; }
+.sc-disco-mini .sc-disco-btn { min-width: 1.75rem; height: 1.75rem; padding: 0 0.3rem; }
+@media (max-width: 767px) {
+  .sc-disco-open .sc-disco-card { grid-template-columns: 1fr; overflow-y: auto; }
+  .sc-disco-open .sc-disco-screen { margin: 0.75rem 0.75rem 0; }
+  .sc-disco-tab { max-height: none; }
+  .sc-disco-mini { bottom: calc(4.25rem + env(safe-area-inset-bottom)); }
+}
+/* 🎵 canción del perfil: ecualizador animado mientras suena */
+.sc-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
+.sc-eq i { width: 3px; background: var(--sc-accent, #00a884); border-radius: 1px; animation: sc-eq 0.9s ease-in-out infinite; }
+.sc-eq i:nth-child(2) { animation-delay: -0.3s; }
+.sc-eq i:nth-child(3) { animation-delay: -0.6s; }
+@keyframes sc-eq { 0%, 100% { height: 25%; } 50% { height: 100%; } }
+/* 🔐 clave incorrecta: sacudida corta */
+.sc-shake { animation: sc-shake 360ms cubic-bezier(0.36, 0.07, 0.19, 0.97); }
+@keyframes sc-shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
+/* 📱 menú de un chat (mantener pulsado / clic derecho) */
+.sc-room-item { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.sc-room-item.sc-pressing { transform: scale(0.98); transition: transform 0.15s; }
 /* 🎞️ GIF en pantalla al entrar (lib/chat-transition.ts → playEnterGif). Va en <html>, encima de todo.
    Clases: .sc-enter-gif .sc-enter-gif-<cover|contain|center> .sc-enter-gif-out */
 .sc-enter-gif {

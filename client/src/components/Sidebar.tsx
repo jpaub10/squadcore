@@ -1,6 +1,9 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { openPhoto, openProfile, openUserMenu } from "./UserCard";
+import { ChatCustomize } from "./ChatCustomize";
+import { isLockedChat, isOpenNow, openLockedChat, toggleChatLock, useChatLockRev } from "../lib/chatlock";
 import { api } from "../lib/api";
-import { deleteSelfChat, errMsg, openRoom, setState, setView, toast, updatePrefs, useApp, type View } from "../lib/store";
+import { deleteSelfChat, errMsg, markRead, openRoom, setState, setView, toast, toggleMute, updatePrefs, useApp, type View } from "../lib/store";
 import type { Room, SectionId } from "../lib/types";
 import { copy, fmtTime, roomIcon, roomTitle } from "../lib/util";
 import { Avatar } from "./Avatar";
@@ -37,11 +40,20 @@ export default function Sidebar() {
   const view = useApp((s) => s.view);
   const connected = useApp((s) => s.connected);
   const [statusOpen, setStatusOpen] = useState(false);
+  // «Cambiar estado» desde tu propio menú de usuario
+  useEffect(() => {
+    const open = () => setStatusOpen(true);
+    window.addEventListener("sc-open-status", open);
+    return () => window.removeEventListener("sc-open-status", open);
+  }, []);
   const typing = useApp((s) => s.typing);
   const pendingFriends = useApp((s) => s.friends.incoming.length);
   const [q, setQ] = useState("");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ archived: true });
   const [newGroup, setNewGroup] = useState(false);
+  // 📱 menú de un chat: mantener pulsado (móvil) o clic derecho (PC)
+  const [menu, setMenu] = useState<{ room: Room; section: SectionId; x: number; y: number } | null>(null);
+  const [customize, setCustomize] = useState<Room | null>(null);
 
   const grouped = useMemo(() => {
     const order = new Map(prefs.roomOrder.map((id, i) => [id, i]));
@@ -119,7 +131,7 @@ export default function Sidebar() {
     <div className="flex h-full min-h-0 flex-col">
       {/* cabecera */}
       <div className="relative flex items-center gap-3 border-b border-line px-3 py-3">
-        <button onClick={() => setStatusOpen(!statusOpen)} title="Cambiar estado">
+        <button onClick={(e) => openUserMenu(me.id, e)} title="Tu foto · Tu perfil como lo ven los demás · Tu muro">
           <Avatar user={{ ...me, online: true }} size={40} dot />
         </button>
         <div className="min-w-0 flex-1">
@@ -210,6 +222,7 @@ export default function Sidebar() {
                   onReorder={reorder}
                   onMove={moveRoom}
                   onArchive={toggleArchive}
+                  onMenu={(room, x, y) => setMenu({ room, section: sec, x, y })}
                 />
               )}
               {!collapsed[sec] && list.length === 0 && (
@@ -238,6 +251,23 @@ export default function Sidebar() {
         ))}
       </nav>
       {newGroup && <GroupEditor onClose={() => setNewGroup(false)} />}
+      {menu && (
+        <RoomMenu
+          {...menu}
+          meId={me.id}
+          muted={(prefs.muted || []).includes(menu.room.id)}
+          archived={prefs.archived.includes(menu.room.id)}
+          first={grouped[menu.section][0]?.id === menu.room.id}
+          onClose={() => setMenu(null)}
+          onTop={() => {
+            const first = grouped[menu.section][0];
+            if (first) reorder(menu.section, menu.room.id, first.id);
+          }}
+          onArchive={() => toggleArchive(menu.room.id)}
+          onCustomize={async () => (await openLockedChat(menu.room.id)) && setCustomize(menu.room)}
+        />
+      )}
+      {customize && <ChatCustomize room={customize} onClose={() => setCustomize(null)} />}
     </div>
   );
 }
@@ -253,8 +283,30 @@ function RoomList(props: {
   onReorder: (s: SectionId, from: string, to: string) => void;
   onMove: (s: SectionId, id: string, dir: -1 | 1) => void;
   onArchive: (id: string) => void;
+  onMenu: (room: Room, x: number, y: number) => void;
 }) {
   const { rooms, section, active, meId, users, typing } = props;
+  useChatLockRev();
+  // mantener pulsado ~0,5 s sin mover el dedo = menú (iOS no lanza "contextmenu"; Android sí: se deduplica)
+  const press = useRef<{ t: number; x: number; y: number; id: string } | null>(null);
+  const firedAt = useRef(0);
+  const [pressing, setPressing] = useState<string | null>(null);
+  const openMenu = (r: Room, x: number, y: number) => {
+    if (Date.now() - firedAt.current < 700) return;
+    firedAt.current = Date.now();
+    setPressing(null);
+    navigator.vibrate?.(15);
+    props.onMenu(r, x, y);
+  };
+  const cancelPress = () => {
+    if (press.current) window.clearTimeout(press.current.t);
+    press.current = null;
+    setPressing(null);
+  };
+  const enter = async (id: string) => {
+    if (Date.now() - firedAt.current < 700) return; // el toque que abrió el menú no abre el chat
+    if (await openLockedChat(id)) openRoom(id);
+  };
   const [dragId, setDragId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -282,15 +334,34 @@ function RoomList(props: {
     <ul ref={listRef} className="space-y-0.5 px-2">
       {rooms.map((r, i) => {
         const ic = roomIcon(r, users, meId);
-        const typers = Object.keys(typing[r.id] || {}).filter((u) => u !== meId);
+        const hidden = isLockedChat(r.id) && !isOpenNow(r.id);
+        const typers = hidden ? [] : Object.keys(typing[r.id] || {}).filter((u) => u !== meId);
         return (
           <li
             key={r.id}
             data-room={r.id}
-            className={`group relative flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-2 transition ${
+            className={`sc-room-item group relative flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-2 transition ${pressing === r.id ? "sc-pressing" : ""} ${
               active === r.id ? "bg-panel2" : "hover:bg-panel2/60"
             } ${overId === r.id && dragId !== r.id ? "ring-2 ring-accent" : ""} ${dragId === r.id ? "opacity-50" : ""}`}
-            onClick={() => openRoom(r.id)}
+            onClick={() => void enter(r.id)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              openMenu(r, e.clientX, e.clientY);
+            }}
+            onPointerDown={(e) => {
+              if (e.pointerType === "mouse") return;
+              cancelPress();
+              const { clientX: x, clientY: y } = e;
+              setPressing(r.id);
+              press.current = { id: r.id, x, y, t: window.setTimeout(() => openMenu(r, x, y), 480) };
+            }}
+            onPointerMove={(e) => {
+              const p = press.current;
+              if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) cancelPress();
+            }}
+            onPointerUp={cancelPress}
+            onPointerCancel={cancelPress}
+            onPointerLeave={cancelPress}
           >
             <span
               className="cursor-grab touch-none px-0.5 text-mute opacity-40 select-none group-hover:opacity-100"
@@ -311,11 +382,14 @@ function RoomList(props: {
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline gap-1">
                 <span className={`truncate ${r.unread > 0 ? "font-bold" : "font-medium"}`}>{roomTitle(r, users, meId)}</span>
+                {isLockedChat(r.id) && <Icon name="lock" className="shrink-0 text-[11px] text-mute" />}
                 <span className="ml-auto shrink-0 text-[10px] text-mute">{r.last_msg_at ? fmtTime(r.last_msg_at) : ""}</span>
               </div>
               <div className="flex items-center gap-1">
                 <span className={`truncate text-xs ${typers.length || (ic.user?.online && ic.user.activity && !r.unread) ? "text-accent" : "text-mute"}`}>
-                  {typers.length
+                  {hidden
+                    ? <i>Chat bloqueado</i>
+                    : typers.length
                     ? "escribiendo…"
                     : ic.user?.online && ic.user.activity && !r.unread
                       ? activityLine(ic.user.activity)
@@ -346,5 +420,70 @@ function RoomList(props: {
         );
       })}
     </ul>
+  );
+}
+
+/** 📱 Opciones de un chat (como en WhatsApp): mantener pulsado en el móvil o clic derecho en el PC. */
+function RoomMenu(props: {
+  room: Room;
+  x: number;
+  y: number;
+  meId: string;
+  muted: boolean;
+  archived: boolean;
+  first: boolean;
+  onClose: () => void;
+  onTop: () => void;
+  onArchive: () => void;
+  onCustomize: () => void;
+}) {
+  const { room: r, onClose } = props;
+  const users = useApp((s) => s.users);
+  const live = useApp((s) => s.rooms[r.id]) || r;
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: props.x, top: props.y });
+  const other = live.kind === "dm" ? live.members.find((u) => u !== props.meId) : undefined;
+  const locked = isLockedChat(r.id);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const b = el.getBoundingClientRect();
+    setPos({ left: Math.max(8, Math.min(props.x, window.innerWidth - b.width - 8)), top: Math.max(8, Math.min(props.y, window.innerHeight - b.height - 8)) });
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [props.x, props.y, onClose]);
+  const go = (f: () => unknown) => () => {
+    onClose();
+    void f();
+  };
+  const items: { icon: IconName; label: string; run: () => unknown; danger?: boolean; hide?: boolean }[] = [
+    { icon: "chat", label: "Abrir chat", run: async () => (await openLockedChat(r.id)) && openRoom(r.id) },
+    { icon: "user", label: "Ver perfil", run: () => other && openProfile(other), hide: !other },
+    { icon: "image", label: "Ver foto de perfil", run: () => other && openPhoto(other), hide: !other },
+    { icon: "check", label: "Marcar como leído", run: () => markRead(r.id), hide: !live.unread },
+    { icon: "pin", label: "Subir al principio", run: props.onTop, hide: props.first || props.archived },
+    { icon: props.muted ? "bell" : "bell-off", label: props.muted ? "Activar notificaciones" : "Silenciar", run: () => (toggleMute(r.id), toast(props.muted ? "🔔 Notificaciones activadas" : "🔕 Chat silenciado")), hide: live.kind === "self" },
+    { icon: props.archived ? "upload" : "package", label: props.archived ? "Desarchivar" : "Archivar", run: props.onArchive },
+    { icon: locked ? "unlock" : "lock", label: locked ? "Quitar la clave" : "Bloquear con clave", run: async () => {
+        await toggleChatLock(r.id);
+        toast(isLockedChat(r.id) ? "🔒 Chat bloqueado: pedirá la clave para abrirse" : "🔓 Chat sin clave");
+      } },
+    { icon: "palette", label: "Personalizar chat", run: props.onCustomize },
+    { icon: "trash", label: "Borrar chat", run: () => deleteSelfChat(live), danger: true, hide: live.kind !== "self" },
+  ];
+  return (
+    <div className="fixed inset-0 z-[55]" onClick={onClose} onContextMenu={(e) => (e.preventDefault(), onClose())}>
+      <div ref={ref} className="sc-menu sc-room-menu sc-card card pop absolute w-60 overflow-hidden p-1 shadow-2xl" style={pos} onClick={(e) => e.stopPropagation()} role="menu">
+        <div className="truncate px-3 pt-2 pb-1 text-xs font-semibold text-mute">{roomTitle(live, users, props.meId)}</div>
+        {items
+          .filter((i) => !i.hide)
+          .map((i) => (
+            <button key={i.label} role="menuitem" className={`sc-menu-item flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm hover:bg-panel2 ${i.danger ? "text-red-400" : ""}`} onClick={go(i.run)}>
+              <Icon name={i.icon} /> {i.label}
+            </button>
+          ))}
+      </div>
+    </div>
   );
 }

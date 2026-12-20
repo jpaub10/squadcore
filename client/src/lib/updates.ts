@@ -17,7 +17,7 @@ for (const ev of ["pointerdown", "keydown", "touchstart"]) window.addEventListen
 export type UpdateNotice = {
   version: string;
   url?: string;
-  kind: "android" | "android-perm" | "android-dl" | "android-ready" | "restart" | "done";
+  kind: "android" | "android-perm" | "android-dl" | "android-ready" | "restart" | "done" | "coming" | "web-ready";
   pct?: number;
   silent?: boolean;
 } | null;
@@ -64,6 +64,36 @@ const newer = (a: string, b: string) => {
   return false;
 };
 
+// ---------------- ⚡ aviso en caliente ----------------
+// El servidor manda su versión en cada saludo del WebSocket. Cuando Render publica una nueva, todos se
+// reconectan y se enteran AL MOMENTO (sin cerrar la app ni esperar horas): la web se actualiza con un
+// toque y el escritorio / Android buscan el instalador cada 90 s hasta que GitHub lo publique.
+let hotStarted = "";
+let fastCheck: (() => unknown) | null = null;
+let webUpdate: (() => void) | null = null;
+let webReg: ServiceWorkerRegistration | null = null;
+export function onServerVersion(v: unknown) {
+  if (typeof v !== "string" || !/^\d+\.\d+\.\d+$/.test(v) || !newer(v, __APP_VERSION__) || hotStarted === v) return;
+  hotStarted = v;
+  if (!notice || notice.kind === "done") setNotice({ version: v, kind: "coming" });
+  if (!isTauri) {
+    webReg?.update().catch(() => {});
+    return;
+  }
+  // escritorio / Android: el instalador tarda unos minutos en compilarse en GitHub
+  const started = Date.now();
+  const t = window.setInterval(() => {
+    if (Date.now() - started > 3 * 3_600_000 || (notice && notice.kind !== "coming")) return window.clearInterval(t);
+    void fastCheck?.();
+  }, 90_000);
+  void fastCheck?.();
+}
+/** Web: aplicar ya la versión nueva (recarga en un segundo, sin cerrar nada). */
+export function applyWebUpdate() {
+  if (webUpdate) webUpdate();
+  else location.reload();
+}
+
 export function initUpdates() {
   // "Actualizado a vX" tras aplicar una versión nueva
   const prev = localStorage.getItem("sc_ver");
@@ -82,10 +112,14 @@ function initWeb() {
     const updateSW = registerSW({
       immediate: true,
       onNeedRefresh() {
+        webUpdate = () => void updateSW(true);
+        setNotice({ version: hotStarted || "nueva", kind: "web-ready" });
+        // si nadie toca el botón, se aplica sola en un momento seguro
         whenSafe(() => updateSW(true));
       },
       onRegisteredSW(_url, reg) {
         if (!reg) return;
+        webReg = reg;
         window.setInterval(() => reg.update().catch(() => {}), 20 * 60_000);
         document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && reg.update().catch(() => {}));
       },
@@ -125,8 +159,9 @@ async function initDesktop() {
       busy = false;
     }
   };
+  fastCheck = () => run(false);
   window.setTimeout(() => run(true), 4_000);
-  window.setInterval(() => run(false), 6 * 3_600_000);
+  window.setInterval(() => run(false), 30 * 60_000);
 }
 let restartNow: (() => Promise<void>) | null = null;
 export async function applyRestart() {
@@ -238,8 +273,9 @@ async function initAndroid() {
       if (!A.canInstall() && !localStorage.getItem("sc_autoupd_asked") && !notice) setNotice({ version: "", kind: "android-perm" });
     }, 12_000);
   }
+  fastCheck = check;
   window.setTimeout(check, 6_000);
-  window.setInterval(check, 3 * 3_600_000);
+  window.setInterval(check, 30 * 60_000);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && Date.now() - lastCheck > 30 * 60_000) void check();
   });
