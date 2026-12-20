@@ -169,3 +169,36 @@ export function deleteProfile(id: string) {
   updatePrefs({ discoProfiles: (getState().prefs.discoProfiles || []).filter((p) => p.id !== id), ...(currentProfileId() === id ? { discoProfile: "equilibrado" } : {}) });
   pemit();
 }
+
+// ---------------- 🎛️ vista (de cada dispositivo) ----------------
+// Solo audio por defecto (portada en vez de video) y un mini reproductor que se acomoda donde menos estorbe.
+export type DiscoUi = {
+  /** mostrar el video de YouTube en el panel (si no, solo la portada) */
+  video: boolean;
+  /** cómo queda al minimizar */
+  style: "bar" | "bubble" | "tab";
+  /** esquina (barra/burbuja) o lado (pestaña) */
+  pos: "bl" | "br" | "tl" | "tr";
+  /** opacidad cuando no lo estás usando (0.35–1) */
+  idle: number;
+};
+const UI_DEFAULT: DiscoUi = { video: false, style: "tab", pos: "br", idle: 0.75 };
+let ui: DiscoUi = (() => {
+  try {
+    return { ...UI_DEFAULT, ...JSON.parse(localStorage.getItem("sc_disco_ui") || "{}") };
+  } catch {
+    return { ...UI_DEFAULT };
+  }
+})();
+const usubs = new Set<() => void>();
+export function useDiscoUi(): DiscoUi {
+  return useSyncExternalStore(
+    (f) => (usubs.add(f), () => void usubs.delete(f)),
+    () => ui,
+  );
+}
+export function setDiscoUi(patch: Partial<DiscoUi>) {
+  ui = { ...ui, ...patch };
+  localStorage.setItem("sc_disco_ui", JSON.stringify(ui));
+  usubs.forEach((f) => f());
+}

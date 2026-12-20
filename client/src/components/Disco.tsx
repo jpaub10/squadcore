@@ -1,7 +1,7 @@
 // 🪩 Discoteca: un solo reproductor de YouTube para toda la app (sigue sonando aunque cambies de chat),
 // panel con cola y votos, oyentes, mezclador (perfiles + volumen por persona + la música baja sola
 // cuando alguien habla) y mini reproductor flotante. Se monta en <html> como el Cine (sin filtros del tema).
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { youtubeEmbedUrl, youtubePlayer, type YtPlayer } from "../lib/cinema-player";
 import {
@@ -15,9 +15,12 @@ import {
   pickProfile,
   setDiscoMode,
   setDiscoOpen,
+  setDiscoUi,
   updateProfile,
   useDisco,
   useDiscoProfile,
+  useDiscoUi,
+  type DiscoUi,
   useJoined,
   type DiscoProfile,
   type DiscoState,
@@ -163,44 +166,148 @@ function DiscoPlayer({ room, open, mode }: { room: string; open: boolean; mode: 
   const tap = () => player.current?.play().then(() => setBlocked(false), () => {});
   const title = roomObj ? (roomObj.kind === "group" ? `#${roomObj.name}` : "Chat") : "Discoteca";
 
+  // 🎧 solo audio: el reproductor de YouTube vive en un «soporte» invisible (sigue sonando). Con «Mostrar
+  // video» activado y el panel abierto, el soporte se coloca justo encima del recuadro de la pantalla.
+  const ui = useDiscoUi();
+  const screenRef = useRef<HTMLDivElement>(null);
+  const [holder, setHolder] = useState<React.CSSProperties>({});
+  const showVideo = open && ui.video && !!st?.now && !blocked;
+  useLayoutEffect(() => {
+    const hide: React.CSSProperties = { left: 0, bottom: 0, width: 200, height: 113, opacity: 0, zIndex: -1, pointerEvents: "none" };
+    if (!showVideo) return setHolder(hide);
+    const place = () => {
+      const r = screenRef.current?.getBoundingClientRect();
+      if (r) setHolder({ left: r.left, top: r.top, width: r.width, height: r.height, opacity: 1, zIndex: 59, pointerEvents: "none", borderRadius: 14, overflow: "hidden" });
+    };
+    place();
+    const ro = new ResizeObserver(place);
+    if (screenRef.current) ro.observe(screenRef.current);
+    window.addEventListener("resize", place);
+    const t = window.setInterval(place, 400); // el panel puede desplazarse (scroll en el móvil)
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", place);
+      window.clearInterval(t);
+    };
+  }, [showVideo]);
+  const [tabOpen, setTabOpen] = useState(false);
+  // la pestaña se vuelve a esconder al minimizar de nuevo y sola tras unos segundos sin tocarla
+  useEffect(() => {
+    if (open || !tabOpen) return void (open && setTabOpen(false));
+    const t = window.setTimeout(() => setTabOpen(false), 6000);
+    return () => window.clearTimeout(t);
+  }, [open, tabOpen]);
+  const cover = st?.now ? `https://i.ytimg.com/vi/${st.now.yt}/hqdefault.jpg` : "";
+  const playing = !!st?.isPlaying && !blocked;
+
   return createPortal(
-    <div className={`sc-disco ${open ? "sc-disco-open" : "sc-disco-mini"}`} role={open ? "dialog" : "region"} aria-label="Discoteca">
-      {open && <div className="sc-disco-backdrop" onClick={() => setDiscoOpen(false)} />}
-      <div className="sc-disco-card">
-        {/* el iframe nunca se desmonta al cambiar de modo (si no, la música se cortaría) */}
-        <div className="sc-disco-screen">
-          <iframe
-            ref={fref}
-            src={youtubeEmbedUrl("")}
-            title="Discoteca"
-            allow="autoplay; encrypted-media"
-            referrerPolicy="strict-origin-when-cross-origin"
-          />
-          {!st?.now && <div className="sc-disco-idle">🪩</div>}
-          {blocked && st?.now && (
-            <button className="sc-disco-tap" onClick={tap}>
-              {open ? "▶ Toca para escuchar" : "▶"}
-            </button>
-          )}
-          {ducking && <span className="sc-disco-duck">🎙️ bajando la música</span>}
-        </div>
-        {open && st?.queue[0] && (
-          <div className="sc-disco-next flex items-center gap-2">
-            <img src={thumb(st.queue[0].yt)} alt="" className="h-10 w-[72px] rounded object-cover" />
-            <div className="min-w-0">
-              <div className="text-[10px] tracking-widest uppercase opacity-60">A continuación</div>
-              <div className="truncate">{st.queue[0].title}</div>
-            </div>
-          </div>
-        )}
-        {open ? (
-          <Panel room={room} title={title} st={st ?? null} mode={mode} now={drag ?? now} dur={dur} setDrag={setDrag} err={err} profile={profile} />
-        ) : (
-          <Mini room={room} st={st ?? null} now={now} dur={dur} />
-        )}
+    <>
+      <div className="sc-disco-yt" style={holder} aria-hidden={!showVideo}>
+        {/* el iframe nunca se desmonta (si no, la música se cortaría) */}
+        <iframe ref={fref} src={youtubeEmbedUrl("")} title="Discoteca" allow="autoplay; encrypted-media" referrerPolicy="strict-origin-when-cross-origin" />
       </div>
-    </div>,
+      <div
+        className={`sc-disco ${open ? "sc-disco-open" : `sc-disco-mini sc-disco-st-${ui.style} sc-disco-pos-${ui.pos}${ui.style === "tab" && tabOpen ? " sc-disco-peek" : ""}`}`}
+        style={{ ["--disco-idle" as string]: String(ui.idle) }}
+        role={open ? "dialog" : "region"}
+        aria-label="Discoteca"
+      >
+        {open && <div className="sc-disco-backdrop" onClick={() => setDiscoOpen(false)} />}
+        <div className="sc-disco-card">
+          <div ref={screenRef} className={`sc-disco-screen ${playing ? "is-playing" : ""}`} onClick={() => !open && (ui.style === "tab" ? setTabOpen(!tabOpen) : setDiscoOpen(true))}>
+            {cover ? (
+              <>
+                <div className="sc-disco-cover-bg" style={{ backgroundImage: `url(${cover})` }} />
+                <div className="sc-disco-vinyl">
+                  <img src={cover} alt="" />
+                </div>
+                {open && <span className="sc-eq sc-disco-eq" aria-hidden><i /><i /><i /><i /><i /></span>}
+              </>
+            ) : (
+              <div className="sc-disco-idle">🪩</div>
+            )}
+            {blocked && st?.now && (
+              <button className="sc-disco-tap" onClick={(e) => (e.stopPropagation(), tap())}>
+                {open ? "▶ Toca para escuchar" : "▶"}
+              </button>
+            )}
+            {ducking && open && <span className="sc-disco-duck">🎙️ bajando la música</span>}
+          </div>
+          {open && st?.queue[0] && (
+            <div className="sc-disco-next flex items-center gap-2">
+              <img src={thumb(st.queue[0].yt)} alt="" className="h-10 w-[72px] rounded object-cover" />
+              <div className="min-w-0">
+                <div className="text-[10px] tracking-widest uppercase opacity-60">A continuación</div>
+                <div className="truncate">{st.queue[0].title}</div>
+              </div>
+            </div>
+          )}
+          {open ? (
+            <Panel room={room} title={title} st={st ?? null} mode={mode} now={drag ?? now} dur={dur} setDrag={setDrag} err={err} profile={profile} />
+          ) : (
+            <Mini room={room} st={st ?? null} now={now} dur={dur} />
+          )}
+        </div>
+      </div>
+    </>,
     host,
+  );
+}
+
+const STYLES: { id: DiscoUi["style"]; label: string; hint: string }[] = [
+  { id: "tab", label: "🏷️ Pestaña", hint: "Un disquito pegado al borde; tócalo para ver los controles" },
+  { id: "bubble", label: "🫧 Burbuja", hint: "Solo el disco girando en una esquina; tócalo para abrir" },
+  { id: "bar", label: "▬ Barra", hint: "Barra con título y controles siempre a la vista" },
+];
+const POSITIONS: { id: DiscoUi["pos"]; label: string }[] = [
+  { id: "tl", label: "↖ Arriba izq." },
+  { id: "tr", label: "↗ Arriba der." },
+  { id: "bl", label: "↙ Abajo izq." },
+  { id: "br", label: "↘ Abajo der." },
+];
+
+/** ⚙️ cómo se ve la Discoteca en este dispositivo */
+function ViewSettings() {
+  const ui = useDiscoUi();
+  return (
+    <div className="space-y-4 text-sm">
+      <label className="flex items-center justify-between gap-3">
+        <span>
+          🎬 Mostrar el video
+          <span className="block text-xs opacity-60">Apagado = solo audio, con la portada de la canción</span>
+        </span>
+        <input type="checkbox" className="h-5 w-5 accent-[var(--sc-accent)]" checked={ui.video} onChange={(e) => setDiscoUi({ video: e.target.checked })} />
+      </label>
+      <div>
+        <div className="mb-1.5 text-xs font-semibold tracking-wide uppercase opacity-70">Al minimizar</div>
+        <div className="flex flex-wrap gap-1.5">
+          {STYLES.map((o) => (
+            <button key={o.id} className={`sc-disco-chip ${ui.style === o.id ? "on" : ""}`} onClick={() => setDiscoUi({ style: o.id })} title={o.hint}>
+              {o.label}
+            </button>
+          ))}
+        </div>
+        <p className="mt-1 text-xs opacity-60">{STYLES.find((o) => o.id === ui.style)?.hint}</p>
+      </div>
+      <div>
+        <div className="mb-1.5 text-xs font-semibold tracking-wide uppercase opacity-70">Dónde</div>
+        <div className="grid grid-cols-2 gap-1.5">
+          {POSITIONS.map((o) => (
+            <button key={o.id} className={`sc-disco-chip ${ui.pos === o.id ? "on" : ""}`} onClick={() => setDiscoUi({ pos: o.id })}>
+              {o.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <label className="block">
+        <span className="flex justify-between text-xs">
+          <span>👻 Transparencia cuando no lo usas</span>
+          <span>{Math.round(ui.idle * 100)} %</span>
+        </span>
+        <input type="range" className="w-full" min={0.35} max={1} step={0.05} value={ui.idle} onChange={(e) => setDiscoUi({ idle: Number(e.target.value) })} />
+      </label>
+      <p className="text-xs opacity-60">Se guarda solo en este dispositivo. La música sigue sonando aunque minimices o cambies de chat.</p>
+    </div>
   );
 }
 
@@ -242,7 +349,7 @@ function Mini({ room, st, now, dur }: { room: string; st: DiscoState | null; now
   );
 }
 
-type Tab = "cola" | "mezcla" | "gente" | "historial";
+type Tab = "cola" | "mezcla" | "gente" | "historial" | "vista";
 
 function Panel(props: { room: string; title: string; st: DiscoState | null; mode: "music" | "call"; now: number; dur: number; setDrag: (v: number | null) => void; err: string; profile: DiscoProfile }) {
   const { room, st, mode, now, dur } = props;
@@ -307,6 +414,7 @@ function Panel(props: { room: string; title: string; st: DiscoState | null; mode
             ["mezcla", "🎚️ Mezcla"],
             ["gente", `👥 ${listeners.length}`],
             ["historial", "🕘"],
+            ["vista", "⚙️"],
           ] as [Tab, string][]
         ).map(([k, l]) => (
           <button key={k} className={`rounded-t-md px-3 py-1.5 ${tab === k ? "bg-white/10 font-semibold" : "opacity-70 hover:opacity-100"}`} onClick={() => setTab(k)}>
@@ -345,6 +453,7 @@ function Panel(props: { room: string; title: string; st: DiscoState | null; mode
             )}
           </>
         )}
+        {tab === "vista" && <ViewSettings />}
         {tab === "mezcla" && <Mixer room={room} profile={props.profile} mode={mode} />}
         {tab === "gente" && (
           <ul className="space-y-1">

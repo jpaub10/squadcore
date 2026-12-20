@@ -6,6 +6,18 @@ Las apps se actualizan solas (web, escritorio y, en Android, tras activar una ca
 <!-- Formato: "## vX.Y.Z — AAAA-MM-DD" + un resumen en cursiva + viñetas. La app y las notas de
      cada Release de GitHub leen este archivo: mantenlo así para que se vea bien en todos lados. -->
 
+## v1.16.2 — 2026-12-20
+
+_La Discoteca ahora es solo audio y se minimiza sin estorbar._
+
+- 🎧 **Solo audio**: en vez del video se ve la portada de la canción girando como un disco
+  (si quieres el video, actívalo en ⚙️).
+- 🏷️ **Minimizar sin estorbar**: elige cómo queda al minimizar. **Pestaña** (por defecto) es un disquito
+  medio escondido en el borde que muestra los controles al tocarlo y se vuelve a esconder solo.
+  **Burbuja** es solo el disco en una esquina. **Barra** muestra título y controles.
+- ⚙️ **Nueva pestaña de ajustes** en la Discoteca: mostrar u ocultar el video, estilo al minimizar, en qué
+  esquina se pone y qué tan transparente queda cuando no lo usas. Se guarda en cada dispositivo.
+
 ## v1.16.1 — 2026-12-20
 
 _En el Cine nadie puede adelantar la película._

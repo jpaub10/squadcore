@@ -816,7 +816,23 @@ body {
 }
 .sc-disco-open .sc-disco-card { width: min(100%, 860px); max-height: calc(100dvh - 1.5rem); display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
 .sc-disco-screen { position: relative; background: #000; aspect-ratio: 16 / 9; }
-.sc-disco-screen iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
+/* 🎧 soporte del reproductor de YouTube: invisible (solo audio) o encima de la pantalla si se muestra el video */
+.sc-disco-yt { position: fixed; transition: opacity 0.25s; }
+.sc-disco-yt iframe { width: 100%; height: 100%; border: 0; pointer-events: none; display: block; }
+.sc-disco-screen { overflow: hidden; }
+.sc-disco-cover-bg { position: absolute; inset: -20%; background-size: cover; background-position: center; filter: blur(22px) saturate(1.4) brightness(0.55); transform: scale(1.1); }
+.sc-disco-vinyl {
+  position: absolute; inset: 0; margin: auto; height: 72%; aspect-ratio: 1; border-radius: 50%; overflow: hidden;
+  background: repeating-radial-gradient(circle, #111 0 2px, #1c1c1c 2px 4px);
+  box-shadow: 0 0 0 3px rgb(255 255 255 / 0.06), 0 10px 40px rgb(0 0 0 / 0.6), 0 0 40px color-mix(in oklab, var(--sc-accent, #00a884) 35%, transparent);
+  animation: sc-vinyl 7s linear infinite; animation-play-state: paused;
+}
+.sc-disco-vinyl img { position: absolute; inset: 18%; width: 64%; height: 64%; object-fit: cover; border-radius: 50%; box-shadow: 0 0 0 2px rgb(0 0 0 / 0.5); }
+.sc-disco-vinyl::after { content: ""; position: absolute; inset: 0; margin: auto; width: 7%; height: 7%; border-radius: 50%; background: #0b0b12; }
+.is-playing .sc-disco-vinyl { animation-play-state: running; }
+@keyframes sc-vinyl { to { transform: rotate(360deg); } }
+.sc-disco-eq { position: absolute; right: 0.7rem; bottom: 0.6rem; opacity: 0; transition: opacity 0.3s; }
+.is-playing .sc-disco-eq { opacity: 1; }
 .sc-disco-open .sc-disco-screen { align-self: start; margin: 1rem 0 1rem 1rem; border-radius: 0.9rem; overflow: hidden; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 0 30px color-mix(in oklab, var(--sc-accent, #00a884) 30%, transparent); }
 .sc-disco-idle { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 4rem; background: #0b0b12; animation: sc-disco-spin 6s linear infinite; }
 @keyframes sc-disco-spin { to { filter: hue-rotate(360deg); } }
@@ -845,7 +861,32 @@ body {
 .sc-disco-vote.on { background: color-mix(in oklab, var(--sc-accent, #00a884) 45%, transparent); }
 .sc-disco input[type="range"] { accent-color: var(--sc-accent, #00a884); }
 /* mini reproductor flotante (abajo a la izquierda en PC, encima de la barra en el móvil) */
-.sc-disco-mini { left: 0.75rem; bottom: 0.75rem; width: min(calc(100vw - 1.5rem), 340px); }
+.sc-disco-mini { width: min(calc(100vw - 1.5rem), 340px); opacity: var(--disco-idle, 0.75); transition: opacity 0.2s, transform 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+.sc-disco-mini:hover, .sc-disco-mini:focus-within, .sc-disco-mini.sc-disco-peek { opacity: 1; }
+.sc-disco-pos-bl { left: 0.75rem; bottom: 0.75rem; }
+.sc-disco-pos-br { right: 0.75rem; bottom: 0.75rem; }
+.sc-disco-pos-tl { left: 0.75rem; top: 4.5rem; }
+.sc-disco-pos-tr { right: 0.75rem; top: 4.5rem; }
+.sc-disco-mini .sc-disco-vinyl { height: 86%; box-shadow: 0 0 0 2px rgb(255 255 255 / 0.08); }
+/* 🫧 burbuja: solo el disco */
+.sc-disco-mini.sc-disco-st-bubble { width: auto; }
+.sc-disco-mini.sc-disco-st-bubble .sc-disco-card { padding: 0; border-radius: 50%; }
+.sc-disco-mini.sc-disco-st-bubble .sc-disco-screen { width: 3.5rem !important; aspect-ratio: 1; border-radius: 50% !important; cursor: pointer; }
+.sc-disco-mini.sc-disco-st-bubble .sc-disco-cover-bg { display: none; }
+.sc-disco-mini.sc-disco-st-bubble .sc-disco-vinyl { height: 100%; }
+.sc-disco-mini.sc-disco-st-bubble .sc-disco-mini-bar { display: none; }
+/* 🏷️ pestaña: medio escondida en el borde; al tocarla saca los controles */
+.sc-disco-st-tab .sc-disco-screen { width: 3rem !important; aspect-ratio: 1; border-radius: 50% !important; cursor: pointer; }
+.sc-disco-st-tab .sc-disco-cover-bg { display: none; }
+.sc-disco-st-tab .sc-disco-vinyl { height: 100%; }
+.sc-disco-st-tab:not(.sc-disco-peek) { width: auto; }
+.sc-disco-st-tab:not(.sc-disco-peek) .sc-disco-card { padding: 0.25rem; border-radius: 999px; }
+.sc-disco-st-tab:not(.sc-disco-peek) .sc-disco-mini-bar { display: none; }
+.sc-disco-st-tab.sc-disco-pos-br:not(.sc-disco-peek), .sc-disco-st-tab.sc-disco-pos-tr:not(.sc-disco-peek) { right: 0; transform: translateX(45%); }
+.sc-disco-st-tab.sc-disco-pos-bl:not(.sc-disco-peek), .sc-disco-st-tab.sc-disco-pos-tl:not(.sc-disco-peek) { left: 0; transform: translateX(-45%); }
+.sc-disco-st-tab:not(.sc-disco-peek):hover { transform: none; }
+.sc-disco-st-tab.sc-disco-pos-br, .sc-disco-st-tab.sc-disco-pos-bl { bottom: 6rem; }
+.sc-disco-st-tab.sc-disco-pos-tr, .sc-disco-st-tab.sc-disco-pos-tl { top: 6rem; }
 .sc-disco-mini .sc-disco-card { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem; border-radius: 1rem; }
 .sc-disco-mini .sc-disco-screen { width: 96px; flex-shrink: 0; border-radius: 0.6rem; overflow: hidden; }
 .sc-disco-mini .sc-disco-idle { font-size: 1.6rem; }
@@ -855,7 +896,9 @@ body {
   .sc-disco-open .sc-disco-card { grid-template-columns: 1fr; overflow-y: auto; }
   .sc-disco-open .sc-disco-screen { margin: 0.75rem 0.75rem 0; }
   .sc-disco-tab { max-height: none; }
-  .sc-disco-mini { bottom: calc(4.25rem + env(safe-area-inset-bottom)); }
+  .sc-disco-mini.sc-disco-pos-bl:not(.sc-disco-st-tab), .sc-disco-mini.sc-disco-pos-br:not(.sc-disco-st-tab) { bottom: calc(4.25rem + env(safe-area-inset-bottom)); }
+  .sc-disco-mini.sc-disco-pos-tl:not(.sc-disco-st-tab), .sc-disco-mini.sc-disco-pos-tr:not(.sc-disco-st-tab) { top: calc(4rem + env(safe-area-inset-top)); }
+  .sc-disco-st-tab.sc-disco-pos-br, .sc-disco-st-tab.sc-disco-pos-bl { bottom: calc(8rem + env(safe-area-inset-bottom)); }
 }
 /* 🎵 canción del perfil: ecualizador animado mientras suena */
 .sc-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
